@@ -240,3 +240,14 @@ td.muted{color:var(--color-fg-muted)}
 .hm-ti{font-weight:500}
 .hm-det{font-size:var(--cds-font-size-caption);color:var(--color-fg-muted)}
 .hm-btns{display:flex;gap:6px;flex:0 0 auto}
+.wk-tiles .st-go[data-go=calendar] .val{white-space:normal;font-size:1.25rem;line-height:1.2}
+@media (max-width:640px){
+  .wk-tiles{grid-template-columns:1fr 1fr}
+  .wk-tiles .st-go{padding:10px 12px}
+  .wk-tiles .val{font-size:1.3rem}
+  .wk-tiles .st-go[data-go=calendar]{grid-column:1/-1}
+  .hm-acts{grid-template-columns:repeat(3,1fr)}
+  .hm-act{padding:12px}
+  .hm-act .hm-d{display:none}
+  .hm-t{font-size:1.02rem;line-height:1.2}
+}
