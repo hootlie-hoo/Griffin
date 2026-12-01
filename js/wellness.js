@@ -7,7 +7,9 @@
   const addD = (d, n) => iso(Date.parse(d + 'T00:00:00Z') + n * DAY);
   const ymd = d => d.replace(/-/g, '');
   const gap = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / DAY);
-  const txt = r => typeof r === 'string' ? r : (r && (r.text || (Array.isArray(r.content) && r.content.map(c => c.text || '').join('\n')))) || JSON.stringify(r || '');
+  // COROS sometimes returns the text JSON-encoded (wrapped in quotes with literal \n); decode it
+  const unq = t => { t = String(t == null ? '' : t); const s = t.trim(); if (s[0] === '"' && s[s.length - 1] === '"') { try { const v = JSON.parse(s); if (typeof v === 'string') return v; } catch (e) {} } if (!/\n/.test(t) && /\\n/.test(t)) return t.replace(/\\n/g, '\n').replace(/\\"/g, '"'); return t; };
+  const txt = r => unq(typeof r === 'string' ? r : (r && (r.text || (Array.isArray(r.content) && r.content.map(c => unq(c.text || '')).join('\n')))) || JSON.stringify(r || ''));
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const mins = s => { if (!s) return null; const h = /(\d+)\s*h/.exec(s), m = /(\d+)\s*min/.exec(s); if (!h && !m) return null; return (h ? +h[1] * 60 : 0) + (m ? +m[1] : 0); };
 
@@ -29,7 +31,7 @@
       const sc = /Sleep Score:\s*(-?\d+)/.exec(blk); const score = sc ? +sc[1] : null;
       if (/not available/i.test(blk) && !score) continue;
       const g = re => { const x = re.exec(blk); return x ? x[1] : null; };
-      const main = mins(g(/Main Sleep \(asleep\):\s*([^\n]+)/)), daily = mins(g(/Daily Sleep:\s*([^\n(]+)/));
+      const main = mins(g(/Main Sleep(?: \(asleep\))?:\s*([^\n]+)/)), daily = mins(g(/Daily Sleep:\s*([^\n(]+)/));
       const pct = k => { const v = g(new RegExp(k + ' Ratio:\\s*(\\d+)%')); return v == null ? null : +v; };
       out.push({ date: d[1], sleep_min: main != null ? main : daily, sleep_total: daily, sleep_score: score > 0 ? score : null, deep_pct: pct('Deep Sleep'), rem_pct: pct('REM'), awake_min: mins(g(/Awake Time:\s*([^\n]+)/)) });
     }
