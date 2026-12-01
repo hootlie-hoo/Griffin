@@ -2,7 +2,14 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Griffin">
+<meta name="theme-color" content="#ffffff">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
 <title>Griffin</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Spectral:wght@400;500&display=swap">
@@ -39,12 +46,14 @@
     </div>
     <div class="rf-tabs" data-sport="run" role="tablist" aria-label="Run sections">
       <button role="tab" type="button" data-pane="calendar">Calendar</button>
+      <button role="tab" type="button" data-pane="run-plan">Plan</button>
       <button role="tab" type="button" data-pane="fitness">Fitness</button>
       <button role="tab" type="button" data-pane="races">Races &amp; blocks</button>
       <button role="tab" type="button" data-pane="recap">Recap</button>
       <button role="tab" type="button" data-pane="log">Log</button>
     </div>
     <div class="rf-tabs" data-sport="lift" role="tablist" aria-label="Lift sections" hidden>
+      <button role="tab" type="button" data-pane="lift-log">Log</button>
       <button role="tab" type="button" data-pane="lift-plan">Plan</button>
       <button role="tab" type="button" data-pane="calendar">Calendar</button>
       <button role="tab" type="button" data-pane="lift-muscles">Muscles</button>
@@ -73,6 +82,31 @@
       <p class="rf-note" id="cal-asof">Loading your training log&hellip;</p>
       <p class="rf-note cal-warn cal-unsaved" hidden>That wasn't saved. Check that you're signed in and try again.</p>
       <div class="cal-wrap dash-skeleton" id="cal-grid"></div>
+    </div>
+  </section>
+
+  <section class="rf-pane" id="run-plan" hidden>
+    <div class="rp">
+      <aside class="rp-side">
+        <div class="rf-card">
+          <div class="rf-card-h"><div><p class="eyebrow">Components</p><h3>Tap or drag in</h3></div></div>
+          <div class="rp-parts" id="rp-parts"></div>
+        </div>
+        <div class="rf-card">
+          <div class="rf-card-h"><div><p class="eyebrow">Library</p><h3>Favorites and presets</h3></div></div>
+          <div class="rp-lib" id="rp-lib"></div>
+        </div>
+      </aside>
+      <div class="rf-card rp-main">
+        <div class="rp-top"><input type="date" id="rp-date" aria-label="Date"><input type="text" id="rp-title" aria-label="Title" placeholder="Title"></div>
+        <div class="rp-prof" id="rp-prof"></div>
+        <div class="rp-sum" id="rp-sum"></div>
+        <div class="rp-canvas" id="rp-canvas"></div>
+        <textarea id="rp-notes" rows="2" aria-label="Notes" placeholder="Notes"></textarea>
+        <p class="rf-note" id="rp-msg" aria-live="polite"></p>
+        <div class="cal-acts rp-acts"><button class="tb-btn" id="rp-clear" type="button">Clear</button><button class="tb-btn" id="rp-fav" type="button">Save as favorite</button><button class="tb-btn" id="rp-push" type="button" hidden>Save + push to watch</button><button class="tb-btn primary" id="rp-save" type="button">Save to calendar</button></div>
+        <p class="rf-note">Bar height is intensity, width is time. Easy running has no pace target; other paces come from your current VDOT (Calendar, Paces).</p>
+      </div>
     </div>
   </section>
 
@@ -196,6 +230,14 @@
       <p class="rf-note">Every run carries a session type and work summary, classified lap by lap against your race fitness on the day (add races in Settings). Other sports come straight from your watch export.</p>
     </div>
   </section>
+  <section class="rf-pane" id="lift-log" hidden>
+    <div class="rf-card ll-card">
+      <div class="rf-card-h"><div><p class="eyebrow">Log</p><h3>Running list</h3></div></div>
+      <p class="rf-note ll-hint" id="ll-hint" hidden>On iPhone, tap Share then Add to Home Screen to open this like an app. <button class="tb-btn" type="button" onclick="localStorage.setItem('griffin-hint-off','1');this.parentNode.hidden=true">Got it</button></p>
+      <div id="llog"></div>
+    </div>
+  </section>
+
   <section class="rf-pane" id="lift-plan" hidden>
     <div class="rf-card">
       <div class="rf-card-h"><div><p class="eyebrow">Plan</p><h3>Build a session</h3></div><div class="lb-newctl"><input type="date" id="lplan-date" aria-label="Session date"><button class="tb-btn primary" id="lplan-new" type="button">New session</button></div></div>
@@ -209,7 +251,7 @@
     <div class="rf-card">
       <div class="rf-card-h"><div><p class="eyebrow">Balance</p><h3>Sets per week by muscle, last 4 weeks</h3></div></div>
       <div class="lm-bal" id="lm-bal"></div>
-      <p class="rf-note">A set counts once for each primary muscle and half for each secondary muscle. Warm-ups are left out. Click a muscle to focus on it.</p>
+      <p class="rf-note">A set counts once for each primary muscle and half for each secondary muscle. Warm-ups are left out. Leg work from your leg log counts as 3 sets per exercise because the log has no set counts. Click a muscle to focus on it.</p>
     </div>
     <div class="rf-card">
       <div class="rf-card-h"><div><p class="eyebrow">Muscle focus</p><h3 id="lm-title">Chest</h3></div><div class="chips" id="lm-range" role="group" aria-label="Range"><button class="chip" type="button" data-r="91" aria-pressed="true">3M</button><button class="chip" type="button" data-r="182" aria-pressed="false">6M</button><button class="chip" type="button" data-r="365" aria-pressed="false">1Y</button><button class="chip" type="button" data-r="0" aria-pressed="false">All</button></div></div>
@@ -221,7 +263,7 @@
       <div class="rf-card">
         <div class="rf-card-h"><div><p class="eyebrow">Exercises</p><h3>What hits it, ranked by sets</h3></div></div>
         <div class="rf-tbl-wrap"><table id="lm-table"><thead><tr><th>Exercise</th><th>Role</th><th class="num">Sessions</th><th class="num">Sets</th><th class="num">Reps/set</th><th class="num">Top load</th><th class="num">Last</th></tr></thead><tbody></tbody></table></div>
-        <p class="rf-note">Click a row for its history.</p>
+        <p class="rf-note">Click a row for its history. The grey line under each name is the variation you logged (e.g. Ring vs Bench dips). * Leg-log sets: your leg notes have no set counts, so each exercise counts as 3 sets.</p>
       </div>
       <div class="rf-card">
         <div class="rf-card-h"><div><p class="eyebrow">Rep ranges</p><h3>Share of working sets</h3></div></div>
@@ -282,6 +324,8 @@
 <script src="js/lift.js"></script>
 <script src="js/exlib.js"></script>
 <script src="js/liftplan.js"></script>
+<script src="js/runplan.js"></script>
+<script src="js/backup.js"></script>
 <script src="js/setup.js"></script>
 <script src="js/coach.js"></script>
 </body>

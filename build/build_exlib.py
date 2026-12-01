@@ -45,6 +45,11 @@ CUSTOM = [
     ('Two-Hand Kettlebell Curl', 'kettlebells', 2, 2, ['biceps'], ['forearms'], 'Dumbbell Alternate Bicep Curl'),
     ('Ring Push-Up', 'rings', 1, 1, ['chest'], ['shoulders', 'triceps'], 'Suspended Push-Up'),
     ('Ring Row', 'rings', 1, 2, ['middle back'], ['lats', 'biceps'], 'Inverted Row'),
+    ('Kettlebell Lunge', 'kettlebells', 1, 1, ['quadriceps'], ['glutes', 'hamstrings', 'calves'], 'Dumbbell Lunges'),
+    ('Kettlebell B-Stance RDL', 'kettlebells', 1, 2, ['hamstrings'], ['glutes', 'lower back'], 'Romanian Deadlift'),
+    ('Kettlebell Lateral Squat', 'kettlebells', 1, 1, ['quadriceps'], ['adductors', 'glutes', 'hamstrings'], 'Goblet Squat'),
+    ('Weighted Hip Bridge', 'other', 1, 1, ['glutes'], ['hamstrings', 'calves'], 'Barbell Glute Bridge'),
+    ('Decline Ring Push-Up', 'rings', 1, 1, ['chest'], ['shoulders', 'triceps'], 'Push-Ups With Feet Elevated'),
     ('Kettlebell Floor Press', 'kettlebells', 1, 1, ['chest'], ['shoulders', 'triceps'], 'One-Arm Kettlebell Floor Press'),
 ]
 for name, eq, mech, force, pri, sec, _ in CUSTOM:
