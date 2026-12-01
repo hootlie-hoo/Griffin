@@ -146,7 +146,7 @@
     const id = P().newId();
     if (!(await write((db, uid) => db.doc(P().wPath(uid, id)).set(row)))) { msg('That wasn\'t saved. Try again.'); return; }
     if (push && window.Coros) { msg('Sending to COROS…'); const r = await window.Coros.push({ id, ...row }); msg('Saved to ' + fmtD(date, '%a %-d %b') + '. ' + r.message); return; }
-    msg('Saved to ' + fmtD(date, '%a %-d %b') + '.');
+    msg('Saved to ' + fmtD(date, '%a %-d %b') + '.' + (window.Coros ? ' It will appear on your COROS calendar in a few seconds.' : ''));
   }
   async function saveFav() {
     if (!W.steps.length) { msg('Add at least one component.'); return; }
@@ -175,7 +175,7 @@
     const pb = $('rp-push'); pb.addEventListener('click', () => { if (window.Coros) saveCal(true); });
   }
   const visible = () => { const p = $('run-plan'); return p && !p.hidden; };
-  function draw() { if (!window.Plan || !visible()) return; wire(); const pb = $('rp-push'); if (pb) pb.hidden = !(window.Coros && window.Coros.push); renderSide(); renderCanvas(); }
+  function draw() { if (!window.Plan || !visible()) return; wire(); const pb = $('rp-push'); if (pb) pb.hidden = true; renderSide(); renderCanvas(); }
   dash.onData(() => { if (window.Plan && visible()) { renderSide(); if (!W.steps.length) renderCanvas(); } }); window.addEventListener('rf-tab', draw);
   let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (visible()) profile(P().paces()); }, 150); });
   window.RFRunPlan = { load: (steps, title) => { W.steps = clone(steps); W.title = title || ''; if ($('rp-title')) $('rp-title').value = W.title; if (window.RF.show) window.RF.show('run-plan', 'run'); renderCanvas(); } };

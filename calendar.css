@@ -133,3 +133,4 @@
 .clip-on .cal-tr{display:none}
 .cal-undo{background:color-mix(in srgb,var(--color-bad) 10%,var(--color-bg));border-color:color-mix(in srgb,var(--color-bad) 40%,transparent)}
 .cal-undo .tb-btn{margin-left:0}.cal-undo .tb-btn:first-of-type{margin-left:auto}
+.cal-badge.pend{opacity:.7;font-style:italic}
