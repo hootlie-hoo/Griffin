@@ -13,11 +13,11 @@
 <title>Griffin</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Spectral:wght@400;500&display=swap">
-<link rel="stylesheet" href="tokens.css?v=1796164020">
-<link rel="stylesheet" href="app.css?v=1796164020">
-<link rel="stylesheet" href="calendar.css?v=1796164020">
-<link rel="stylesheet" href="liftplan.css?v=1796164020">
-<link rel="stylesheet" href="griffin.css?v=1796164020">
+<link rel="stylesheet" href="tokens.css?v=1796164950">
+<link rel="stylesheet" href="app.css?v=1796164950">
+<link rel="stylesheet" href="calendar.css?v=1796164950">
+<link rel="stylesheet" href="liftplan.css?v=1796164950">
+<link rel="stylesheet" href="griffin.css?v=1796164950">
 </head>
 <body>
 <div id="dash-root">
@@ -425,38 +425,38 @@
 </div>
 </div>
 
-<button class="co-fab" id="co-fab" type="button" aria-label="Open the planner and coach">Plan &middot; Coach</button>
-<div class="co" id="co" hidden role="dialog" aria-label="Planner and coach">
-  <div class="co-h"><div class="seg" id="co-mode" role="group" aria-label="Mode"><button type="button" data-m="plan" aria-pressed="true">Week planner</button><button type="button" data-m="coach" aria-pressed="false">Coach</button></div><div style="display:flex;gap:6px"><button class="tb-btn" id="co-clear" type="button">New chat</button><button class="tb-btn" id="co-x" type="button" aria-label="Close">Close</button></div></div>
-  <p class="co-sub" id="co-sub"></p>
+<button class="co-fab" id="co-fab" type="button" aria-label="Open the coach">Coach</button>
+<div class="co" id="co" hidden role="dialog" aria-label="Coach">
+  <div class="co-h"><div><b class="co-title">Coach</b></div><div style="display:flex;gap:6px"><button class="tb-btn" id="co-clear" type="button">Clear</button><button class="tb-btn" id="co-x" type="button" aria-label="Close">Close</button></div></div>
+  <p class="co-sub" id="co-sub">Runs on your device from your own data. Plans, logs and answers.</p>
   <div class="co-log" id="co-log" aria-live="polite"></div>
-  <div class="co-sugg" data-for="plan"><button class="chip" type="button" data-co="Lay out next week, about the same volume as my last four weeks.">Plan next week</button><button class="chip" type="button" data-co="Make Wednesday 2x2 mi T on 2 min jog plus 6x200 R, 9 miles total.">Edit Wednesday</button><button class="chip" type="button" data-co="Send this week's quality sessions to my watch.">Send to watch</button></div>
-  <div class="co-sugg" data-for="coach" hidden><button class="chip" type="button" data-co="How is my current training going versus my past blocks, and what should I change next?">Block check</button><button class="chip" type="button" data-co="Based on my recent load and form, am I ready for a hard session tomorrow?">Readiness</button><button class="chip" type="button" data-co="What half marathon time is realistic for me right now, and what would a build need to improve it?">Race target</button><button class="chip" type="button" data-co="Review my lifting progression and tell me which lifts to load up next.">Lifting review</button></div>
-  <form class="co-f" id="co-form"><textarea id="co-in" rows="1" placeholder="Plan or change a session&hellip;" aria-label="Message"></textarea><button class="tb-btn primary" type="submit">Send</button></form>
+  <div class="co-sugg"><button class="chip" type="button" data-co="Log strength workout">Log a lift</button><button class="chip" type="button" data-go-co="What should I push?">What should I push?</button><button class="chip" type="button" data-go-co="Am I ready today?">Ready today?</button><button class="chip" type="button" data-go-co="Plan next week">Plan next week</button><button class="chip" type="button" data-go-co="How's my week?">My week</button><button class="chip" type="button" data-go-co="My paces">Paces</button></div>
+  <form class="co-f" id="co-form"><textarea id="co-in" rows="1" placeholder="Ask, plan a run, or paste a workout&hellip;" aria-label="Message"></textarea><button class="tb-btn primary" type="submit">Send</button></form>
 </div>
 
-<script src="js/d3.min.js?v=1796164020"></script>
-<script src="js/config.js?v=1796164020"></script>
-<script src="js/store.js?v=1796164020"></script>
-<script src="js/cloud.js?v=1796164020"></script>
-<script src="js/ai.js?v=1796164020"></script>
-<script src="js/dash.js?v=1796164020"></script>
-<script src="js/core.js?v=1796164020"></script>
-<script src="js/calcs.js?v=1796164020"></script>
-<script src="js/calendar.js?v=1796164020"></script>
-<script src="js/trends.js?v=1796164020"></script>
-<script src="js/recap.js?v=1796164020"></script>
-<script src="js/races.js?v=1796164020"></script>
-<script src="js/log.js?v=1796164020"></script>
-<script src="js/lift.js?v=1796164020"></script>
-<script src="js/exlib.js?v=1796164020"></script>
-<script src="js/liftplan.js?v=1796164020"></script><script src="js/liftflow.js?v=1796164020"></script><script src="js/wellness.js?v=1796164020"></script><script src="js/coros.js?v=1796164020"></script>
-<script src="js/runplan.js?v=1796164020"></script>
-<script src="js/backup.js?v=1796164020"></script>
-<script src="js/setup.js?v=1796164020"></script>
-<script src="js/tiles.js?v=1796164020"></script>
-<script src="js/home.js?v=1796164020"></script>
-<script src="js/garmin.js?v=1796164020"></script>
-<script src="js/coach.js?v=1796164020"></script>
+<script src="js/d3.min.js?v=1796164950"></script>
+<script src="js/config.js?v=1796164950"></script>
+<script src="js/store.js?v=1796164950"></script>
+<script src="js/cloud.js?v=1796164950"></script>
+<script src="js/ai.js?v=1796164950"></script>
+<script src="js/dash.js?v=1796164950"></script>
+<script src="js/core.js?v=1796164950"></script>
+<script src="js/calcs.js?v=1796164950"></script>
+<script src="js/calendar.js?v=1796164950"></script>
+<script src="js/trends.js?v=1796164950"></script>
+<script src="js/recap.js?v=1796164950"></script>
+<script src="js/races.js?v=1796164950"></script>
+<script src="js/log.js?v=1796164950"></script>
+<script src="js/lift.js?v=1796164950"></script>
+<script src="js/exlib.js?v=1796164950"></script>
+<script src="js/liftplan.js?v=1796164950"></script><script src="js/liftflow.js?v=1796164950"></script><script src="js/wellness.js?v=1796164950"></script><script src="js/coros.js?v=1796164950"></script>
+<script src="js/runplan.js?v=1796164950"></script>
+<script src="js/backup.js?v=1796164950"></script>
+<script src="js/setup.js?v=1796164950"></script>
+<script src="js/tiles.js?v=1796164950"></script>
+<script src="js/home.js?v=1796164950"></script>
+<script src="js/garmin.js?v=1796164950"></script>
+<script src="js/brain.js?v=1796164950"></script>
+<script src="js/coach.js?v=1796164950"></script>
 </body>
 </html>
