@@ -123,9 +123,9 @@
       const L = parseLift(p); if (!L) return;
       L.blocks.forEach(b => b.items.forEach(it => {
         const log = Array.isArray(it.log) ? it.log.filter(s => +s.r > 0) : [];
-        if (!log.length) return;
         const x = ex(it.ex);
-        out.push({ date: p.date, ex: it.ex, name: x.name, variant: '', sets: log.length, reps: log.reduce((a, s) => a + +s.r, 0), per: log.map(s => +s.r).join(','), load: log.map(s => s.l || it.load || '').find(Boolean) || '', top_lb: Math.max(0, ...log.map(s => loadNum(s.l || it.load))), warmup: b.label === 'Warm-up' ? 1 : 0, assumed: 0, src: 'logged', session: p.id });
+        if (!log.length) { if (+it.assumed && +it.sets) out.push({ date: p.date, ex: it.ex, name: x.name, variant: it.variant || '', sets: +it.sets, reps: 0, per: '', load: it.load || '', top_lb: loadNum(it.load), warmup: 0, assumed: 1, src: 'logged', session: p.id }); return; }
+        out.push({ date: p.date, ex: it.ex, name: x.name, variant: it.variant || '', sets: log.length, reps: log.reduce((a, s) => a + +s.r, 0), per: log.map(s => +s.r).join(','), load: log.map(s => s.l || it.load || '').find(Boolean) || '', top_lb: Math.max(0, ...log.map(s => loadNum(s.l || it.load))), warmup: b.label === 'Warm-up' ? 1 : 0, assumed: 0, src: 'logged', session: p.id });
       }));
     });
     const loggedDates = new Set(out.map(f => f.date));
@@ -211,7 +211,7 @@
     acts.append(ed.tpl ? null : h('button', { class: 'tb-btn', type: 'button', text: 'Save as template', onclick: saveTemplate }), h('button', { class: 'tb-btn', type: 'button', text: 'Copy as text', onclick: () => copy(asText({ ...rowData(), L: { blocks: ed.blocks } }), msg) }), h('button', { class: 'tb-btn', type: 'button', text: 'Cancel', onclick: close }), h('button', { class: 'tb-btn primary', type: 'button', text: ed.tpl ? 'Save template' : 'Save', onclick: save }));
     sh.append(acts); updPrev();
   }
-  const clean = blocks => blocks.map(b => ({ label: b.label || '', items: b.items.filter(i => i.ex).map(i => ({ ex: i.ex, sets: +i.sets || 0, reps: String(i.reps || ''), load: String(i.load || ''), note: String(i.note || ''), ...(Array.isArray(i.log) ? { log: i.log } : {}) })) })).filter(b => b.items.length);
+  const clean = blocks => blocks.map(b => ({ label: b.label || '', items: b.items.filter(i => i.ex).map(i => ({ ex: i.ex, sets: +i.sets || 0, reps: String(i.reps || ''), load: String(i.load || ''), note: String(i.note || ''), ...(Array.isArray(i.log) ? { log: i.log } : {}), ...(i.variant ? { variant: i.variant } : {}), ...(i.assumed ? { assumed: 1 } : {}) })) })).filter(b => b.items.length);
   function rowData() {
     const L = { v: 1, blocks: clean(ed.blocks) };
     const d = { date: ed.date, kind: 'lift', title: (ed.title || '').trim() || autoName(), notes: ed.notes || '', steps: '[]', planned_mi: 0, planned_min: estMin(L), planned_pts: 0, order: ed.order || 0, lift: JSON.stringify(L), lift_done: ed.done ? 1 : 0 };
@@ -353,10 +353,10 @@
       L.blocks.length ? blocks : h('p', { class: 'rf-note', text: p.notes || 'No exercises yet.' }),
       h('div', { class: 'lb-mchips' }, chipsFor(muscleSets(L.blocks.flatMap(b => b.label === 'Warm-up' ? [] : b.items)), 5)),
       h('div', { class: 'cal-acts left' },
-        h('button', { class: 'tb-btn', type: 'button', text: 'Edit', onclick: () => edit(p) }),
-        items.length ? h('button', { class: 'tb-btn' + (past || p.date === today() ? ' primary' : ''), type: 'button', text: +p.lift_done ? 'Edit log' : 'Log sets', onclick: () => logSession(p) }) : null,
+        h('button', { class: 'tb-btn', type: 'button', text: 'Edit', onclick: () => window.RFLiftPlan.edit(p) }),
+        items.length ? h('button', { class: 'tb-btn' + (past || p.date === today() ? ' primary' : ''), type: 'button', text: +p.lift_done ? 'Edit log' : 'Log sets', onclick: () => window.RFLiftPlan.log(p) }) : null,
         items.length && !+p.lift_done && p.date <= today() ? h('button', { class: 'tb-btn', type: 'button', text: 'Done as planned', onclick: () => doneAsPlanned(p) }) : null,
-        items.length ? h('button', { class: 'tb-btn', type: 'button', text: 'Repeat', title: 'Copy this session to the date picked above', onclick: () => { edit(p); ed.id = null; ed.order = null; ed.done = 0; ed.extra = {}; ed.date = ($('lplan-date') && $('lplan-date').value) || today(); ed.blocks.forEach(b => b.items.forEach(i => { delete i.log; })); render(); } }) : null,
+        items.length ? h('button', { class: 'tb-btn', type: 'button', text: 'Repeat', title: 'Copy this session to the date picked above', onclick: () => window.RFLiftPlan.repeat(p) }) : null,
         items.length ? h('button', { class: 'tb-btn', type: 'button', text: 'Save as template', onclick: async e => { const b = e.currentTarget; ed = { title: p.title || '', blocks: JSON.parse(JSON.stringify(L.blocks)), tpl: 'new' }; const ok = await saveTemplate(); ed = null; b.textContent = ok ? 'Template saved' : 'Not saved'; } }) : null,
         items.length ? h('button', { class: 'tb-btn', type: 'button', text: 'Copy', onclick: () => copy(asText(p), msg) }) : null,
         p.date >= today() ? corosBtn(p, msg) : null), msg);
@@ -631,9 +631,32 @@
     picker(holder, () => { const rest = lines[li].trim().slice(lines[li].trim().toLowerCase().indexOf(it.q.toLowerCase()) + it.q.length); lines[li] = ex(holder.ex).name + rest; logState.text = lines.join('\n'); saveDraft(logState); $('ll-text').value = logState.text; paint(false); }, it.q);
     const pk = sheet().querySelector('.lb-pick'); if (pk) { modal().hidden = false; sheet().classList.add('lb-wide'); [...sheet().children].forEach(c => { if (c !== pk) c.remove(); }); const obs = new MutationObserver(() => { if (!sheet().contains(pk)) { modal().hidden = true; obs.disconnect(); } }); obs.observe(sheet(), { childList: true }); }
   }
-  async function saveRunning() {
+  function saveRunning() {
     const st = logState; const S = parseRunning(st.text, st.date); if (!S.length) return;
-    const btn = $('ll-save'); btn.disabled = true; $('ll-sum').textContent = 'Saving…';
+    const all = sessions(); const sh = sheet(); sh.replaceChildren(); sh.classList.add('lb-wide');
+    const legacy = new Set((dash.data('lifts') && dash.data('lifts').data || []).map(r => r.date).concat((dash.data('lift_legs') && dash.data('lift_legs').data || []).map(r => r.date)));
+    sh.append(h('div', { class: 'cal-sh-head' }, h('h3', { text: 'Review before saving' }), h('span', { class: 'rf-note', text: S.length + (S.length > 1 ? ' days' : ' day') })),
+      h('p', { class: 'rf-note', text: 'Check each exercise matched the right lift. Nothing is written until you approve.' }));
+    S.forEach(s => {
+      const target = (s.date === st.date && st.sid) ? all.find(p => p.id === st.sid) : all.find(p => p.date === s.date && !+p.lift_done);
+      const where = target ? 'Fills in "' + (target.title || 'Lift') + '" planned that day' : 'New logged session' + (legacy.has(s.date) ? ' (replaces the older log entry for that date)' : '');
+      const rows = []; s.blocks.forEach(b => b.items.forEach(it => rows.push(h('tr', { class: it.ex ? '' : 'bad' },
+        h('td', null, b.label === 'Warm-up' ? h('span', { class: 'lr-wu', text: 'Warm-up' }) : (b.items.length > 1 ? h('span', { class: 'lr-ss', text: 'Superset' }) : '')),
+        h('td', null, h('b', { text: it.ex ? ex(it.ex).name : 'No match: "' + it.q + '"' }), h('div', { class: 'lm-sub', text: 'you wrote "' + it.q + '"' })),
+        h('td', { class: 'num', text: String(it.sets.length) }),
+        h('td', { text: it.sets.map(z => z.r + (z.l ? ' @ ' + z.l.replace(/ lb$/, '') : '')).join(', ') }),
+        h('td', { text: it.note || '' })))));
+      sh.append(h('div', { class: 'lr-day' }, h('div', { class: 'lr-dh' }, h('b', { text: fmtD(s.date, '%a %-d %b %Y') }), h('span', { class: 'rf-note', text: where })),
+        h('div', { class: 'lr-tw' }, h('table', { class: 'lr-t' }, h('thead', null, h('tr', null, h('th', { text: '' }), h('th', { text: 'Exercise' }), h('th', { class: 'num', text: 'Sets' }), h('th', { text: 'Reps @ load' }), h('th', { text: 'Note' }))), h('tbody', null, rows)))));
+    });
+    const unk = S.some(s => s.blocks.some(b => b.items.some(i => !i.ex)));
+    const msg = h('p', { class: 'rf-note', text: unk ? 'Rows in red have no match. Go back and tap them to pick the exercise.' : '' });
+    sh.append(msg, h('div', { class: 'cal-acts' }, h('button', { class: 'tb-btn', type: 'button', text: 'Back to edit', onclick: close }),
+      h('button', { class: 'tb-btn primary', type: 'button', text: 'Approve and save', disabled: unk, onclick: async e => { e.currentTarget.disabled = true; msg.textContent = 'Saving…'; const ok = await commitRunning(S, st); if (ok) close(); else { msg.textContent = 'Not saved. Your list is kept; try again.'; e.currentTarget.disabled = false; } } })));
+    modal().hidden = false;
+  }
+  async function commitRunning(S, st) {
+    const btn = $('ll-save'); if (btn) btn.disabled = true;
     const all = sessions(); let ok = true;
     for (const s of S) {
       const blocks = s.blocks.map(b => ({ label: b.label || '', items: b.items.filter(i => i.ex && i.sets.length).map(i => ({ ex: i.ex, sets: i.sets.length, reps: i.sets.length ? String(i.sets[0].r) : '', load: i.load || (i.sets[0] && i.sets[0].l) || '', note: i.note, log: i.sets.map(z => ({ r: z.r, l: z.l || i.load || '' })) })) })).filter(b => b.items.length);
@@ -650,8 +673,9 @@
         ok = await write((db, uid) => db.doc(wPath(uid, newId())).set(data)) && ok;
       }
     }
-    if (ok) { logState = { date: st.date, sid: '', text: '' }; saveDraft(logState); lastSaved = 'Saved ' + S.reduce((a, s) => a + s.blocks.reduce((x, b) => x + b.items.reduce((y, i) => y + i.sets.length, 0), 0), 0) + ' sets. They\'re on the calendar and in Muscles.'; setTimeout(() => paint(true), 50); }
-    else { $('ll-sum').textContent = 'Not saved. Your list is kept; try again.'; btn.disabled = false; }
+    if (ok) { logState = { date: st.date, sid: '', text: '' }; saveDraft(logState); lastSaved = 'Saved ' + S.reduce((a, s) => a + s.blocks.reduce((x, b) => x + b.items.reduce((y, i) => y + i.sets.length, 0), 0), 0) + ' sets. They\'re on the calendar and in Muscles.'; setTimeout(() => { if ($('ll-text')) paint(true); }, 50); }
+    else if (btn) btn.disabled = false;
+    return ok;
   }
 
   // ---------- templates: manage ----------
@@ -688,5 +712,6 @@
 
   // Calendar hooks: lift plans open here; day summaries for the activity popup.
   function daySummary(date) { return sessions().filter(p => p.date === date && p.L.blocks.length).map(p => ({ title: p.title, lines: p.L.blocks.map((b, bi) => (b.label || L_(bi, p.L.blocks)) + ': ' + b.items.map(it => { const x = ex(it.ex); const lg = +p.lift_done && it.log && it.log.length ? it.log.map(s => s.r).join('/') : (it.sets + '×' + (it.reps || '?')); return x.name + ' ' + lg + (it.load ? ' @ ' + it.load : ''); }).join(' + ')), done: !!+p.lift_done })); }
-  window.RFLiftPlan = { parseLogLine, parseRunning, dateLine, edit, log: logSession, parse, search, ex, daySummary, asText, muscleSets, MNAME, flat, parseLift };
+  window.RFLiftPlan = { parseLogLine, parseRunning, dateLine, edit, log: logSession, parse, search, ex, daySummary, asText, muscleSets, MNAME, flat, parseLift,
+    _: { legacyId, legItems, best, EX, GROUPS, EQN, MUS, today, addDays, n1, newId, wPath, write, sessions, templates, clean, estMin, repNum, loadNum, lastFor, lastTxt, chipsFor, syncUserLib, letter, L_, ownForm, modal, sheet, open, close, renderPlan, renderLog: () => renderLog(), uses: () => useCount, setUses: m => { useCount = m; }, facts: () => { const D = dash.data('lift_sets'); return D && D.status === 'ok' ? D.data : []; }, commitRunning: (S, st) => commitRunning(S, st) } };
 })();

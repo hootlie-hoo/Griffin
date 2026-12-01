@@ -145,8 +145,8 @@
     const steps = parseSteps(p.steps); const kind = p.kind || 'run'; const t = totals(steps, kind, P);
     const z = kind === 'race' ? 'Race' : (kind === 'run' ? t.dom : kind === 'lift' ? 'Strength' : null);
     const planTxt = t.mi > 0 ? n1(t.mi) + ' mi' : (planMin(p) ? planMin(p) + ' min' : '');
-    const chip = h('div', { class: 'cal-chip plan' + (st === 'missed' ? ' missed' : st === 'logged' ? ' met' : ''), draggable: true, style: '--z:' + (z ? zc(z) : 'var(--color-fg-muted)'), title: 'Planned. Click to edit, drag to move, Alt-drag to copy.', onclick: e => { e.stopPropagation(); openEditor(p); } },
-      h('div', { class: 'cal-ct' }, h('b', { text: p.title || autoTitle({ kind, steps }, P) }), st === 'missed' ? h('span', { class: 'cal-pct missed', text: '0%' }) : st === 'logged' && liftPct(p) ? h('span', { class: 'cal-pct ' + pctCls(liftPct(p).pct), text: Math.round(liftPct(p).pct * 100) + '%' }) : null),
+    const chip = h('div', { class: 'cal-chip plan' + (kind === 'lift' ? ' lift' : '') + (st === 'missed' ? ' missed' : st === 'logged' ? ' met' : ''), draggable: true, style: '--z:' + (z ? zc(z) : 'var(--color-fg-muted)'), title: 'Planned. Click to edit, drag to move, Alt-drag to copy.', onclick: e => { e.stopPropagation(); openEditor(p); } },
+      h('div', { class: 'cal-ct' }, kind === 'lift' ? h('span', { class: 'cal-ltag', text: 'Lift' }) : null, h('b', { text: p.title || autoTitle({ kind, steps }, P) }), st === 'missed' ? h('span', { class: 'cal-pct missed', text: '0%' }) : st === 'logged' && liftPct(p) ? h('span', { class: 'cal-pct ' + pctCls(liftPct(p).pct), text: Math.round(liftPct(p).pct * 100) + '%' }) : null),
       h('span', { class: 's' }, (st === 'missed' ? 'Missed · ' : st === 'logged' ? 'Logged · ' : 'Planned · ') + planTxt),
       p.coros_id ? h('span', { class: 'cal-badge', text: 'On watch' }) : null);
     if (view === 'week') { steps.forEach(s => chip.appendChild(h('span', { class: 's w', text: stepText(s, P) }))); if (kind === 'lift' && window.RFLiftPlan) { const L = window.RFLiftPlan.parseLift(p); if (L) L.blocks.forEach(b => chip.appendChild(h('span', { class: 's w', text: b.items.map(i => i.sets + '×' + (i.reps || '?') + ' ' + window.RFLiftPlan.ex(i.ex).name).join(' + ') }))); } else if (p.notes) chip.appendChild(h('span', { class: 's w', text: p.notes })); }
@@ -161,8 +161,8 @@
       const mi = m.acts.reduce((a, r) => a + (+r.miles || 0), 0); const main = m.acts.reduce((a, r) => (+r.miles > +a.miles ? r : a), m.acts[0]);
       z = zc(main.type); head = main.type + ' · ' + n1(mi) + ' mi'; sub = runLine(main); onclick = () => openRun(main, m);
     } else { const a = m.acts[0]; z = zc(m.kind === 'lift' ? 'Strength' : 'E'); head = a.activity; sub = otherLine(a); onclick = () => openOther(a, m); }
-    const chip = h('div', { class: 'cal-chip done merged', style: '--z:' + z, title: title + '. ' + m.note, onclick: e => { e.stopPropagation(); onclick(); } },
-      h('div', { class: 'cal-ct' }, h('b', { text: head }), h('span', { class: 'cal-pct ' + cls, text: pc + '%' })),
+    const chip = h('div', { class: 'cal-chip done merged' + (m.kind === 'lift' ? ' lift' : ''), style: '--z:' + z, title: title + '. ' + m.note, onclick: e => { e.stopPropagation(); onclick(); } },
+      h('div', { class: 'cal-ct' }, m.kind === 'lift' ? h('span', { class: 'cal-ltag', text: 'Lift' }) : null, h('b', { text: m.kind === 'lift' ? title : head }), h('span', { class: 'cal-pct ' + cls, text: pc + '%' })),
       sub ? h('span', { class: 's', text: sub }) : null,
       h('span', { class: 's pl', text: title }));
     if (view === 'week' && m.kind === 'run') m.acts.forEach(r => { if (r.work) chip.appendChild(h('span', { class: 's w', text: r.work })); });
@@ -178,7 +178,7 @@
       if (view === 'week' && r.work) chip.appendChild(h('span', { class: 's w', text: r.work }));
       cell.appendChild(chip);
     });
-    M.others.forEach(x => cell.appendChild(h('div', { class: 'cal-chip done', style: '--z:' + zc(x.sport === 'training' ? 'Strength' : 'E'), onclick: e => { e.stopPropagation(); openOther(x); } }, h('b', { text: x.activity }), h('span', { class: 's', text: otherLine(x) }))));
+    M.others.forEach(x => cell.appendChild(h('div', { class: 'cal-chip done' + (x.sport === 'training' ? ' lift' : ''), style: '--z:' + zc(x.sport === 'training' ? 'Strength' : 'E'), onclick: e => { e.stopPropagation(); openOther(x); } }, h('b', { text: x.activity }), h('span', { class: 's', text: otherLine(x) }))));
     M.plans.forEach(o => cell.appendChild(planChip(o.p, P, o.st)));
     cell.addEventListener('click', () => openEditor(null, d));
     cell.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target === cell) openEditor(null, d); });

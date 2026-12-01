@@ -86,3 +86,11 @@
 .cal-pct.big.partial{background:color-mix(in srgb,var(--color-warn) 18%,transparent)}
 .cal-pct.big.missed{background:color-mix(in srgb,var(--color-bad) 14%,transparent)}
 @media (max-width:760px){.cal-chip.merged .cal-pct{font-size:9px;padding:0 3px}.cal-chip .s.pl{display:none}}
+
+/* strength sessions: outlined, striped, tagged, so they stand apart from runs */
+.cal-chip.lift{--z:var(--lift-c,#7c5cff);border-left:0;border:1.5px solid var(--z);background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--z) 16%,var(--color-bg)) 0 6px,color-mix(in srgb,var(--z) 8%,var(--color-bg)) 6px 12px)}
+.cal-chip.lift.met{background:color-mix(in srgb,var(--z) 24%,var(--color-bg))}
+.cal-chip.lift.missed{border-style:dashed;opacity:.75}
+.cal-ltag{flex:0 0 auto;font-size:9.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--color-bg);background:var(--z);border-radius:3px;padding:0 4px;margin-right:4px;line-height:1.5}
+.cal-chip .cal-ct{align-items:center}
+@media (max-width:760px){.cal-ltag{font-size:8px;padding:0 2px}}
