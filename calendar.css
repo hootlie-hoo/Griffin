@@ -123,3 +123,13 @@
 .clip-week .cal-wk.paste{cursor:copy}
 .clip-week .cal-wk.paste:hover{background:color-mix(in srgb,var(--c0) 14%,var(--color-bg))}
 .clip-week .cal-wk.src{outline:2px solid var(--c0);outline-offset:-2px}
+/* delete (planned only) */
+.cal-tr{all:unset;box-sizing:border-box;cursor:pointer;position:absolute;top:2px;right:24px;font-size:11px;line-height:1;padding:3px 4px;border-radius:4px;background:var(--color-bg);border:1px solid var(--color-border-line);opacity:0;transition:opacity .12s;z-index:2}
+.cal-tr:hover,.cal-tr:focus-visible{background:var(--color-bad);border-color:var(--color-bad);opacity:1}
+.cal-chip:hover .cal-tr,.cal-chip:focus-within .cal-tr{opacity:1}
+.cal-tr.wk{position:static;opacity:0;font-size:11.5px;padding:3px 7px}
+.cal-wk:hover .cal-tr.wk,.cal-wk:focus-within .cal-tr.wk{opacity:1}
+@media (hover:none){.cal-tr{opacity:.85;padding:2px 3px;font-size:10px;right:22px}.cal-tr.wk{opacity:1}}
+.clip-on .cal-tr{display:none}
+.cal-undo{background:color-mix(in srgb,var(--color-bad) 10%,var(--color-bg));border-color:color-mix(in srgb,var(--color-bad) 40%,transparent)}
+.cal-undo .tb-btn{margin-left:0}.cal-undo .tb-btn:first-of-type{margin-left:auto}
