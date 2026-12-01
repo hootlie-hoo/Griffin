@@ -100,3 +100,7 @@ node test-pipeline.mjs path/to/export.zip path/to/races.csv   # sanity-check the
 
 - The load model's shape constants were fitted against one runner's COROS short / long-term load. Per-user resting and max HR are applied; results will track other platforms approximately, not exactly.
 - Run classification needs at least one race. Until then it uses the fallback VDOT in Settings > Profile.
+
+## Wellness
+
+The Wellness tab (Run and Lift menus) trends nightly sleep, sleep HRV and resting heart rate pulled from COROS through the same browser connection. The first pull takes a year of history (sleep HRV comes 7 days per call, so about a minute); after that it pulls new days automatically every 6 hours while Griffin is open, or on "Update from COROS". "Pull another year" goes further back. Data is stored as the `wellness` dataset and included in backups.

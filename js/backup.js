@@ -11,7 +11,7 @@
   const clientId = () => (S().gdrive_client_id || (window.GriffinConfig || {}).googleClientId || '').trim();
   const fname = () => 'Griffin backup (' + new Date().toISOString().slice(0, 10) + ').json';
 
-  const DS = ['runs', 'reps', 'daily', 'races', 'blocks', 'marathon_splits', 'activities', 'lifts', 'lift_legs'];
+  const DS = ['runs', 'reps', 'daily', 'races', 'blocks', 'marathon_splits', 'activities', 'lifts', 'lift_legs', 'wellness'];
   async function payload() {
     const s = { ...S() }; delete s.ai;
     let plan = GriffinStore.exportPlan();
