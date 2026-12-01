@@ -40,7 +40,7 @@
     const n = m.data().chunks || 1; const parts = await Promise.all(Array.from({ length: n }, (_, i) => state.fs.doc('data/users/' + uid + '/ds_' + name + '__' + i).get()));
     try { return JSON.parse(parts.map(p => (p.data() || {}).part || '').join('')); } catch (e) { return null; }
   }
-  const DS = ['runs', 'reps', 'daily', 'races', 'blocks', 'marathon_splits', 'activities', 'lifts', 'lift_legs'];
+  const DS = ['runs', 'reps', 'daily', 'races', 'blocks', 'marathon_splits', 'activities', 'lifts', 'lift_legs', 'wellness'];
   // On sign-in: cloud wins where it has data; anything only on this device is uploaded (first sign-in migrates local data).
   async function pull(uid) {
     const prefs = state.fs.doc('data/users/' + uid + '/prefs_settings'); const ps = await prefs.get();

@@ -203,3 +203,14 @@ td.muted{color:var(--color-fg-muted)}
 .co-sub{margin:0;padding:0 14px 8px;font-size:12px;line-height:1.45;color:var(--color-fg-muted)}
 .co-h .seg button{padding:5px 12px;font-size:12.5px}
 .co-sugg[hidden]{display:none}
+.wl-ctrl{display:flex;flex-wrap:wrap;gap:var(--cds-gap-sm) var(--cds-gap-md);align-items:center;font-size:var(--cds-font-size-caption);margin:var(--cds-gap-sm) 0}
+.wl-ctrl label{display:inline-flex;gap:6px;align-items:center}
+.wl-read{font-size:var(--cds-font-size-caption);color:var(--color-fg-muted);min-height:1.4em;margin:var(--cds-gap-xs) 0;font-variant-numeric:tabular-nums}
+.wl-charts{display:flex;flex-direction:column;gap:var(--cds-gap-md)}
+.wl-ch{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:var(--cds-font-weight-medium)}
+.wl-ch .dot{width:10px;height:10px;border-radius:50%}
+.wl-svg{display:block;touch-action:pan-y}
+.wl-grid line{stroke:var(--cds-chart-grid)}
+.wl-axis text{font-size:11px;fill:var(--color-fg-muted)}
+.wl-band{fill:var(--c2);opacity:.12}
+.wl-cross{stroke:var(--cds-chart-reference);stroke-dasharray:3 3}

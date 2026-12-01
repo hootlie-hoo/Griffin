@@ -13,11 +13,11 @@
 <title>Griffin</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Spectral:wght@400;500&display=swap">
-<link rel="stylesheet" href="tokens.css?v=1796159637">
-<link rel="stylesheet" href="app.css?v=1796159637">
-<link rel="stylesheet" href="calendar.css?v=1796159637">
-<link rel="stylesheet" href="liftplan.css?v=1796159637">
-<link rel="stylesheet" href="griffin.css?v=1796159637">
+<link rel="stylesheet" href="tokens.css?v=1796160869">
+<link rel="stylesheet" href="app.css?v=1796160869">
+<link rel="stylesheet" href="calendar.css?v=1796160869">
+<link rel="stylesheet" href="liftplan.css?v=1796160869">
+<link rel="stylesheet" href="griffin.css?v=1796160869">
 </head>
 <body>
 <div id="dash-root">
@@ -48,6 +48,7 @@
       <button role="tab" type="button" data-pane="calendar">Calendar</button>
       <button role="tab" type="button" data-pane="run-plan">Plan</button>
       <button role="tab" type="button" data-pane="fitness">Fitness</button>
+      <button role="tab" type="button" data-pane="wellness">Wellness</button>
       <button role="tab" type="button" data-pane="races">Races &amp; blocks</button>
       <button role="tab" type="button" data-pane="recap">Recap</button>
       <button role="tab" type="button" data-pane="log">Log</button>
@@ -59,6 +60,7 @@
       <button role="tab" type="button" data-pane="lift-muscles">Muscles</button>
       <button role="tab" type="button" data-pane="lift-progress">Progress</button>
       <button role="tab" type="button" data-pane="lift-sessions">Sessions</button>
+      <button role="tab" type="button" data-pane="wellness">Wellness</button>
       <button role="tab" type="button" data-pane="recap">Recap</button>
     </div>
   </nav>
@@ -159,6 +161,29 @@
           <div id="tb-stats" hidden><p class="rf-note tb-stats-head"></p><div class="rf-tbl-wrap short"><table><thead><tr><th>Series</th><th class="num">Points</th><th class="num">Average</th><th class="num">Median</th><th class="num">Best</th><th class="num">Worst</th><th class="num">First</th><th class="num">Last</th></tr></thead><tbody></tbody></table></div></div>
         </div>
       </div>
+    </div>
+  </section>
+
+  <section class="rf-pane" id="wellness" hidden>
+    <div class="rf-kpis" id="wl-kpis"></div>
+    <div class="rf-card">
+      <div class="rf-card-h"><div><p class="eyebrow">Recovery</p><h3>Sleep, HRV and resting heart rate</h3></div>
+        <div class="rf-tools"><button class="tb-btn" id="wl-update" type="button">Update from COROS</button><button class="tb-btn" id="wl-older" type="button" hidden>Pull another year</button></div></div>
+      <p class="rf-note"><span id="wl-status"></span> <span id="wl-msg"></span></p>
+      <div class="wl-ctrl">
+        <label>Period <select id="wl-period"><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="182">Last 6 months</option><option value="365">Last 12 months</option><option value="all">All data</option><option value="custom">Custom</option></select></label>
+        <span id="wl-custom" hidden><input type="date" id="wl-from" aria-label="From"> to <input type="date" id="wl-to" aria-label="To"></span>
+        <label>Rolling average <select id="wl-roll"><option value="1">None</option><option value="3">3 days</option><option value="7">7 days</option><option value="14">14 days</option><option value="28">28 days</option><option value="60">60 days</option></select></label>
+        <label>Sleep as <select id="wl-sleepby"><option value="min">Time asleep</option><option value="score">Sleep score</option></select></label>
+        <label><input type="checkbox" id="wl-show-sleep"> Sleep</label>
+        <label><input type="checkbox" id="wl-show-hrv"> HRV</label>
+        <label><input type="checkbox" id="wl-show-rhr"> Resting HR</label>
+        <label><input type="checkbox" id="wl-pts"> Daily points</label>
+        <label><input type="checkbox" id="wl-band"> COROS HRV normal range</label>
+      </div>
+      <p class="wl-read" id="wl-read"></p>
+      <div class="wl-charts dash-skeleton" id="wl-charts"></div>
+      <p class="rf-note">Dates are wake-up days, so a night's sleep and HRV sit on the morning it ended. HRV is COROS's nightly sleep average; the shaded band is its normal range for you. Rolling averages are trailing and need a third of the window to have data.</p>
     </div>
   </section>
 
@@ -331,25 +356,25 @@
   <form class="co-f" id="co-form"><textarea id="co-in" rows="1" placeholder="Plan or change a session&hellip;" aria-label="Message"></textarea><button class="tb-btn primary" type="submit">Send</button></form>
 </div>
 
-<script src="js/d3.min.js?v=1796159637"></script>
-<script src="js/config.js?v=1796159637"></script>
-<script src="js/store.js?v=1796159637"></script>
-<script src="js/cloud.js?v=1796159637"></script>
-<script src="js/ai.js?v=1796159637"></script>
-<script src="js/dash.js?v=1796159637"></script>
-<script src="js/core.js?v=1796159637"></script>
-<script src="js/calcs.js?v=1796159637"></script>
-<script src="js/calendar.js?v=1796159637"></script>
-<script src="js/trends.js?v=1796159637"></script>
-<script src="js/recap.js?v=1796159637"></script>
-<script src="js/races.js?v=1796159637"></script>
-<script src="js/log.js?v=1796159637"></script>
-<script src="js/lift.js?v=1796159637"></script>
-<script src="js/exlib.js?v=1796159637"></script>
-<script src="js/liftplan.js?v=1796159637"></script><script src="js/liftflow.js?v=1796159637"></script><script src="js/coros.js?v=1796159637"></script>
-<script src="js/runplan.js?v=1796159637"></script>
-<script src="js/backup.js?v=1796159637"></script>
-<script src="js/setup.js?v=1796159637"></script>
-<script src="js/coach.js?v=1796159637"></script>
+<script src="js/d3.min.js?v=1796160869"></script>
+<script src="js/config.js?v=1796160869"></script>
+<script src="js/store.js?v=1796160869"></script>
+<script src="js/cloud.js?v=1796160869"></script>
+<script src="js/ai.js?v=1796160869"></script>
+<script src="js/dash.js?v=1796160869"></script>
+<script src="js/core.js?v=1796160869"></script>
+<script src="js/calcs.js?v=1796160869"></script>
+<script src="js/calendar.js?v=1796160869"></script>
+<script src="js/trends.js?v=1796160869"></script>
+<script src="js/recap.js?v=1796160869"></script>
+<script src="js/races.js?v=1796160869"></script>
+<script src="js/log.js?v=1796160869"></script>
+<script src="js/lift.js?v=1796160869"></script>
+<script src="js/exlib.js?v=1796160869"></script>
+<script src="js/liftplan.js?v=1796160869"></script><script src="js/liftflow.js?v=1796160869"></script><script src="js/wellness.js?v=1796160869"></script><script src="js/coros.js?v=1796160869"></script>
+<script src="js/runplan.js?v=1796160869"></script>
+<script src="js/backup.js?v=1796160869"></script>
+<script src="js/setup.js?v=1796160869"></script>
+<script src="js/coach.js?v=1796160869"></script>
 </body>
 </html>
