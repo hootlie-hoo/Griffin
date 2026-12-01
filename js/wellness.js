@@ -85,7 +85,7 @@
   const emsg = e => String((e && (e.message || e.code)) || e || 'unknown error').slice(0, 200);
   let stage = '';
   async function pull(from, to, note) {
-    if (busy || !connected()) return { ok: false, message: connected() ? 'Already pulling.' : 'Connect COROS first (button at the top of the page).' };
+    if (busy || !connected()) return { ok: false, message: connected() ? 'Already pulling.' : 'Connect COROS on the Integrations tab first.' };
     busy = true; paintStatus();
     const say = t => { stage = t; note(t); paintStatus(); paintBanner(); };
     const errs = [], unread = [];
@@ -177,7 +177,7 @@
     const up = $('wl-update'), old = $('wl-older'), st = $('wl-status'); if (!up) return;
     const c = connected(); up.disabled = old.disabled = busy || !c; old.hidden = !rows.length;
     up.textContent = busy ? 'Pulling…' : rows.length ? 'Update from COROS' : 'Pull history from COROS';
-    const le = lastErr(); if (st) st.textContent = (busy && stage ? 'Pulling from COROS: ' + stage + ' ' : '') + (!busy && le ? 'Last pull had a problem (' + le.m + '). ' : '') + (!c ? 'Connect COROS (top of the page) to pull sleep, HRV and resting heart rate.' : rows.length ? rows.length + ' days on file, ' + fmt(rows[0].date) + ' to ' + fmt(rows[rows.length - 1].date) + '.' : 'No wellness data yet. The first pull takes about a minute for a year of nights.');
+    const le = lastErr(); if (st) st.textContent = (busy && stage ? 'Pulling from COROS: ' + stage + ' ' : '') + (!busy && le ? 'Last pull had a problem (' + le.m + '). ' : '') + (!c ? 'Connect COROS on the Integrations tab to pull sleep, HRV and resting heart rate.' : rows.length ? rows.length + ' days on file, ' + fmt(rows[0].date) + ' to ' + fmt(rows[rows.length - 1].date) + '.' : 'No wellness data yet. The first pull takes about a minute for a year of nights.');
   }
   function controls() {
     const set = (id, v) => { const el = $(id); if (!el) return; if (el.type === 'checkbox') el.checked = !!v; else el.value = v; };

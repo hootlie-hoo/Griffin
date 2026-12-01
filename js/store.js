@@ -25,6 +25,7 @@
   const parent = p => p.slice(0, p.lastIndexOf('/'));
   const db = {
     doc: path => ({
+      get: async () => { const v = all()[path]; return { id: path.split('/').pop(), exists: !!v, data: () => v }; },
       set: async d => { const m = all(); m[path] = JSON.parse(JSON.stringify(d)); save(m); },
       update: async d => { const m = all(); m[path] = { ...(m[path] || {}), ...JSON.parse(JSON.stringify(d)) }; save(m); },
       delete: async () => { const m = all(); delete m[path]; save(m); },
@@ -43,7 +44,7 @@
     set: async (k, v) => { await set(k, v); if (G.cloud && k.startsWith('ds:') && window.GriffinCloud) { try { await window.GriffinCloud.putDs(G.uid, k.slice(3), v); } catch (e) { console.error('cloud save', e); } } },
     saveSettings: patch => { const s = saveSettings(patch); if (G.cloud) { const c = { ...s }; delete c.ai; G.db.doc('data/users/' + G.uid + '/prefs_settings').set({ json: JSON.stringify(c) }).catch(e => console.error(e)); } return s; },
     useCloud: (fs, uid) => { G.db = fs; G.uid = uid; G.cloud = true; },
-    exportPlan: () => G.cloud ? G._cloudPlan || {} : all(),
+    exportPlan: () => { const m = G.cloud ? G._cloudPlan || {} : all(); return Object.fromEntries(Object.entries(m).filter(([k]) => !/prefs_garmin/.test(k))); },
     importPlan: m => { if (!G.cloud) return save(m || {}); const b = G.db.batch(); Object.entries(m || {}).forEach(([k, v]) => b.set(G.db.doc(k.replace(/^data\/users\/[^/]+\//, 'data/users/' + G.uid + '/')), v)); return b.commit(); }
   };
   G.ready = () => (window.GriffinCloud ? window.GriffinCloud.ready : Promise.resolve(null));

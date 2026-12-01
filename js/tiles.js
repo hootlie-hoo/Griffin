@@ -83,9 +83,9 @@
       mins: { label: 'Session length', f: c => { const y = c.t.slice(0, 4); const a = c.acts.filter(x => x.sport === 'training' && x.date.startsWith(y) && +x.duration_s > 0); const m = a.length ? a.reduce((s, x) => s + +x.duration_s, 0) / a.length / 60 : null; return T(m ? n0(m) : '—', m ? 'min' : '', 'Average this year', '', 'lift-sessions'); } }
     }
   };
-  const DEF = { week: ['load', 'running', 'strength', 'next', 'recovery'], run: ['ytd', 'mtd', 'l4w', 'ctl'], lift: ['ytd', 'l4w', 'sets7', 'last'] };
+  const DEF = { week: [], run: ['ytd', 'mtd', 'l4w', 'ctl'], lift: ['ytd', 'l4w', 'sets7', 'last'] };
   const S = () => (window.GriffinStore ? GriffinStore.settings() : {}) || {};
-  const pick = g => { const v = (S().tiles || {})[g]; return Array.isArray(v) && v.length ? v.filter(k => REG[g][k]) : DEF[g].slice(); };
+  const pick = g => DEF[g].slice();
   const save = (g, list) => { const all = { ...(S().tiles || {}) }; if (list) all[g] = list; else delete all[g]; GriffinStore.saveSettings({ tiles: all }); };
   const editing = {};
 
