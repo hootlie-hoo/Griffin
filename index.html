@@ -13,11 +13,11 @@
 <title>Griffin</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Spectral:wght@400;500&display=swap">
-<link rel="stylesheet" href="tokens.css?v=1796154912">
-<link rel="stylesheet" href="app.css?v=1796154912">
-<link rel="stylesheet" href="calendar.css?v=1796154912">
-<link rel="stylesheet" href="liftplan.css?v=1796154912">
-<link rel="stylesheet" href="griffin.css?v=1796154912">
+<link rel="stylesheet" href="tokens.css?v=1796155953">
+<link rel="stylesheet" href="app.css?v=1796155953">
+<link rel="stylesheet" href="calendar.css?v=1796155953">
+<link rel="stylesheet" href="liftplan.css?v=1796155953">
+<link rel="stylesheet" href="griffin.css?v=1796155953">
 </head>
 <body>
 <div id="dash-root">
@@ -232,17 +232,39 @@
   </section>
   <section class="rf-pane" id="lift-log" hidden>
     <div class="rf-card ll-card">
-      <div class="rf-card-h"><div><p class="eyebrow">Log</p><h3>Running list</h3></div></div>
+      <div class="rf-card-h"><div><p class="eyebrow">Log</p><h3>Today's workout</h3></div><button class="tb-btn" type="button" id="lg-mode">Type it instead</button></div>
       <p class="rf-note ll-hint" id="ll-hint" hidden>On iPhone, tap Share then Add to Home Screen to open this like an app. <button class="tb-btn" type="button" onclick="localStorage.setItem('griffin-hint-off','1');this.parentNode.hidden=true">Got it</button></p>
-      <div id="llog"></div>
+      <p class="rf-note" id="lg-flash" role="status"></p>
+      <div id="lg"></div>
+      <div id="llog" hidden></div>
     </div>
   </section>
 
   <section class="rf-pane" id="lift-plan" hidden>
-    <div class="rf-card">
-      <div class="rf-card-h"><div><p class="eyebrow">Plan</p><h3>Build a session</h3></div><div class="lb-newctl"><input type="date" id="lplan-date" aria-label="Session date"><button class="tb-btn primary" id="lplan-new" type="button">New session</button></div></div>
-      <div class="lb-quick"><textarea id="lplan-text" rows="2" aria-label="Type a session" placeholder="Type it out: warmup 3x5 power pullups then superset 3x8 weighted pullups @25lb, 3x8 kb overhead press 35lb, superset 3x10 weighted decline kb handle pushups / 3x15 kb swings"></textarea><button class="tb-btn" id="lplan-parse" type="button">Build from text</button></div>
-      <div class="chips lb-tpls" id="lplan-tpl"></div>
+    <div class="rp lbx">
+      <aside class="rp-side">
+        <div class="rf-card">
+          <div class="rf-card-h"><div><p class="eyebrow">Exercises</p><h3>Tap or drag in</h3></div></div>
+          <div id="lbx-libh"></div>
+          <input type="search" id="lbx-q" class="lbx-q" placeholder="Search 770+ exercises (bench, kb press, ring dips…)" aria-label="Search exercises" autocomplete="off">
+          <div class="lbx-filt" id="lbx-filt"></div>
+          <div class="lbx-lib" id="lbx-lib"></div>
+          <div id="lbx-own"></div>
+        </div>
+        <div class="rf-card">
+          <div class="rf-card-h"><div><p class="eyebrow">Library</p><h3>Templates</h3></div></div>
+          <div class="rp-lib" id="lbx-tpl"></div>
+        </div>
+      </aside>
+      <div class="rf-card rp-main">
+        <p class="eyebrow" id="lbx-head">Build a session</p>
+        <div class="rp-top"><input type="date" id="lbx-date" aria-label="Date"><input type="text" id="lbx-title" aria-label="Title" placeholder="Title"></div>
+        <div class="rp-sum lbx-sum" id="lbx-sum"></div>
+        <div class="lbx-canvas" id="lbx-canvas"></div>
+        <details class="lbx-text"><summary>Type it instead</summary><textarea id="lbx-text" rows="2" placeholder="warmup 3x5 power pullups then superset 3x8 weighted pullups 35lb, 3x8 kb press 53lb"></textarea><button class="tb-btn" type="button" id="lbx-textgo">Add from text</button></details>
+        <p class="rf-note" id="lbx-msg" role="status"></p>
+        <div class="cal-acts"><button class="tb-btn danger" type="button" id="lbx-del" hidden>Delete</button><button class="tb-btn" type="button" id="lbx-clear">Clear</button><button class="tb-btn" type="button" id="lbx-savetpl">Save as template</button><button class="tb-btn primary" type="button" id="lbx-save">Save to calendar</button></div>
+      </div>
     </div>
     <div id="lplan-list"></div>
   </section>
@@ -309,25 +331,25 @@
   <form class="co-f" id="co-form"><textarea id="co-in" rows="1" placeholder="Plan or change a session&hellip;" aria-label="Message"></textarea><button class="tb-btn primary" type="submit">Send</button></form>
 </div>
 
-<script src="js/d3.min.js?v=1796154912"></script>
-<script src="js/config.js?v=1796154912"></script>
-<script src="js/store.js?v=1796154912"></script>
-<script src="js/cloud.js?v=1796154912"></script>
-<script src="js/ai.js?v=1796154912"></script>
-<script src="js/dash.js?v=1796154912"></script>
-<script src="js/core.js?v=1796154912"></script>
-<script src="js/calcs.js?v=1796154912"></script>
-<script src="js/calendar.js?v=1796154912"></script>
-<script src="js/trends.js?v=1796154912"></script>
-<script src="js/recap.js?v=1796154912"></script>
-<script src="js/races.js?v=1796154912"></script>
-<script src="js/log.js?v=1796154912"></script>
-<script src="js/lift.js?v=1796154912"></script>
-<script src="js/exlib.js?v=1796154912"></script>
-<script src="js/liftplan.js?v=1796154912"></script>
-<script src="js/runplan.js?v=1796154912"></script>
-<script src="js/backup.js?v=1796154912"></script>
-<script src="js/setup.js?v=1796154912"></script>
-<script src="js/coach.js?v=1796154912"></script>
+<script src="js/d3.min.js?v=1796155953"></script>
+<script src="js/config.js?v=1796155953"></script>
+<script src="js/store.js?v=1796155953"></script>
+<script src="js/cloud.js?v=1796155953"></script>
+<script src="js/ai.js?v=1796155953"></script>
+<script src="js/dash.js?v=1796155953"></script>
+<script src="js/core.js?v=1796155953"></script>
+<script src="js/calcs.js?v=1796155953"></script>
+<script src="js/calendar.js?v=1796155953"></script>
+<script src="js/trends.js?v=1796155953"></script>
+<script src="js/recap.js?v=1796155953"></script>
+<script src="js/races.js?v=1796155953"></script>
+<script src="js/log.js?v=1796155953"></script>
+<script src="js/lift.js?v=1796155953"></script>
+<script src="js/exlib.js?v=1796155953"></script>
+<script src="js/liftplan.js?v=1796155953"></script><script src="js/liftflow.js?v=1796155953"></script>
+<script src="js/runplan.js?v=1796155953"></script>
+<script src="js/backup.js?v=1796155953"></script>
+<script src="js/setup.js?v=1796155953"></script>
+<script src="js/coach.js?v=1796155953"></script>
 </body>
 </html>
