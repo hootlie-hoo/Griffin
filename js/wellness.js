@@ -35,6 +35,33 @@
     }
     return out.filter(r => r.sleep_min != null || r.sleep_score != null);
   }
+  // fallbacks for answers whose labels differ (another language or wording): read the numbers by position
+  function parseHrvLoose(t) {
+    const out = []; let head = String(t); const ts = head.search(/timestamp\s*=/i); if (ts > 0) head = head.slice(0, ts);
+    const re = /(\d{4}-\d{2}-\d{2})\s*:?[ \t]*\r?\n([\s\S]*?)(?=\r?\n\s*\d{4}-\d{2}-\d{2}|$)/g; let m;
+    while ((m = re.exec(head))) {
+      const b = m[2]; if (!/ms/i.test(b)) continue; const n = (b.match(/\d+/g) || []).map(Number); if (!n.length) continue;
+      const first = (b.split(/\r?\n/).find(l => /\d/.test(l)) || ''); const ev = (/ms\s*[—–-]\s*(.+)$/.exec(first) || [])[1] || '';
+      out.push({ date: m[1], hrv: n[0], hrv_eval: ev.trim(), hrv_lo: n.length >= 4 ? n[1] : null, hrv_hi: n.length >= 4 ? n[2] : null, hrv_base: n.length >= 4 ? n[3] : null });
+    }
+    return out;
+  }
+  function parseSleepLoose(t) {
+    const out = [];
+    for (const blk of String(t).split(/\r?\n\s*\r?\n/)) {
+      const lines = blk.split(/\r?\n/).map(l => l.trim()).filter(Boolean); const d = /^(\d{4}-\d{2}-\d{2})$/.exec(lines[0] || ''); if (!d) continue;
+      const score = +((/(-?\d+)\s*$/.exec(lines[1] || '') || [])[1]); const durs = []; const dr = /(?:(\d+)\s*h\s*)?(\d+)\s*min/g; let x; while ((x = dr.exec(lines.slice(2).join('\n')))) durs.push((+x[1] || 0) * 60 + +x[2]);
+      const pc = (lines.join('\n').match(/(\d+)\s*%/g) || []).map(v => parseInt(v, 10));
+      if (!durs.length && !(score > 0)) continue;
+      out.push({ date: d[1], sleep_min: durs.length > 1 ? durs[1] : durs[0] != null ? durs[0] : null, sleep_total: durs[0] != null ? durs[0] : null, sleep_score: score > 0 ? score : null, deep_pct: pc.length >= 3 ? pc[0] : null, rem_pct: pc.length >= 3 ? pc[2] : null, awake_min: null });
+    }
+    return out;
+  }
+  const readHrv = t => { const a = parseHrv(t); return a.length ? a : parseHrvLoose(t); };
+  const readSleep = t => { const a = parseSleep(t); return a.length ? a : parseSleepLoose(t); };
+  const DIAGK = 'griffin-wellness-diag'; const diag = {};
+  const keep = (tool, args, text) => { try { const k = tool; if (!diag[k] || diag[k].n < 2) { diag[k] = { n: (diag[k] ? diag[k].n : 0) + 1, args, text: String(text).slice(0, 1800) }; localStorage.setItem(DIAGK, JSON.stringify({ at: new Date().toISOString(), lang: navigator.language, diag })); } } catch (e) {} };
+  async function ask(tool, args) { const t = txt(await C().call(tool, args)); keep(tool, args, t); return t; }
   function parseRhr(t) { const out = []; const re = /(\d{4}-\d{2}-\d{2}):\s*(\d+)\s*bpm/g; let m; while ((m = re.exec(String(t)))) out.push({ date: m[1], rhr: +m[2] }); return out; }
 
   // ---------- storage ----------
@@ -61,27 +88,28 @@
     if (busy || !connected()) return { ok: false, message: connected() ? 'Already pulling.' : 'Connect COROS first (button at the top of the page).' };
     busy = true; paintStatus();
     const say = t => { stage = t; note(t); paintStatus(); paintBanner(); };
-    const errs = [];
+    const errs = [], unread = [];
     const SF = ['sleep_min', 'sleep_total', 'sleep_score', 'deep_pct', 'rem_pct', 'awake_min'], HF = ['hrv', 'hrv_eval', 'hrv_lo', 'hrv_hi', 'hrv_base'];
     const n0 = rows.length;
     try {
       // each metric on its own so one failure doesn't stop the others
-      try { say('Resting heart rate…'); const rd = Math.min(730, gap(from, today()) + 1); await merge(parseRhr(txt(await C().call('queryRestingHeartRate', { days: rd }))).filter(r => r.date >= from && r.date <= to), ['rhr']); }
+      try { say('Resting heart rate…'); const rd = Math.min(730, gap(from, today()) + 1); await merge(parseRhr(await ask('queryRestingHeartRate', { days: rd })).filter(r => r.date >= from && r.date <= to), ['rhr']); }
       catch (e) { console.error('wellness rhr', e); errs.push('resting HR: ' + emsg(e)); }
       try {
         for (let s = from; s <= to; s = addD(s, 60)) {
           const e = addD(s, 59) < to ? addD(s, 59) : to; say('Sleep ' + s + ' to ' + e + '…');
-          await merge(parseSleep(txt(await C().call('querySleepOverview', { startDate: ymd(s), endDate: ymd(e) }))), SF); await sleep(250);
+          const tx = await ask('querySleepOverview', { startDate: ymd(s), endDate: ymd(e) }); const got = readSleep(tx); if (!got.length && /\d{4}-\d{2}-\d{2}/.test(tx) && /\d+\s*h|\d+\s*min/i.test(tx)) unread.push('sleep'); await merge(got, SF); await sleep(250);
         }
       } catch (e) { console.error('wellness sleep', e); errs.push('sleep: ' + emsg(e)); }
       try {
         const n = Math.ceil((gap(from, to) + 1) / 7); let i = 0;
         for (let e = to; e >= from; e = addD(e, -7)) {
           const s = addD(e, -6) > from ? addD(e, -6) : from; i++; say('Sleep HRV ' + i + ' of ' + n + '…');
-          await merge(parseHrv(txt(await C().call('querySleepHrv', { startDate: ymd(s), endDate: ymd(e) }))), HF); await sleep(250);
+          const tx = await ask('querySleepHrv', { startDate: ymd(s), endDate: ymd(e) }); const got = readHrv(tx); if (!got.length && /\d+\s*ms/i.test(tx)) unread.push('HRV'); await merge(got, HF); await sleep(250);
           if (i % 8 === 0) await GriffinStore.idbSet('ds:wellness', rows);
         }
       } catch (e) { console.error('wellness hrv', e); errs.push('HRV: ' + emsg(e)); }
+      [...new Set(unread)].forEach(k => errs.push(k + ': COROS answered but Griffin could not read the reply (use Copy diagnostics below)'));
       await GriffinStore.set('ds:wellness', rows);
       if (errs.length < 3) localStorage.setItem(atKey(), String(Date.now()));
       setErr(errs.length ? errs.join(' · ') : null);
@@ -93,7 +121,9 @@
   const paintBanner = () => { try { if (window.GriffinHome) window.GriffinHome.draw(); } catch (e) {} };
   async function update(note) { // new days since last pull; if nothing on file, the last 30 days first (quick), then the rest of the year
     await loadRows(); const t = today();
-    const last = rows.length ? rows[rows.length - 1].date : null;
+    const lastWith = k => { for (let i = rows.length - 1; i >= 0; i--) if (rows[i][k] != null) return rows[i].date; return null; };
+    const lh = lastWith('hrv'), ls = lastWith('sleep_min'), lr = lastWith('rhr');
+    const last = lh && ls && lr ? [lh, ls, lr].sort()[0] : null; // the stalest metric decides
     if (last) return pull(addD(last, -3), t, note);
     const r1 = await pull(addD(t, -29), t, note); if (!r1.ok && !rows.length) return r1;
     return pull(addD(t, -364), addD(t, -30), note);
@@ -238,6 +268,7 @@
     on('wl-to', 'change', e => { V.to = e.target.value; saveV(); draw(); });
     for (const k of Object.keys(METRICS)) on('wl-show-' + k, 'change', e => { V.show = { ...V.show, [k]: e.target.checked }; saveV(); draw(); });
     on('wl-update', 'click', async () => { const r = await update(t => flash(t)); flash(r.message); draw(); });
+    on('wl-diag', 'click', async () => { const d = localStorage.getItem(DIAGK) || 'No COROS replies recorded yet. Press Update from COROS first.'; try { await navigator.clipboard.writeText(d); flash('Diagnostics copied. Paste them to Claude.'); } catch (e) { const ta = document.createElement('textarea'); ta.value = d; ta.className = 'wl-diag-ta'; $('wl-charts').before(ta); ta.select(); flash('Select all in the box and copy.'); } });
     on('wl-older', 'click', async () => { const r = await older(t => flash(t)); flash(r.message); draw(); });
     let rt = 0; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(draw, 150); });
   }
@@ -248,5 +279,5 @@
   setTimeout(() => { refresh(); maybeAuto(); }, 0);
   setTimeout(maybeAuto, 6000);
 
-  window.GriffinWellness = { status: () => ({ busy, stage, connected: connected(), err: lastErr(), n: rows.length }), parseHrv, parseSleep, parseRhr, update, older, rolling: (k, n) => rolling(k, n), rows: () => rows, _set: r => { rows = r; } };
+  window.GriffinWellness = { diag: () => localStorage.getItem(DIAGK), parseHrvLoose, parseSleepLoose, status: () => ({ busy, stage, connected: connected(), err: lastErr(), n: rows.length }), parseHrv, parseSleep, parseRhr, update, older, rolling: (k, n) => rolling(k, n), rows: () => rows, _set: r => { rows = r; } };
 })();

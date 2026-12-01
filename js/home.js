@@ -63,16 +63,7 @@
     const lastW = W[W.length - 1];
     const avg = (k, n) => { const v = W.filter(r => r.date > addD(t, -n) && r[k] != null).map(r => +r[k]); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
 
-    const tiles = [
-      tile('Training load', lw ? String(Math.round(lw)) : '0', '', (pw ? (lw >= pw ? '+' : '−') + Math.round(Math.abs(lw - pw)) + ' vs last week to date' : 'Heart-rate load, all activities') + (f ? ' · form ' + (f.tsb > 0 ? '+' : '') + Math.round(f.tsb) : ''), '', 'fitness'),
-      tile('Running', n1(miDone), 'mi', miPlan ? 'of ' + n1(miPlan) + ' planned · ' + runsDone + ' run' + (runsDone === 1 ? '' : 's') : runsDone + ' run' + (runsDone === 1 ? '' : 's') + ', nothing planned', '', 'run-home'),
-      tile('Strength', String(liftsDone), liftsDone === 1 ? 'session' : 'sessions', (liftPlan.length ? 'of ' + liftPlan.length + ' planned' : 'nothing planned') + (sets ? ' · ' + sets + ' sets logged' : ''), '', 'lift-home'),
-      tile('Next up', nx ? label(nx) : 'Nothing planned', '', nx ? rel(nx.date) + (nx.planned_min && +nx.planned_min ? ' · about ' + Math.round(+nx.planned_min) + ' min' : '') : 'Open the calendar to plan', '', 'calendar')
-    ];
-    if (lastW) tiles.push(tile('Recovery', lastW.hrv != null ? String(lastW.hrv) : hm(lastW.sleep_min), lastW.hrv != null ? 'ms HRV' : 'sleep', [lastW.sleep_min != null && lastW.hrv != null ? hm(lastW.sleep_min) + ' sleep' : '', avg('hrv', 7) != null ? '7-day HRV ' + Math.round(avg('hrv', 7)) : '', lastW.date !== t ? fd(lastW.date) : 'last night'].filter(Boolean).join(' · '), lastW.hrv_eval && /below/i.test(lastW.hrv_eval) ? 'down' : '', 'wellness'));
-    if (!lastW) { const S = window.GriffinWellness && window.GriffinWellness.status ? window.GriffinWellness.status() : null; tiles.push(tile('Recovery', S && S.busy ? 'Pulling…' : 'No data yet', '', S && S.busy ? S.stage : S && S.err ? 'Problem: ' + S.err.m : S && !S.connected ? 'Connect COROS to pull sleep and HRV' : 'Open Wellness to pull sleep and HRV', S && S.err ? 'down' : '', 'wellness')); tiles[tiles.length - 1].querySelector('.val').style.fontSize = '1.25rem'; }
-    tiles[0].querySelector('.val').title = projW ? 'Planned for the full week: about ' + Math.round(projW) : '';
-    box.replaceChildren(...tiles);
+    if (window.GriffinTiles) window.GriffinTiles.render('week');
     const left = runPlan.filter(p => p.date > t || (p.date === t && !(daily.find(r => r.date === t) || {}).miles)).length + liftPlan.filter(p => !liftDone(p) && p.date >= t).length;
     $('wk-lede').textContent = (dow === 6 ? 'Last day of the week. ' : '') + (left ? left + ' session' + (left === 1 ? '' : 's') + ' still planned this week.' : 'Nothing else planned this week.') + (nx ? ' Next: ' + label(nx) + ', ' + rel(nx.date).toLowerCase().replace(/^(mon|tue|wed|thu|fri|sat|sun)/i, m => m[0].toUpperCase() + m.slice(1)) + '.' : '');
   }
