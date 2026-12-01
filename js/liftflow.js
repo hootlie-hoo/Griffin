@@ -326,5 +326,5 @@
   }
   dash.onData(() => { if (visible('lift-plan')) { wire(); renderTpl(); renderLib(); if (!B.blocks.length) renderCanvas(); } if (visible('lift-log')) { wireLog(); if (!G) renderGuided(); } });
   window.addEventListener('rf-tab', draw); setTimeout(draw, 0); window.addEventListener('hashchange', () => setTimeout(draw, 0));
-  LP.edit = editIn; LP.repeat = repeat; LP.log = logIn; LP.build = () => B; LP.guided = () => G;
+  LP.starters = STARTERS; LP.edit = editIn; LP.repeat = repeat; LP.log = logIn; LP.build = () => B; LP.guided = () => G;
 })();
