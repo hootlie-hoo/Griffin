@@ -94,3 +94,14 @@
 .cal-ltag{flex:0 0 auto;font-size:9.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--color-bg);background:var(--z);border-radius:3px;padding:0 4px;margin-right:4px;line-height:1.5}
 .cal-chip .cal-ct{align-items:center}
 @media (max-width:760px){.cal-ltag{font-size:8px;padding:0 2px}}
+.cal-kinds{margin:2px 0 10px}
+.cal-kinds .chip{font-size:13px}
+.cal-lpicks{display:grid;grid-template-columns:repeat(auto-fill,minmax(14rem,1fr));gap:6px;margin-bottom:8px}
+.cal-lpick{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;gap:2px;padding:10px 12px;border-radius:10px;border:1.5px solid var(--lift-c,#7c5cff);background:color-mix(in srgb,var(--lift-c,#7c5cff) 8%,var(--color-bg))}
+.cal-lpick:hover{background:color-mix(in srgb,var(--lift-c,#7c5cff) 16%,var(--color-bg))}
+.cal-lpick:focus-visible{outline:2px solid var(--lift-c,#7c5cff)}
+.cal-lpick b{font-size:13.5px}.cal-lpick small{font-size:11.5px;color:var(--color-fg-muted);line-height:1.4}
+.cal-copy1{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0;padding:8px 10px;border-radius:10px;background:var(--color-panel)}
+.cal-copy1 .cal-fl{margin:0;min-width:3.5em}
+.cal-copy.focus{outline:2px solid var(--c0);outline-offset:4px;border-radius:10px}
+.cal-wkb{display:flex;gap:4px;flex-wrap:wrap}

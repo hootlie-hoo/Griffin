@@ -209,7 +209,7 @@
     if (w.tsb != null) el.appendChild(h('div', null, 'Fit ', val(n1(w.ctl)), ' · Form ', val(n1(w.tsb))));
     if (m.focus) el.appendChild(h('div', { class: 'cal-wk-focus', text: m.focus }));
     if (wide && m.notes) el.appendChild(h('div', { class: 'cal-wk-focus', text: m.notes }));
-    el.appendChild(h('button', { class: 'tb-btn', type: 'button', text: 'Plan week', onclick: () => openWeek(mon) }));
+    el.appendChild(h('div', { class: 'cal-wkb' }, h('button', { class: 'tb-btn', type: 'button', text: 'Plan week', onclick: () => openWeek(mon) }), h('button', { class: 'tb-btn', type: 'button', text: 'Copy week', title: 'Copy this week\'s workouts to later weeks', onclick: () => openWeek(mon, true) })));
     return el;
   }
 
@@ -218,7 +218,7 @@
   function showModal() { modal().hidden = false; const f = sheet().querySelector('input,select,textarea'); if (f) f.focus(); }
   function closeModal() { modal().hidden = true; ed = null; }
   function openEditor(row, date) {
-    if (row && row.kind === 'lift' && window.RFLiftPlan) { ed = null; return window.RFLiftPlan.edit(row); }
+    if (row && row.kind === 'lift' && window.RFLiftPlan) { ed = null; return liftSheet(row); }
     ed = row ? { id: row.id, order: row.order, date: row.date, kind: row.kind || 'run', title: row.title || '', notes: row.notes || '', steps: parseSteps(row.steps), coros_id: row.coros_id || null, coros_date: row.coros_date || null }
       : { id: null, order: null, date, kind: 'run', title: '', notes: '', steps: [{ reps: 1, dist: 5, unit: 'mi', zone: 'E' }] };
     renderEditor(); showModal();
@@ -241,9 +241,10 @@
   }
   function renderEditor() {
     const P = paces(); const sh = sheet(); sh.replaceChildren(); const isRun = ed.kind === 'run' || ed.kind === 'race';
-    const tpl = h('select', { 'aria-label': 'Start from a template', onchange: e => { const t = TEMPLATES[e.target.value]; if (!t) return; ed.kind = t.kind || 'run'; if (ed.kind === 'lift' && window.RFLiftPlan) { const d = ed.date; ed = null; return window.RFLiftPlan.edit(null, d); } ed.title = t.title; ed.steps = JSON.parse(JSON.stringify(t.steps)); renderEditor(); } }, h('option', { value: '', text: 'Start from a template' }), Object.entries(TEMPLATES).map(([k, t]) => h('option', { value: k, text: t.title })));
-    const kind = h('select', { onchange: e => { ed.kind = e.target.value; if (ed.kind === 'lift' && window.RFLiftPlan) { const d = ed.date; ed = null; return window.RFLiftPlan.edit(null, d); } renderEditor(); } }, KINDS.map(([v, l]) => h('option', { value: v, text: l }))); kind.value = ed.kind;
-    sh.append(h('div', { class: 'cal-sh-head' }, h('h3', { text: ed.id ? 'Edit planned workout' : 'Plan a workout' }), tpl),
+    if (ed.kind === 'lift' && !ed.id && window.RFLiftPlan) return liftPick();
+    const tpl = h('select', { 'aria-label': 'Start from a template', onchange: e => { const t = TEMPLATES[e.target.value]; if (!t) return; ed.kind = t.kind || 'run'; ed.title = t.title; ed.steps = JSON.parse(JSON.stringify(t.steps)); renderEditor(); } }, h('option', { value: '', text: 'Start from a template' }), Object.entries(TEMPLATES).map(([k, t]) => h('option', { value: k, text: t.title })));
+    const kind = h('select', { onchange: e => { ed.kind = e.target.value; renderEditor(); } }, KINDS.map(([v, l]) => h('option', { value: v, text: l }))); kind.value = ed.kind;
+    sh.append(h('div', { class: 'cal-sh-head' }, h('h3', { text: ed.id ? 'Edit planned workout' : 'Plan a workout' }), tpl), ed.id ? null : kindChips(),
       h('div', { class: 'cal-form' }, h('label', null, 'Date', h('input', { type: 'date', value: ed.date || '', oninput: e => { ed.date = e.target.value; } })), h('label', null, 'Type', kind), h('label', { class: 'wide' }, 'Title', h('input', { type: 'text', value: ed.title, placeholder: autoTitle(ed, P), oninput: e => { ed.title = e.target.value; } }))));
     if (isRun) {
       const list = h('div', { class: 'cal-steps-ed' }); ed.steps.forEach((st, i) => list.appendChild(stepEditor(st, i, P)));
@@ -258,12 +259,65 @@
     if (ed.id) {
       let armed = false;
       const del = h('button', { class: 'tb-btn danger', type: 'button', text: 'Delete', onclick: async () => { if (!armed) { armed = true; del.textContent = ed.coros_id ? 'Click again (also remove it in the COROS app)' : 'Click again to delete'; return; } const id = ed.id; if (await write((db, uid) => db.doc(wPath(uid, id)).delete())) closeModal(); } });
-      acts.append(del, h('button', { class: 'tb-btn', type: 'button', text: 'Duplicate', onclick: () => { ed.id = null; ed.order = null; ed.coros_id = null; renderEditor(); } }));
+      acts.append(del);
+      sh.append(copyRow(cleanRowFromEd));
     }
     acts.append(h('button', { class: 'tb-btn', type: 'button', text: 'Cancel', onclick: closeModal }));
     if (isRun && window.Coros) acts.append(h('button', { class: 'tb-btn', type: 'button', text: ed.coros_id ? 'Save + update watch' : 'Save + push to watch', onclick: () => saveEd(true) }));
     acts.append(h('button', { class: 'tb-btn primary', type: 'button', text: 'Save', onclick: () => saveEd(false) }));
     sh.append(acts); updSum();
+  }
+  const cleanRowFromEd = () => { const P = paces(); const r = rowFor(ed, P); return r; };
+  function kindChips() {
+    return h('div', { class: 'chips cal-kinds', role: 'group', 'aria-label': 'Type' }, KINDS.map(([v, l]) => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(ed.kind === v), text: l, onclick: () => { ed.kind = v; if (v !== 'run' && v !== 'race') ed.steps = []; else if (!ed.steps.length) ed.steps = [{ reps: 1, dist: 5, unit: 'mi', zone: 'E' }]; renderEditor(); } })));
+  }
+  // copy a workout to another date, or the same day next week
+  function copyRow(getData, after) {
+    const base = getData().date || todayISO();
+    const to = h('input', { type: 'date', value: addDays(base, 7), 'aria-label': 'Copy to date' });
+    const msg = h('span', { class: 'rf-note' });
+    const go = async d => { if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return; const data = freshCopy({ ...getData() }); delete data.coros_id; delete data.coros_date; data.date = d; data.order = ((S && S.planBy.get(d)) || []).length; if (await write((db, uid) => db.doc(wPath(uid, newId())).set(data))) { msg.textContent = 'Copied to ' + fmtD(d, '%a %-d %b') + '.'; if (after) after(); } else msg.textContent = 'Not copied.'; };
+    return h('div', { class: 'cal-copy cal-copy1' }, h('span', { class: 'cal-fl', text: 'Copy' }),
+      h('button', { class: 'tb-btn', type: 'button', text: 'Same day next week', onclick: () => go(addDays(getData().date || base, 7)) }),
+      h('label', null, 'or to', to), h('button', { class: 'tb-btn', type: 'button', text: 'Copy', onclick: () => go(to.value) }), msg);
+  }
+  // lift session clicked on the calendar: summary, log, copy / move, without leaving the calendar
+  function liftSheet(row) {
+    const LP = window.RFLiftPlan; const L = LP.parseLift(row) || { blocks: [] }; const sh = sheet(); sh.replaceChildren();
+    const done = +row.lift_done;
+    const list = h('ol', { class: 'lb-clist' }, L.blocks.map((b, bi) => h('li', { class: b.items.length > 1 ? 'ss' : '' },
+      h('span', { class: 'lb-tag', text: b.label === 'Warm-up' ? 'W' : String.fromCharCode(65 + L.blocks.slice(0, bi).filter(x => x.label !== 'Warm-up').length) }),
+      h('div', null, b.items.map(it => { const lg = done && Array.isArray(it.log) && it.log.length ? it.log.map(z => z.r + (z.l && z.l !== 'BW' ? '@' + String(z.l).replace(/ lb$/, '') : '')).join(' / ') : ''; return h('div', { class: 'lb-cl' }, h('b', { text: LP.ex(it.ex).name }), h('span', { text: lg || ((it.sets || '?') + ' × ' + (it.reps || '?') + (it.load ? ' @ ' + it.load : '')) })); })))));
+    const mv = h('input', { type: 'date', value: row.date, 'aria-label': 'Move to date' });
+    const msg = h('p', { class: 'rf-note' });
+    let armed = false;
+    const del = h('button', { class: 'tb-btn danger', type: 'button', text: 'Delete', onclick: async () => { if (!armed) { armed = true; del.textContent = 'Click again to delete'; return; } if (await write((db, uid) => db.doc(wPath(uid, row.id)).delete())) closeModal(); } });
+    sh.append(h('div', { class: 'cal-sh-head' }, h('div', null, h('span', { class: 'cal-ltag', style: '--z:var(--lift-c)', text: 'Lift' }), h('h3', { text: row.title || 'Lift' })), h('span', { class: 'rf-note', text: fmtD(row.date, '%a %-d %b') + (done ? ' · logged' : '') })),
+      L.blocks.length ? list : h('p', { class: 'rf-note', text: row.notes || 'No exercises yet.' }),
+      h('div', { class: 'cal-acts left' },
+        L.blocks.length ? h('button', { class: 'tb-btn primary', type: 'button', text: done ? 'Edit log' : 'Log it', onclick: () => { closeModal(); LP.log(row); } }) : null,
+        h('button', { class: 'tb-btn', type: 'button', text: 'Edit in planner', onclick: () => { closeModal(); LP.edit(row); } })),
+      copyRow(() => cleanRow(row)),
+      h('div', { class: 'cal-copy cal-copy1' }, h('span', { class: 'cal-fl', text: 'Move' }), h('label', null, 'to', mv), h('button', { class: 'tb-btn', type: 'button', text: 'Move', onclick: async () => { if (!/^\d{4}-\d{2}-\d{2}$/.test(mv.value) || mv.value === row.date) return; const data = cleanRow(row); data.date = mv.value; data.order = ((S && S.planBy.get(mv.value)) || []).length; if (await write((db, uid) => db.doc(wPath(uid, row.id)).set(data))) closeModal(); else msg.textContent = 'Not moved.'; } })),
+      msg, h('div', { class: 'cal-acts' }, del, h('button', { class: 'tb-btn', type: 'button', text: 'Close', onclick: closeModal })));
+    showModal();
+  }
+  // new lift on a day: one tap from a template, a starter, or a recent session
+  function liftPick() {
+    const LP = window.RFLiftPlan, I = LP._; const sh = sheet(); sh.replaceChildren(); const d = ed.date;
+    const msg = h('p', { class: 'rf-note' });
+    const put = async (title, blocks) => { const L = { v: 1, blocks: I.clean(JSON.parse(JSON.stringify(blocks)).map(b => ({ ...b, items: b.items.map(i => { delete i.log; return i; }) }))) }; const data = { date: d, kind: 'lift', title, notes: '', steps: '[]', planned_mi: 0, planned_min: I.estMin(L), planned_pts: 0, order: ((S && S.planBy.get(d)) || []).length, lift: JSON.stringify(L), lift_done: 0 }; if (await write((db, uid) => db.doc(wPath(uid, newId())).set(data))) closeModal(); else msg.textContent = 'Not saved. Try again.'; };
+    const card = (title, sub, blocks) => h('button', { type: 'button', class: 'cal-lpick', onclick: () => put(title, blocks) }, h('b', { text: title }), h('small', { text: sub }));
+    const names = blocks => blocks.map(b => b.items.map(i => LP.ex(i.ex).name.replace(/^(Weighted|Single-Arm|Two-Hand|Two-Arm|One-Arm|Barbell|Kettlebell|Bent Over)\s+/i, '').split(' - ')[0]).join(' + ')).join(' · ');
+    const T = I.templates();
+    const seen = new Set(); const recent = I.sessions().filter(p => p.L.blocks.length && p.date <= todayISO()).reverse().filter(p => { const k = p.L.blocks.map(b => b.items.map(i => i.ex).join('+')).join('|'); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 6);
+    sh.append(h('div', { class: 'cal-sh-head' }, h('h3', { text: 'Add a lift · ' + fmtD(d, '%a %-d %b') })), kindChips(),
+      h('div', { class: 'cal-fl', text: 'Tap one to put it on this day' }),
+      T.length ? h('div', null, h('div', { class: 'rp-lh', text: 'Your templates' }), h('div', { class: 'cal-lpicks' }, T.map(t => card(t.title, names(t.L.blocks), t.L.blocks)))) : null,
+      recent.length ? h('div', null, h('div', { class: 'rp-lh', text: 'Repeat a recent session' }), h('div', { class: 'cal-lpicks' }, recent.map(p => card(p.title || 'Lift', fmtD(p.date, '%a %-d %b') + ' · ' + names(p.L.blocks), p.L.blocks)))) : null,
+      LP.starters ? h('div', null, h('div', { class: 'rp-lh', text: 'Starters' }), h('div', { class: 'cal-lpicks' }, LP.starters.map(t => card(t.title, names(t.blocks), t.blocks)))) : null,
+      msg, h('div', { class: 'cal-acts' }, h('button', { class: 'tb-btn', type: 'button', text: 'Cancel', onclick: closeModal }), h('button', { class: 'tb-btn primary', type: 'button', text: 'Build from scratch', onclick: () => { closeModal(); LP.edit(null, d); } })));
+    showModal();
   }
   async function saveEd(push) {
     if (!ed || !/^\d{4}-\d{2}-\d{2}$/.test(ed.date || '')) return;
@@ -302,7 +356,7 @@
     showModal();
   }
   function sessionsFor(d) { return ((S && S.planBy.get(d)) || []).filter(p => p.kind === 'lift' && p.lift); }
-  function openWeek(mon) {
+  function openWeek(mon, copyFocus) {
     const m = S.wmeta.get(mon) || {}; const P = paces(); const sh = sheet(); sh.replaceChildren();
     const rows = []; for (let i = 0; i < 7; i++) (S.planBy.get(addDays(mon, i)) || []).forEach(p => rows.push(p));
     const tgt = h('input', { type: 'number', min: '0', step: 'any', value: m.target_mi == null ? '' : m.target_mi });
@@ -314,12 +368,14 @@
     rows.forEach(p => { const st = parseSteps(p.steps); const t = totals(st, p.kind || 'run', P); list.appendChild(h('li', { text: fmtD(p.date, '%a') + ' · ' + (p.title || autoTitle({ kind: p.kind || 'run', steps: st }, P)) + (t.mi > 0 ? ' · ' + n1(t.mi) + ' mi' : '') + (p.coros_id ? ' · on watch' : '') })); });
     sh.append(h('h3', { text: 'Week of ' + fmtD(mon) }), h('div', { class: 'cal-form' }, h('label', null, 'Target miles', tgt), h('label', { class: 'wide' }, 'Focus', focus)), h('label', { class: 'cal-fl' }, 'Notes', notes), h('div', { class: 'cal-fl', text: 'Planned workouts (' + rows.length + ', ' + n1(tot) + ' mi)' }), rows.length ? list : h('p', { class: 'rf-note', text: 'Nothing planned this week yet.' }));
     const msg = h('p', { class: 'rf-note' });
-    const copyBtn = h('button', { class: 'tb-btn', type: 'button', text: 'Copy workouts', disabled: !rows.length, onclick: async () => { if (!to.value || !to.validity.valid) return; const tm = monday(to.value); if (tm === mon) return; for (const p of rows) { const data = freshCopy(cleanRow(p)); data.date = addDays(tm, dow(p.date)); if (!(await write((db, uid) => db.doc(wPath(uid, newId())).set(data)))) return; } closeModal(); anchor = tm; renderCal(); } });
+    const nW = h('input', { type: 'number', min: '1', max: '12', value: '1', style: 'width:3.5em', 'aria-label': 'Number of weeks' });
+    const copyBtn = h('button', { class: 'tb-btn primary', type: 'button', text: 'Copy', disabled: !rows.length, onclick: async () => { if (!to.value || !to.validity.valid) return; const tm = monday(to.value); if (tm === mon) return; const n = Math.max(1, Math.min(12, +nW.value || 1)); copyBtn.disabled = true; for (let k = 0; k < n; k++) { const wk = addDays(tm, 7 * k); for (const p of rows) { const data = freshCopy(cleanRow(p)); delete data.coros_id; delete data.coros_date; data.date = addDays(wk, dow(p.date)); if (!(await write((db, uid) => db.doc(wPath(uid, newId())).set(data)))) { copyBtn.disabled = false; return; } } } closeModal(); anchor = tm; renderCal(); } });
     const pushBtn = window.Coros ? h('button', { class: 'tb-btn', type: 'button', text: 'Push runs to watch', disabled: !rows.some(p => (p.kind || 'run') === 'run' && p.date >= todayISO()), onclick: async () => { pushBtn.disabled = true; const out = []; for (const p of rows) { if ((p.kind || 'run') !== 'run' || p.date < todayISO()) continue; msg.textContent = 'Sending ' + (p.title || 'workout') + '…'; const r = await window.Coros.push(p); out.push((p.title || p.date) + ': ' + r.message); } msg.textContent = out.join(' '); } }) : null;
-    sh.append(h('div', { class: 'cal-copy' }, h('label', null, 'Copy this week\'s workouts to the week of', to), copyBtn, pushBtn), msg, warn());
+    sh.append(h('div', { class: 'cal-copy' }, h('span', { class: 'cal-fl', text: 'Copy this week (' + rows.length + ' workouts, logs cleared)' }), h('label', null, 'Starting the week of', to), h('label', null, 'for', nW, 'week(s)'), copyBtn, pushBtn), msg, warn());
     let armed = false;
     const clr = h('button', { class: 'tb-btn danger', type: 'button', text: 'Clear planned week', disabled: !rows.length, onclick: async () => { if (!armed) { armed = true; clr.textContent = 'Click again to delete ' + rows.length; return; } for (const p of rows) { if (!(await write((db, uid) => db.doc(wPath(uid, p.id)).delete()))) return; } closeModal(); } });
-    sh.append(h('div', { class: 'cal-acts' }, clr, h('button', { class: 'tb-btn', type: 'button', text: 'Cancel', onclick: closeModal }), h('button', { class: 'tb-btn primary', type: 'button', text: 'Save week', onclick: async () => { const data = { target_mi: tgt.value === '' ? null : +tgt.value, focus: focus.value.trim(), notes: notes.value }; if (await write((db, uid) => db.doc('data/users/' + uid + '/plan/weeks/' + mon).set(data))) closeModal(); } })));
+    if (copyFocus) setTimeout(() => { const c = sh.querySelector('.cal-copy'); if (c) { c.classList.add('focus'); c.scrollIntoView({ block: 'center' }); } }, 0);
+    sh.append(h('div', { class: 'cal-acts' }, clr, h('button', { class: 'tb-btn', type: 'button', text: 'Cancel', onclick: closeModal }), h('button', { class: 'tb-btn', type: 'button', text: 'Save week', onclick: async () => { const data = { target_mi: tgt.value === '' ? null : +tgt.value, focus: focus.value.trim(), notes: notes.value }; if (await write((db, uid) => db.doc('data/users/' + uid + '/plan/weeks/' + mon).set(data))) closeModal(); } })));
     showModal();
   }
   function openPaces() {
