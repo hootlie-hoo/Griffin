@@ -141,8 +141,9 @@
     return h('div', { class: 'gf-pane' },
       note('Your data lives in this browser only. Back up your plan, races, profile and lifting log to move devices or keep a copy. Your watch history is re-imported from the export; your API key is never included.'),
       h('div', { class: 'cal-acts' },
-        h('button', { class: 'tb-btn primary', type: 'button', text: 'Download backup', onclick: async () => { const s = { ...S() }; delete s.ai; const out = { app: 'griffin', version: 1, saved: new Date().toISOString(), settings: s, plan: GriffinStore.exportPlan(), lifts: await GriffinStore.get('ds:lifts'), lift_legs: await GriffinStore.get('ds:lift_legs') }; const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(out)], { type: 'application/json' })), download: 'griffin-backup-' + new Date().toISOString().slice(0, 10) + '.json' }); a.click(); } }),
+        h('button', { class: 'tb-btn primary', type: 'button', text: 'Download backup', onclick: async () => { const out = await window.GriffinBackup.payload(); const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(out)], { type: 'application/json' })), download: 'griffin-backup-' + new Date().toISOString().slice(0, 10) + '.json' }); a.click(); } }),
         h('button', { class: 'tb-btn', type: 'button', text: 'Restore backup', onclick: () => inp.click() }), inp),
+      window.GriffinBackup ? window.GriffinBackup.section() : null,
       h('div', { class: 'cal-acts' }, h('button', { class: 'tb-btn danger', type: 'button', text: 'Delete all data in this browser', onclick: async e => { if (e.target.dataset.armed !== '1') { e.target.dataset.armed = '1'; e.target.textContent = 'Click again to delete everything'; return; } await GriffinStore.clear(); localStorage.removeItem('griffin-db'); localStorage.removeItem('griffin-settings'); location.reload(); } })), msg);
   }
 
@@ -154,6 +155,6 @@
       h('p', { class: 'rf-note', text: 'Drop in a watch export (COROS, Garmin or any .fit files), add a recent race, and Griffin builds your calendar, fitness curve, race history and lifting progress. It all runs in your browser; nothing is uploaded.' })),
     h('div', { class: 'cal-acts' }, h('button', { class: 'tb-btn primary', type: 'button', text: 'Load my data', onclick: () => open('data') }), h('button', { class: 'tb-btn', type: 'button', text: 'Add a race', onclick: () => open('races') })));
   const nav = document.querySelector('.rf-nav'); if (nav) nav.parentNode.insertBefore(empty, nav);
-  dash.onData(() => { const A = dash.data('activities'); empty.hidden = !(A.status === 'ok' && !(A.data || []).length); });
+  dash.onData(() => { const A = dash.data('activities'), L = dash.data('lifts'), PL = dash.data('plan'); const any = (A.data || []).length || (L.data || []).length || ((PL.data || []).length); empty.hidden = !(A.status === 'ok' && !any) || document.documentElement.dataset.sport === 'lift'; });
   window.GriffinSetup = { open, rebuild };
 })();

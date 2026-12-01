@@ -1,7 +1,7 @@
 // Small data layer: CSV files, per-viewer store rows and derived calcs, with change notifications.
 window.dash = (function () {
   const FILES = { runs: 'data/runs.csv', reps: 'data/reps.csv', daily: 'data/daily.csv', races: 'data/races.csv', blocks: 'data/blocks.csv', marathon_splits: 'data/splits.csv', activities: 'data/activities.csv', lifts: 'data/lifts.csv', lift_legs: 'data/lift_legs.csv' };
-  const STORE = { plan: { coll: 'plan/workouts' }, weeks: { coll: 'plan/weeks' }, paces: { doc: 'paces' }, liftlib: { doc: 'lift/library' }, lifttpl: { coll: 'lift/templates' } };
+  const STORE = { plan: { coll: 'plan/workouts' }, weeks: { coll: 'plan/weeks' }, paces: { doc: 'paces' }, liftlib: { doc: 'lift/library' }, lifttpl: { coll: 'lift/templates' }, runfav: { coll: 'run/favorites' } };
   const src = {}; const calcs = {}; const memo = {}; const subs = []; let ver = 0; let queued = false;
   Object.keys(FILES).forEach(k => { src[k] = { status: 'loading', data: [] }; });
   Object.keys(STORE).forEach(k => { src[k] = { status: 'loading', data: [] }; });

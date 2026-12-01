@@ -21,6 +21,34 @@ A training hub for people who run and lift. Load your watch history and Griffin 
 
 Trade-off: data is per browser / device. To move devices, restore a backup and re-import the export.
 
+## On your phone
+
+Open the site in Safari, tap Share, then **Add to Home Screen**. It opens full screen like an app, straight to **Lift > Log**.
+
+**Lift > Log** is a running list. Type one exercise per line and your reps after it, the way you would in Notes:
+
+```
+weighted pullups 35x6 35x5 35x4
+kb press 53: 8 8 7
+ring dips +12 7 6 6
+pullups 8+2k 7 6
+```
+
+- `35x6` with a load of 15 or more reads as load x reps; `3x8` reads as sets x reps.
+- `+12` or `@25` sets the load for the sets after it; `8+2k` logs 8 strict reps and notes 2 kipped.
+- A blank line starts a new block; lines grouped together are a superset.
+- If today has a planned session, its exercises are filled in for you; just type the reps.
+- A date line (`11/28`, `Nov 28`) starts a new day, so you can paste old notes and log weeks at once.
+- Every line shows what it matched and your last result. Tap a line to change the exercise.
+
+**Run > Plan** builds runs from components (tap or drag), shows the session shape, and saves favorites next to a starter library.
+
+## Backups
+
+Data lives in the browser, so Griffin asks for a backup every 7 days (one tap).
+- Default: the share sheet opens; on iPhone choose Save to Files, then Google Drive.
+- One-tap Google Drive upload: create a Google OAuth client ID (Settings > Backup has the steps), add the site address as an authorized JavaScript origin, and paste the ID in Settings (or set `googleClientId` in `js/config.js` for everyone). Scope is `drive.file`, so Griffin only sees files it created.
+
 ## Hosting
 
 It's a static site with no build step needed to deploy (the import worker is committed pre-bundled).
