@@ -99,7 +99,7 @@
     const P = paces(); const { a, z } = range(); const today = todayISO();
     $('cal-label').textContent = view === 'month' ? fmtD(anchor.slice(0, 8) + '15', '%B %Y') : fmtD(a, '%-d %b') + ' to ' + fmtD(z, '%-d %b %Y');
     $('cal-v-month').setAttribute('aria-pressed', String(view === 'month')); $('cal-v-week').setAttribute('aria-pressed', String(view === 'week'));
-    wrap.replaceChildren(); paintClip();
+    wrap.replaceChildren(); paintClip(); paintUndo();
     const g = h('div', { class: 'cal-g ' + view });
     ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].forEach((d, i) => g.appendChild(h('div', { class: 'cal-h', text: view === 'week' ? d + ' ' + fmtD(addDays(a, i), '%-d %b') : d })));
     if (view === 'month') g.appendChild(h('div', { class: 'cal-h', text: 'Week' }));
@@ -164,6 +164,28 @@
     let n = 0; for (const p of clip.rows) { const data = freshCopy(cleanRow(p)); delete data.coros_id; delete data.coros_date; data.date = addDays(tm, dow(p.date)); if (await write((db, uid) => db.doc(wPath(uid, newId())).set(data))) n++; }
     clipMsg(' Pasted ' + n + ' workout' + (n === 1 ? '' : 's') + ' into the week of ' + fmtD(tm, '%-d %b') + '.'); return true;
   }
+  // ---------- delete planned workouts (never logged or completed data) ----------
+  // Only plan docs in plan/workouts that are not logged lifts and not matched to a completed activity.
+  // Activities, runs and every imported dataset live elsewhere and are never touched here.
+  const deletable = p => !!(p && p.id && !+p.lift_done && !(Array.isArray(p.lift_log) && p.lift_log.length) && !liftHasLog(p));
+  function liftHasLog(p) { if (p.kind !== 'lift' || !p.lift) return false; try { return JSON.parse(p.lift).blocks.some(b => b.items.some(i => Array.isArray(i.log) && i.log.length)); } catch (e) { return false; } }
+  function plannedOnly(days) { const out = []; days.forEach(d => matchDay(d, paces()).plans.forEach(o => { if (o.st !== 'logged' && deletable(o.p)) out.push(o.p); })); return out; }
+  let undo = null;
+  async function removePlans(list, label) {
+    const safe = list.filter(deletable); if (!safe.length) return;
+    const keep = safe.map(p => ({ id: p.id, data: cleanRow(p) }));
+    for (const p of safe) await write((db, uid) => db.doc(wPath(uid, p.id)).delete());
+    undo = { keep, label: label + (safe.length > 1 ? ' (' + safe.length + ' planned workouts)' : '') }; paintUndo();
+  }
+  function paintUndo() {
+    let bar = $('cal-undo'); const grid = $('cal-grid'); if (!grid) return;
+    if (!undo) { if (bar) bar.remove(); return; }
+    if (!bar) { bar = h('div', { class: 'cal-clip cal-undo', id: 'cal-undo', role: 'status' }); grid.parentNode.insertBefore(bar, grid); }
+    bar.replaceChildren(h('span', { class: 'cal-cp-i', text: '🗑' }), h('span', null, 'Deleted ', h('b', { text: undo.label }), '. Logged and completed activities are never deleted here.'),
+      h('button', { class: 'tb-btn', type: 'button', text: 'Undo', onclick: async () => { const u = undo; undo = null; paintUndo(); for (const k of u.keep) await write((db, uid) => db.doc(wPath(uid, k.id)).set(k.data)); } }),
+      h('button', { class: 'tb-btn', type: 'button', text: '×', 'aria-label': 'Dismiss', onclick: () => { undo = null; paintUndo(); } }));
+  }
+  const trashBtn = (label, run) => h('button', { class: 'cal-tr', type: 'button', title: 'Delete ' + label + ' (planned only)', 'aria-label': 'Delete planned ' + label, text: '🗑', onclick: e => { e.stopPropagation(); run(); } });
   // a completed activity copied becomes a planned version of it
   function planFromRun(r) { const mi = Math.round((+r.miles || 0) * 10) / 10; return cleanRow({ date: r.date, kind: 'run', title: (r.type && r.type !== 'E' ? r.type + ' run' : 'Easy run') + ' ' + mi + ' mi', notes: r.work ? 'Copied from ' + fmtD(r.date, '%-d %b') + ': ' + r.work : '', steps: [{ reps: 1, dist: mi, unit: 'mi', zone: 'E' }], planned_mi: mi, planned_min: Math.round((+r.miles || 0) * (+r.avg_pace_s || 540) / 60) }); }
   function planFromOther(a) { const L = sessionsFor(a.date)[0]; if (L) return cleanRow(L); return cleanRow({ date: a.date, kind: a.sport === 'training' ? 'lift' : 'other', title: a.activity, notes: '', steps: [], planned_min: Math.round((+a.duration_s || 0) / 60) }); }
@@ -174,7 +196,7 @@
     const chip = h('div', { class: 'cal-chip plan' + (kind === 'lift' ? ' lift' : '') + (st === 'missed' ? ' missed' : st === 'logged' ? ' met' : ''), draggable: true, style: '--z:' + (z ? zc(z) : 'var(--color-fg-muted)'), title: 'Planned. Click to edit, drag to move, Alt-drag to copy.', onclick: e => { e.stopPropagation(); if (clip) { pasteTo(p.date); return; } openEditor(p); } },
       h('div', { class: 'cal-ct' }, kind === 'lift' ? h('span', { class: 'cal-ltag', text: 'Lift' }) : null, h('b', { text: p.title || autoTitle({ kind, steps }, P) }), st === 'missed' ? h('span', { class: 'cal-pct missed', text: '0%' }) : st === 'logged' && liftPct(p) ? h('span', { class: 'cal-pct ' + pctCls(liftPct(p).pct), text: Math.round(liftPct(p).pct * 100) + '%' }) : null),
       h('span', { class: 's' }, (st === 'missed' ? 'Missed · ' : st === 'logged' ? 'Logged · ' : 'Planned · ') + planTxt),
-      p.coros_id ? h('span', { class: 'cal-badge', text: 'On watch' }) : null, cpBtn(p.title || 'workout', () => ({ kind: 'item', label: p.title || autoTitle({ kind, steps }, P), data: cleanRow(p) })));
+      p.coros_id ? h('span', { class: 'cal-badge', text: 'On watch' }) : null, cpBtn(p.title || 'workout', () => ({ kind: 'item', label: p.title || autoTitle({ kind, steps }, P), data: cleanRow(p) })), st !== 'logged' && deletable(p) ? trashBtn(p.title || 'workout', () => removePlans([p], p.title || autoTitle({ kind, steps }, P))) : null);
     if (view === 'week') { steps.forEach(s => chip.appendChild(h('span', { class: 's w', text: stepText(s, P) }))); if (kind === 'lift' && window.RFLiftPlan) { const L = window.RFLiftPlan.parseLift(p); if (L) L.blocks.forEach(b => chip.appendChild(h('span', { class: 's w', text: b.items.map(i => i.sets + '×' + (i.reps || '?') + ' ' + window.RFLiftPlan.ex(i.ex).name).join(' + ') }))); } else if (p.notes) chip.appendChild(h('span', { class: 's w', text: p.notes })); }
     chip.addEventListener('dragstart', e => { e.dataTransfer.setData('text/plain', p.id); e.dataTransfer.effectAllowed = 'copyMove'; });
     return chip;
@@ -237,6 +259,7 @@
     if (wide && m.notes) el.appendChild(h('div', { class: 'cal-wk-focus', text: m.notes }));
     const wrows = []; for (let i = 0; i < 7; i++) (S.planBy.get(addDays(mon, i)) || []).forEach(p => wrows.push(p));
     el.appendChild(h('div', { class: 'cal-wkb' }, h('button', { class: 'tb-btn', type: 'button', text: 'Plan week', onclick: e => { e.stopPropagation(); openWeek(mon); } }),
+      (() => { const dl = []; for (let i = 0; i < 7; i++) dl.push(addDays(mon, i)); const pl = plannedOnly(dl); return pl.length ? h('button', { class: 'cal-tr wk', type: 'button', title: 'Delete ' + pl.length + ' planned workout' + (pl.length > 1 ? 's' : '') + ' this week (logged and completed stay)', 'aria-label': 'Delete planned workouts in the week of ' + fmtD(mon), text: '🗑 week', onclick: e => { e.stopPropagation(); removePlans(plannedOnly(dl), 'week of ' + fmtD(mon, '%-d %b')); } }) : null; })(),
       wrows.length ? h('button', { class: 'cal-cp wk', type: 'button', title: 'Copy this week (' + wrows.length + ' workouts)', 'aria-label': 'Copy the week of ' + fmtD(mon), text: '⧉ week', onclick: e => { e.stopPropagation(); clipNote = ''; clip = { kind: 'week', label: 'week of ' + fmtD(mon, '%-d %b') + ' (' + wrows.length + ' workouts)', mon, rows: wrows }; paintClip(); renderCal(); } }) : null));
     if (clip && clip.kind === 'week') { el.classList.add('paste'); el.addEventListener('click', () => pasteTo(mon)); }
     if (clip && clip.kind === 'week' && clip.mon === mon) el.classList.add('src');
@@ -321,7 +344,7 @@
     const mv = h('input', { type: 'date', value: row.date, 'aria-label': 'Move to date' });
     const msg = h('p', { class: 'rf-note' });
     let armed = false;
-    const del = h('button', { class: 'tb-btn danger', type: 'button', text: 'Delete', onclick: async () => { if (!armed) { armed = true; del.textContent = 'Click again to delete'; return; } if (await write((db, uid) => db.doc(wPath(uid, row.id)).delete())) closeModal(); } });
+    const del = deletable(row) ? h('button', { class: 'tb-btn danger', type: 'button', text: 'Delete', onclick: async () => { closeModal(); await removePlans([row], row.title || 'Lift'); } }) : null;
     sh.append(h('div', { class: 'cal-sh-head' }, h('div', null, h('span', { class: 'cal-ltag', style: '--z:var(--lift-c)', text: 'Lift' }), h('h3', { text: row.title || 'Lift' })), h('span', { class: 'rf-note', text: fmtD(row.date, '%a %-d %b') + (done ? ' · logged' : '') })),
       L.blocks.length ? list : h('p', { class: 'rf-note', text: row.notes || 'No exercises yet.' }),
       h('div', { class: 'cal-acts left' },
@@ -403,7 +426,8 @@
     const pushBtn = window.Coros ? h('button', { class: 'tb-btn', type: 'button', text: 'Push runs to watch', disabled: !rows.some(p => (p.kind || 'run') === 'run' && p.date >= todayISO()), onclick: async () => { pushBtn.disabled = true; const out = []; for (const p of rows) { if ((p.kind || 'run') !== 'run' || p.date < todayISO()) continue; msg.textContent = 'Sending ' + (p.title || 'workout') + '…'; const r = await window.Coros.push(p); out.push((p.title || p.date) + ': ' + r.message); } msg.textContent = out.join(' '); } }) : null;
     sh.append(h('div', { class: 'cal-copy' }, h('span', { class: 'cal-fl', text: 'Copy this week (' + rows.length + ' workouts, logs cleared)' }), h('label', null, 'Starting the week of', to), h('label', null, 'for', nW, 'week(s)'), copyBtn, pushBtn), msg, warn());
     let armed = false;
-    const clr = h('button', { class: 'tb-btn danger', type: 'button', text: 'Clear planned week', disabled: !rows.length, onclick: async () => { if (!armed) { armed = true; clr.textContent = 'Click again to delete ' + rows.length; return; } for (const p of rows) { if (!(await write((db, uid) => db.doc(wPath(uid, p.id)).delete()))) return; } closeModal(); } });
+    const dl7 = []; for (let i = 0; i < 7; i++) dl7.push(addDays(mon, i)); const safeRows = plannedOnly(dl7);
+    const clr = h('button', { class: 'tb-btn danger', type: 'button', text: 'Clear planned workouts', title: 'Logged and completed activities stay', disabled: !safeRows.length, onclick: async () => { if (!armed) { armed = true; clr.textContent = 'Click again to delete ' + safeRows.length + ' planned'; return; } closeModal(); await removePlans(safeRows, 'week of ' + fmtD(mon, '%-d %b')); } });
     if (copyFocus) setTimeout(() => { const c = sh.querySelector('.cal-copy'); if (c) { c.classList.add('focus'); c.scrollIntoView({ block: 'center' }); } }, 0);
     sh.append(h('div', { class: 'cal-acts' }, clr, h('button', { class: 'tb-btn', type: 'button', text: 'Cancel', onclick: closeModal }), h('button', { class: 'tb-btn', type: 'button', text: 'Save week', onclick: async () => { const data = { target_mi: tgt.value === '' ? null : +tgt.value, focus: focus.value.trim(), notes: notes.value }; if (await write((db, uid) => db.doc('data/users/' + uid + '/plan/weeks/' + mon).set(data))) closeModal(); } })));
     showModal();

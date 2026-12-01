@@ -162,7 +162,7 @@
     cv.querySelectorAll('.lbx-gap').forEach(g => { g.addEventListener('dragover', e => { e.preventDefault(); g.classList.add('over'); }); g.addEventListener('dragleave', () => g.classList.remove('over')); g.addEventListener('drop', e => { e.preventDefault(); g.classList.remove('over'); dropOn(e.dataTransfer, { gap: +g.dataset.gap }); }); });
     const hd = $('lbx-head'); if (hd) hd.textContent = B.tpl ? (B.tpl === 'new' ? 'New template' : 'Edit template') : B.id ? 'Edit session' : 'Build a session';
     $('lbx-date').hidden = !!B.tpl; $('lbx-date').value = B.date; $('lbx-title').value = B.title || '';
-    $('lbx-del').hidden = !B.id; $('lbx-save').textContent = B.tpl ? 'Save template' : B.id ? 'Save changes' : 'Save to calendar';
+    $('lbx-del').hidden = !B.id || !!B.done || B.blocks.some(b => b.items.some(i => Array.isArray(i.log) && i.log.length)); $('lbx-save').textContent = B.tpl ? 'Save template' : B.id ? 'Save changes' : 'Save to calendar';
     $('lbx-savetpl').hidden = !!B.tpl;
     summary();
   }
