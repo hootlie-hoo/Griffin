@@ -1,0 +1,397 @@
+(function () {
+  const { fp, pd, cleanAxis, measure, fail, tipFor, showTip, esc, legend, grid, h, hms } = window.RF;
+  const $ = id => document.getElementById(id);
+  const ZONES = ['E', 'M', 'T', 'I', 'R'];
+  const PTS = { E: 0.2, M: 0.4, T: 0.6, I: 1.0, R: 1.5 };
+  const KINDS = [['run', 'Run'], ['race', 'Race'], ['lift', 'Lift'], ['rest', 'Rest'], ['other', 'Other']];
+  const UNITS = ['mi', 'km', 'm', 'min', 'sec'];
+  const iso = d => d.toISOString().slice(0, 10);
+  const addDays = (s, n) => iso(new Date(Date.parse(s + 'T00:00:00Z') + n * 864e5));
+  const dow = s => (new Date(s + 'T00:00:00Z').getUTCDay() + 6) % 7;
+  const monday = s => addDays(s, -dow(s));
+  const shiftMonth = (s, k) => iso(new Date(Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1 + k, 1)));
+  const todayISO = () => { const t = new Date(); return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); };
+  const fmtD = (s, f) => d3.utcFormat(f || '%-d %b %Y')(pd(s));
+  const n1 = v => (Math.round((+v || 0) * 10) / 10).toFixed(1);
+  const parsePace = v => { if (v == null || v === '') return null; if (typeof v === 'number') return v > 0 ? v : null; const m = String(v).trim().match(/^(\d{1,2}):(\d{1,2})$/); return m ? (+m[1]) * 60 + (+m[2]) : null; };
+  const zc = window.RF.zc;
+
+  // Daniels VO2 relations used to derive paces from VDOT
+  const vo2 = v => -4.60 + 0.182258 * v + 0.000104 * v * v;
+  const pctT = t => 0.8 + 0.1894393 * Math.exp(-0.012778 * t) + 0.2989558 * Math.exp(-0.1932605 * t);
+  const vdotOf = (d, t) => vo2(d / t) / pctT(t);
+  const raceMin = (V, d) => { let lo = 3, hi = 600; for (let i = 0; i < 80; i++) { const m = (lo + hi) / 2; if (vdotOf(d, m) > V) lo = m; else hi = m; } return lo; };
+  const velFor = x => { const a = 0.000104, b = 0.182258, c = -4.60 - x; return (-b + Math.sqrt(b * b - 4 * a * c)) / (2 * a); };
+  const paceAt = (V, p) => 1609.344 / velFor(V * p) * 60;
+  const derived = V => ({ E: paceAt(V, 0.70), M: raceMin(V, 42195) * 60 / (42195 / 1609.344), T: paceAt(V, 0.88), I: paceAt(V, 0.975), R: paceAt(V, 1.10) });
+  const settingsRow = () => { const S = dash.data('paces'); return S.status === 'ok' && S.data[0] ? S.data[0] : {}; };
+  function paces() {
+    const s = settingsRow(); const H = dash.data('races'); let hv = null;
+    if (H.status === 'ok') { const rs = H.data.filter(x => +x.fitness_marker === 1).sort((a, b) => a.date < b.date ? -1 : 1); const r = rs[rs.length - 1]; if (r && +r.vdot > 0) hv = +r.vdot; }
+    const V = +s.vdot > 0 ? +s.vdot : (hv || 50); const d = derived(V); const out = { V, hv };
+    ZONES.forEach(z => { out[z] = parsePace(s[z]) || d[z]; });
+    return out;
+  }
+  const legMi = (dist, unit, pace) => { dist = +dist || 0; if (unit === 'mi') return dist; if (unit === 'km') return dist * 0.621371; if (unit === 'm') return dist / 1609.344; if (unit === 'min') return dist * 60 / pace; if (unit === 'sec') return dist / pace; return 0; };
+  function stepCalc(st, P) {
+    const reps = Math.max(1, Math.round(+st.reps || 1)); const zone = ZONES.includes(st.zone) ? st.zone : 'E';
+    const p = (zone !== 'E' && parsePace(st.pace)) || P[zone];
+    const one = legMi(st.dist, st.unit, p); const wmi = one * reps, wmin = wmi * p / 60;
+    let rmi = 0, rmin = 0;
+    if (reps > 1 && +st.rdist > 0) { const ru = st.runit || 'm'; if (st.rzone === 'Rest') rmin = ru === 'min' ? +st.rdist * (reps - 1) : ru === 'sec' ? +st.rdist / 60 * (reps - 1) : 0; else { rmi = legMi(st.rdist, ru, P.E) * (reps - 1); rmin = rmi * P.E / 60; } }
+    const rpts = st.rzone === 'Rest' ? 0 : rmin * PTS.E;
+    return { reps, zone, pace: p, repMi: one, mi: wmi + rmi, min: wmin + rmin, pts: wmin * PTS[zone] + rpts, wpts: wmin * PTS[zone] };
+  }
+  function totals(steps, kind, P) { const t = { mi: 0, min: 0, pts: 0, dom: 'E' }; if (kind !== 'run' && kind !== 'race') return t; let best = 0; (steps || []).forEach(st => { const c = stepCalc(st, P); t.mi += c.mi; t.min += c.min; t.pts += c.pts; if (c.zone !== 'E' && c.wpts > best) { best = c.wpts; t.dom = c.zone; } }); return t; }
+  const fmtLen = (d, u) => { d = +d || 0; return u === 'min' ? d + ' min' : u === 'sec' ? d + 's' : u === 'm' ? d + 'm' : d + ' ' + u; };
+  function stepText(st, P) {
+    const c = stepCalc(st, P); let t = (c.reps > 1 ? c.reps + '×' : '') + fmtLen(st.dist, st.unit) + ' ' + c.zone;
+    if (c.zone !== 'E') { t += ' @ ' + fp(c.pace) + '/mi'; if (st.unit === 'm' || st.unit === 'km') t += ' (' + fp(c.repMi * c.pace) + ')'; }
+    if (c.reps > 1 && +st.rdist > 0) t += ', ' + fmtLen(st.rdist, st.runit || 'm') + (st.rzone === 'Rest' ? ' rest' : ' jog');
+    return t;
+  }
+  const parseSteps = s => { if (Array.isArray(s)) return s; try { const v = JSON.parse(s || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
+  function autoTitle(w, P) { if (w.kind === 'lift') return 'Lift'; if (w.kind === 'rest') return 'Rest'; if (w.kind === 'other') return 'Other'; if (w.kind === 'race') return 'Race'; const t = totals(w.steps, 'run', P); return ({ T: 'Threshold', I: 'Intervals', R: 'Repetitions', M: 'M-pace run' })[t.dom] || (t.mi >= 10 ? 'Long run' : 'Easy run'); }
+  const TEMPLATES = {
+    easy: { title: 'Easy run', steps: [{ reps: 1, dist: 6, unit: 'mi', zone: 'E' }] },
+    strides: { title: 'Easy + strides', steps: [{ reps: 1, dist: 5, unit: 'mi', zone: 'E' }, { reps: 6, dist: 100, unit: 'm', zone: 'R', rdist: 100, runit: 'm', rzone: 'E' }] },
+    long: { title: 'Long run', steps: [{ reps: 1, dist: 12, unit: 'mi', zone: 'E' }] },
+    threshold: { title: 'Threshold', steps: [{ reps: 1, dist: 2, unit: 'mi', zone: 'E' }, { reps: 3, dist: 1, unit: 'mi', zone: 'T', rdist: 1, runit: 'min', rzone: 'E' }, { reps: 1, dist: 2, unit: 'mi', zone: 'E' }] },
+    intervals: { title: 'Intervals', steps: [{ reps: 1, dist: 2, unit: 'mi', zone: 'E' }, { reps: 5, dist: 1000, unit: 'm', zone: 'I', rdist: 3, runit: 'min', rzone: 'E' }, { reps: 1, dist: 2, unit: 'mi', zone: 'E' }] },
+    reps: { title: 'Repetitions', steps: [{ reps: 1, dist: 2, unit: 'mi', zone: 'E' }, { reps: 8, dist: 200, unit: 'm', zone: 'R', rdist: 200, runit: 'm', rzone: 'E' }, { reps: 1, dist: 2, unit: 'mi', zone: 'E' }] },
+    mpace: { title: 'M-pace run', steps: [{ reps: 1, dist: 2, unit: 'mi', zone: 'E' }, { reps: 1, dist: 8, unit: 'mi', zone: 'M' }, { reps: 1, dist: 1, unit: 'mi', zone: 'E' }] },
+    lift: { kind: 'lift', title: 'Lift', steps: [] }, rest: { kind: 'rest', title: 'Rest', steps: [] }
+  };
+
+  async function write(fn) { let ok = true; try { const c = await dash.ctx(); if (!c) throw new Error('signed out'); await fn(c.db, c.uid); } catch (e) { ok = false; } document.querySelectorAll('.cal-unsaved').forEach(p => { p.hidden = ok; }); return ok; }
+  const wPath = (uid, id) => 'data/users/' + uid + '/plan/workouts/' + id;
+  const newId = () => 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const cleanRow = p => ({ date: p.date, kind: p.kind || 'run', title: p.title || '', notes: p.notes || '', steps: typeof p.steps === 'string' ? p.steps : JSON.stringify(p.steps || []), planned_mi: +p.planned_mi || 0, planned_min: +p.planned_min || 0, planned_pts: +p.planned_pts || 0, order: +p.order || 0 });
+  function rowFor(w, P) { const isRun = w.kind === 'run' || w.kind === 'race'; const t = totals(w.steps, w.kind, P); return { date: w.date, kind: w.kind, title: (w.title || '').trim() || autoTitle(w, P), notes: w.notes || '', steps: JSON.stringify(isRun ? w.steps : []), planned_mi: +t.mi.toFixed(2), planned_min: Math.round(t.min), planned_pts: +t.pts.toFixed(1), order: w.order != null ? w.order : 0 }; }
+
+  let view = 'month', anchor = todayISO(), S = null, ed = null;
+  function prep() {
+    const R = dash.data('runs'), D = dash.data('daily'), PL = dash.data('plan'), WK = dash.data('weekly'), WS = dash.data('weeks'), A = dash.data('activities');
+    const push = (m, k, v) => { if (!m.has(k)) m.set(k, []); m.get(k).push(v); };
+    const runsBy = new Map(), dayBy = new Map(), planBy = new Map(), wk = new Map(), wmeta = new Map(), otherBy = new Map(); let last = '';
+    if (R.status === 'ok') R.data.forEach(r => { push(runsBy, r.date, r); if (r.date > last) last = r.date; });
+    if (D.status === 'ok') D.data.forEach(r => dayBy.set(r.date, r));
+    if (A.status === 'ok') A.data.forEach(a => { if (a.sport !== 'running') push(otherBy, a.date, a); if (a.date > last) last = a.date; });
+    if (PL.status === 'ok') PL.data.forEach(r => { if (r.date) push(planBy, r.date, r); });
+    planBy.forEach(v => v.sort((a, b) => (+a.order || 0) - (+b.order || 0)));
+    if (WK.status === 'ok' && Array.isArray(WK.data)) WK.data.forEach(r => wk.set(r.week, r));
+    if (WS.status === 'ok') WS.data.forEach(r => wmeta.set(r.id, r));
+    return { runsBy, dayBy, planBy, wk, wmeta, otherBy, last };
+  }
+  const findPlan = id => { for (const v of S.planBy.values()) { const p = v.find(x => x.id === id); if (p) return p; } return null; };
+  function range() { if (view === 'week') { const a = monday(anchor); return { a, z: addDays(a, 6) }; } const f = anchor.slice(0, 8) + '01'; const lastDay = iso(new Date(Date.UTC(+anchor.slice(0, 4), +anchor.slice(5, 7), 0))); return { a: monday(f), z: addDays(monday(lastDay), 6) }; }
+
+  function renderCal() {
+    const wrap = $('cal-grid'); if (!wrap) return;
+    const R = dash.data('runs');
+    if (R.status === 'error') { fail(wrap); return; }
+    if (R.status !== 'ok') return;
+    wrap.classList.remove('dash-skeleton');
+    S = prep();
+    $('cal-asof').textContent = 'Completed activities through ' + fmtD(S.last) + '. Click a day to plan, drag a planned workout to move it, and hold Alt (Option) as you drop to copy it. Ask the coach (bottom right) to plan or change sessions and send them to your watch.';
+    if ($('calendar').hidden) return;
+    const P = paces(); const { a, z } = range(); const today = todayISO();
+    $('cal-label').textContent = view === 'month' ? fmtD(anchor.slice(0, 8) + '15', '%B %Y') : fmtD(a, '%-d %b') + ' to ' + fmtD(z, '%-d %b %Y');
+    $('cal-v-month').setAttribute('aria-pressed', String(view === 'month')); $('cal-v-week').setAttribute('aria-pressed', String(view === 'week'));
+    wrap.replaceChildren();
+    const g = h('div', { class: 'cal-g ' + view });
+    ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].forEach((d, i) => g.appendChild(h('div', { class: 'cal-h', text: view === 'week' ? d + ' ' + fmtD(addDays(a, i), '%-d %b') : d })));
+    if (view === 'month') g.appendChild(h('div', { class: 'cal-h', text: 'Week' }));
+    const curM = anchor.slice(0, 7);
+    for (let wk = a; wk <= z; wk = addDays(wk, 7)) { for (let i = 0; i < 7; i++) { const d = addDays(wk, i); g.appendChild(dayCell(d, P, view === 'month' && d.slice(0, 7) !== curM, d === today)); } if (view === 'month') g.appendChild(weekCell(wk, false)); }
+    wrap.appendChild(g); if (view === 'week') wrap.appendChild(weekCell(a, true));
+  }
+  // Planned minutes: stored minutes for runs, else a "60 min" style figure in the title or notes.
+  function planMin(p) { if ((p.kind || 'run') === 'run' && +p.planned_min > 0) return +p.planned_min; const m = String((p.title || '') + ' ' + (p.notes || '')).match(/(\d+(?:\.\d+)?)\s*(?:min|mins|minutes)\b/i); return m ? +m[1] : 0; }
+  // Pair each planned workout with what was recorded that day. Runs pair on miles (closest first, extra runs go to the
+  // plan with the biggest shortfall); lifts pair with strength sessions and other plans with other sports, on minutes.
+  function matchDay(d, P) {
+    const today = todayISO(); const plans = S.planBy.get(d) || [];
+    const runs = (S.runsBy.get(d) || []).slice(); const others = (S.otherBy.get(d) || []).slice();
+    const res = { merged: [], plans: [], runs: [], others: [] };
+    const isRun = p => ['run', 'race'].includes(p.kind || 'run');
+    const rp = plans.filter(isRun).map(p => ({ p, mi: totals(parseSteps(p.steps), p.kind || 'run', P).mi, acts: [] }));
+    if (d <= today && rp.length && runs.length) {
+      const pool = runs.splice(0);
+      rp.forEach(x => { if (!pool.length) return; let bi = 0, bd = Infinity; pool.forEach((r, i) => { const dd = Math.abs((+r.miles || 0) - x.mi); if (dd < bd) { bd = dd; bi = i; } }); x.acts.push(pool.splice(bi, 1)[0]); });
+      pool.forEach(r => { const x = rp.reduce((m, y) => ((y.mi - y.acts.reduce((a, q) => a + (+q.miles || 0), 0)) > (m.mi - m.acts.reduce((a, q) => a + (+q.miles || 0), 0)) ? y : m), rp[0]); x.acts.push(r); });
+    }
+    rp.forEach(x => {
+      if (!x.acts.length) { res.plans.push({ p: x.p, st: d < today ? 'missed' : 'open' }); return; }
+      const got = x.acts.reduce((a, r) => a + (+r.miles || 0), 0); const pct = x.mi ? got / x.mi : 1;
+      res.merged.push({ p: x.p, kind: 'run', acts: x.acts, pct, note: 'Ran ' + n1(got) + ' of ' + n1(x.mi) + ' mi planned.' });
+    });
+    const take = pred => { const i = others.findIndex(pred); return i >= 0 ? others.splice(i, 1)[0] : null; };
+    plans.filter(p => !isRun(p)).forEach(p => {
+      const a = d <= today ? (p.kind === 'lift' ? take(x => x.sport === 'training') : (take(x => x.sport !== 'training') || take(() => true))) : null;
+      if (!a) { res.plans.push({ p, st: d < today ? 'missed' : 'open' }); return; }
+      const pm = planMin(p), am = (+a.duration_s || 0) / 60;
+      res.merged.push({ p, kind: p.kind || 'other', acts: [a], pct: pm ? am / pm : 1, note: 'Logged ' + Math.round(am) + ' min' + (pm ? ' of ' + pm + ' planned.' : '.') });
+    });
+    res.runs = runs; res.others = others; return res;
+  }
+  const pctCls = pct => pct >= 0.9 ? 'met' : pct > 0 ? 'partial' : 'missed';
+  const runLine = r => [r.avg_pace ? r.avg_pace + '/mi' : '', r.avg_hr ? 'HR ' + r.avg_hr : ''].filter(Boolean).join(' · ');
+  const otherLine = x => [Math.round((+x.duration_s || 0) / 60) ? Math.round((+x.duration_s || 0) / 60) + ' min' : '', +x.miles > 0.1 ? (+x.miles).toFixed(1) + ' mi' : '', x.avg_hr ? 'HR ' + x.avg_hr : ''].filter(Boolean).join(' · ');
+  function planChip(p, P, st) {
+    const steps = parseSteps(p.steps); const kind = p.kind || 'run'; const t = totals(steps, kind, P);
+    const z = kind === 'race' ? 'Race' : (kind === 'run' ? t.dom : kind === 'lift' ? 'Strength' : null);
+    const planTxt = t.mi > 0 ? n1(t.mi) + ' mi' : (planMin(p) ? planMin(p) + ' min' : '');
+    const chip = h('div', { class: 'cal-chip plan' + (st === 'missed' ? ' missed' : ''), draggable: true, style: '--z:' + (z ? zc(z) : 'var(--color-fg-muted)'), title: 'Planned. Click to edit, drag to move, Alt-drag to copy.', onclick: e => { e.stopPropagation(); openEditor(p); } },
+      h('div', { class: 'cal-ct' }, h('b', { text: p.title || autoTitle({ kind, steps }, P) }), st === 'missed' ? h('span', { class: 'cal-pct missed', text: '0%' }) : null),
+      h('span', { class: 's' }, (st === 'missed' ? 'Missed · ' : 'Planned · ') + planTxt),
+      p.coros_id ? h('span', { class: 'cal-badge', text: 'On watch' }) : null);
+    if (view === 'week') { steps.forEach(s => chip.appendChild(h('span', { class: 's w', text: stepText(s, P) }))); if (p.notes) chip.appendChild(h('span', { class: 's w', text: p.notes })); }
+    chip.addEventListener('dragstart', e => { e.dataTransfer.setData('text/plain', p.id); e.dataTransfer.effectAllowed = 'copyMove'; });
+    return chip;
+  }
+  function mergedChip(m, P) {
+    const p = m.p; const pc = Math.round(m.pct * 100); const cls = pctCls(m.pct);
+    const title = p.title || autoTitle({ kind: p.kind || 'run', steps: parseSteps(p.steps) }, P);
+    let head, sub, z, onclick;
+    if (m.kind === 'run') {
+      const mi = m.acts.reduce((a, r) => a + (+r.miles || 0), 0); const main = m.acts.reduce((a, r) => (+r.miles > +a.miles ? r : a), m.acts[0]);
+      z = zc(main.type); head = main.type + ' · ' + n1(mi) + ' mi'; sub = runLine(main); onclick = () => openRun(main, m);
+    } else { const a = m.acts[0]; z = zc(m.kind === 'lift' ? 'Strength' : 'E'); head = a.activity; sub = otherLine(a); onclick = () => openOther(a, m); }
+    const chip = h('div', { class: 'cal-chip done merged', style: '--z:' + z, title: title + '. ' + m.note, onclick: e => { e.stopPropagation(); onclick(); } },
+      h('div', { class: 'cal-ct' }, h('b', { text: head }), h('span', { class: 'cal-pct ' + cls, text: pc + '%' })),
+      sub ? h('span', { class: 's', text: sub }) : null,
+      h('span', { class: 's pl', text: title }));
+    if (view === 'week' && m.kind === 'run') m.acts.forEach(r => { if (r.work) chip.appendChild(h('span', { class: 's w', text: r.work })); });
+    return chip;
+  }
+  function dayCell(d, P, out, isToday) {
+    const cell = h('div', { class: 'cal-day' + (out ? ' out' : '') + (isToday ? ' today' : ''), tabindex: '0', 'aria-label': fmtD(d, '%A %-d %B %Y') });
+    cell.appendChild(h('div', { class: 'cal-dh' }, h('span', { class: 'cal-dn', text: view === 'week' ? fmtD(d, '%a %-d %b') : (d.endsWith('-01') ? fmtD(d, '%-d %b') : String(+d.slice(8))) }), h('button', { class: 'cal-add', type: 'button', text: '+', 'aria-label': 'Plan a workout on ' + fmtD(d), onclick: e => { e.stopPropagation(); openEditor(null, d); } })));
+    const M = matchDay(d, P);
+    M.merged.forEach(m => cell.appendChild(mergedChip(m, P)));
+    M.runs.forEach(r => {
+      const chip = h('div', { class: 'cal-chip done', style: '--z:' + zc(r.type), title: r.work || '', onclick: e => { e.stopPropagation(); openRun(r); } }, h('b', { text: r.type + ' · ' + r.miles + ' mi' }), h('span', { class: 's', text: runLine(r) }));
+      if (view === 'week' && r.work) chip.appendChild(h('span', { class: 's w', text: r.work }));
+      cell.appendChild(chip);
+    });
+    M.others.forEach(x => cell.appendChild(h('div', { class: 'cal-chip done', style: '--z:' + zc(x.sport === 'training' ? 'Strength' : 'E'), onclick: e => { e.stopPropagation(); openOther(x); } }, h('b', { text: x.activity }), h('span', { class: 's', text: otherLine(x) }))));
+    M.plans.forEach(o => cell.appendChild(planChip(o.p, P, o.st)));
+    cell.addEventListener('click', () => openEditor(null, d));
+    cell.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target === cell) openEditor(null, d); });
+    cell.addEventListener('dragover', e => { e.preventDefault(); e.dataTransfer.dropEffect = (e.altKey || e.ctrlKey || e.metaKey) ? 'copy' : 'move'; cell.classList.add('over'); });
+    cell.addEventListener('dragleave', () => cell.classList.remove('over'));
+    cell.addEventListener('drop', async e => {
+      e.preventDefault(); cell.classList.remove('over');
+      const p = findPlan(e.dataTransfer.getData('text/plain')); if (!p) return;
+      const copy = e.altKey || e.ctrlKey || e.metaKey; if (!copy && p.date === d) return;
+      const data = cleanRow(p); data.date = d; data.order = (S.planBy.get(d) || []).length;
+      await write((db, uid) => db.doc(wPath(uid, copy ? newId() : p.id)).set(data));
+    });
+    return cell;
+  }
+  function weekCell(mon, wide) {
+    const w = S.wk.get(mon) || {}; const m = S.wmeta.get(mon) || {};
+    const el = h('div', { class: 'cal-wk' + (wide ? ' wide' : '') });
+    const val = t => h('b', { text: t });
+    if (mon <= S.last) el.appendChild(h('div', null, 'Done ', val(n1(w.actual_mi)), ' mi'));
+    if (+w.planned_mi > 0) {
+      const today = todayISO(); let pd_ = 0, ad = 0; const P = paces();
+      for (let i = 0; i < 7; i++) { const d = addDays(mon, i); if (d > today) break; const pl = (S.planBy.get(d) || []).filter(p => ['run', 'race'].includes(p.kind || 'run')); if (!pl.length) continue; const ran = (S.runsBy.get(d) || []).reduce((a, r) => a + (+r.miles || 0), 0); if (d === today && !ran) continue; pd_ += pl.reduce((a, p) => a + totals(parseSteps(p.steps), p.kind || 'run', P).mi, 0); ad += ran; }
+      const pc = pd_ ? Math.round(ad / pd_ * 100) : null;
+      el.appendChild(h('div', null, 'Plan ', val(n1(w.planned_mi)), ' mi', pc != null ? h('span', { class: 'cal-pct ' + (pc >= 90 ? 'met' : pc > 0 ? 'partial' : 'missed'), text: ' · ' + pc + '% to date' }) : null));
+    }
+    if (w.target_mi != null) el.appendChild(h('div', null, 'Target ', val(String(w.target_mi)), ' mi'));
+    if (+w.lifts > 0) el.appendChild(h('div', null, 'Lifts ', val(String(w.lifts))));
+    if (w.tsb != null) el.appendChild(h('div', null, 'Fit ', val(n1(w.ctl)), ' · Form ', val(n1(w.tsb))));
+    if (m.focus) el.appendChild(h('div', { class: 'cal-wk-focus', text: m.focus }));
+    if (wide && m.notes) el.appendChild(h('div', { class: 'cal-wk-focus', text: m.notes }));
+    el.appendChild(h('button', { class: 'tb-btn', type: 'button', text: 'Plan week', onclick: () => openWeek(mon) }));
+    return el;
+  }
+
+  const modal = () => $('cal-modal'), sheet = () => $('cal-sheet');
+  const warn = () => h('p', { class: 'rf-note cal-warn cal-unsaved', hidden: true, text: 'That wasn\'t saved. Check that you\'re signed in and try again.' });
+  function showModal() { modal().hidden = false; const f = sheet().querySelector('input,select,textarea'); if (f) f.focus(); }
+  function closeModal() { modal().hidden = true; ed = null; }
+  function openEditor(row, date) {
+    ed = row ? { id: row.id, order: row.order, date: row.date, kind: row.kind || 'run', title: row.title || '', notes: row.notes || '', steps: parseSteps(row.steps), coros_id: row.coros_id || null, coros_date: row.coros_date || null }
+      : { id: null, order: null, date, kind: 'run', title: '', notes: '', steps: [{ reps: 1, dist: 5, unit: 'mi', zone: 'E' }] };
+    renderEditor(); showModal();
+  }
+  function updSum() { const el = $('cal-ed-sum'); if (!el || !ed) return; const P = paces(); const t = totals(ed.steps, ed.kind, P); el.textContent = (ed.kind === 'run' || ed.kind === 'race') ? 'Planned ' + n1(t.mi) + ' mi · ' + Math.round(t.min) + ' min · ' + n1(t.pts) + ' Daniels points. ' + ed.steps.map(s => stepText(s, P)).join(' | ') : 'No mileage for this type.'; }
+  function stepEditor(st, i, P) {
+    const c = stepCalc(st, P);
+    const num = (key, lab, w, step) => h('label', null, lab, h('input', { type: 'number', min: '0', step: step || 'any', value: st[key] == null ? '' : st[key], style: 'width:' + w, oninput: e => { st[key] = e.target.value === '' ? '' : +e.target.value; updSum(); }, onchange: key === 'reps' ? () => renderEditor() : null }));
+    const sel = (key, lab, opts) => { const s = h('select', { onchange: e => { st[key] = e.target.value; renderEditor(); } }, opts.map(o => h('option', { value: o[0], text: o[1] }))); s.value = st[key] || opts[0][0]; return h('label', null, lab, s); };
+    const row = h('div', { class: 'cal-step', style: '--z:' + zc(c.zone) });
+    row.append(num('reps', 'Reps', '3.8rem', '1'), num('dist', 'Length', '5rem'), sel('unit', 'Unit', UNITS.map(u => [u, u])), sel('zone', 'Zone', ZONES.map(z => [z, z])));
+    if (c.zone !== 'E') row.append(h('label', null, 'Pace /mi', h('input', { type: 'text', value: st.pace || '', placeholder: fp(P[c.zone]), style: 'width:4.8rem', oninput: e => { st.pace = e.target.value.trim(); updSum(); } })));
+    if (c.reps > 1) row.append(num('rdist', 'Recovery', '4.8rem'), sel('runit', 'Unit', [['m', 'm'], ['min', 'min'], ['sec', 'sec'], ['mi', 'mi'], ['km', 'km']]), sel('rzone', 'As', [['E', 'Jog'], ['Rest', 'Stand']]));
+    row.append(h('div', { class: 'cal-step-x' },
+      h('button', { class: 'tb-btn', type: 'button', text: '↑', 'aria-label': 'Move step up', disabled: i === 0, onclick: () => { ed.steps.splice(i - 1, 0, ed.steps.splice(i, 1)[0]); renderEditor(); } }),
+      h('button', { class: 'tb-btn', type: 'button', text: '↓', 'aria-label': 'Move step down', disabled: i === ed.steps.length - 1, onclick: () => { ed.steps.splice(i + 1, 0, ed.steps.splice(i, 1)[0]); renderEditor(); } }),
+      h('button', { class: 'tb-btn', type: 'button', text: '×', 'aria-label': 'Remove step', onclick: () => { ed.steps.splice(i, 1); renderEditor(); } })));
+    row.append(h('div', { class: 'cal-step-txt', text: stepText(st, P) }));
+    return row;
+  }
+  function renderEditor() {
+    const P = paces(); const sh = sheet(); sh.replaceChildren(); const isRun = ed.kind === 'run' || ed.kind === 'race';
+    const tpl = h('select', { 'aria-label': 'Start from a template', onchange: e => { const t = TEMPLATES[e.target.value]; if (!t) return; ed.kind = t.kind || 'run'; ed.title = t.title; ed.steps = JSON.parse(JSON.stringify(t.steps)); renderEditor(); } }, h('option', { value: '', text: 'Start from a template' }), Object.entries(TEMPLATES).map(([k, t]) => h('option', { value: k, text: t.title })));
+    const kind = h('select', { onchange: e => { ed.kind = e.target.value; renderEditor(); } }, KINDS.map(([v, l]) => h('option', { value: v, text: l }))); kind.value = ed.kind;
+    sh.append(h('div', { class: 'cal-sh-head' }, h('h3', { text: ed.id ? 'Edit planned workout' : 'Plan a workout' }), tpl),
+      h('div', { class: 'cal-form' }, h('label', null, 'Date', h('input', { type: 'date', value: ed.date || '', oninput: e => { ed.date = e.target.value; } })), h('label', null, 'Type', kind), h('label', { class: 'wide' }, 'Title', h('input', { type: 'text', value: ed.title, placeholder: autoTitle(ed, P), oninput: e => { ed.title = e.target.value; } }))));
+    if (isRun) {
+      const list = h('div', { class: 'cal-steps-ed' }); ed.steps.forEach((st, i) => list.appendChild(stepEditor(st, i, P)));
+      sh.append(h('div', { class: 'cal-fl', text: 'Steps (easy steps show no pace target; their time is estimated from your easy pace)' }), list, h('div', { class: 'cal-acts left' },
+        h('button', { class: 'tb-btn', type: 'button', text: '+ Single step', onclick: () => { ed.steps.push({ reps: 1, dist: 2, unit: 'mi', zone: 'E' }); renderEditor(); } }),
+        h('button', { class: 'tb-btn', type: 'button', text: '+ Repeats', onclick: () => { ed.steps.push({ reps: 4, dist: 800, unit: 'm', zone: 'I', rdist: 400, runit: 'm', rzone: 'E' }); renderEditor(); } })));
+    }
+    const notes = h('textarea', { 'aria-label': 'Notes', oninput: e => { ed.notes = e.target.value; } }); notes.value = ed.notes;
+    const status = h('p', { class: 'rf-note', id: 'cal-ed-push', text: ed.coros_id ? 'On your COROS calendar. Saving here and pushing again updates it there.' : '' });
+    sh.append(h('label', { class: 'cal-fl' }, 'Notes', notes), h('div', { class: 'cal-sum', id: 'cal-ed-sum' }), status, warn());
+    const acts = h('div', { class: 'cal-acts' });
+    if (ed.id) {
+      let armed = false;
+      const del = h('button', { class: 'tb-btn danger', type: 'button', text: 'Delete', onclick: async () => { if (!armed) { armed = true; del.textContent = ed.coros_id ? 'Click again (also remove it in the COROS app)' : 'Click again to delete'; return; } const id = ed.id; if (await write((db, uid) => db.doc(wPath(uid, id)).delete())) closeModal(); } });
+      acts.append(del, h('button', { class: 'tb-btn', type: 'button', text: 'Duplicate', onclick: () => { ed.id = null; ed.order = null; ed.coros_id = null; renderEditor(); } }));
+    }
+    acts.append(h('button', { class: 'tb-btn', type: 'button', text: 'Cancel', onclick: closeModal }));
+    if (isRun && window.Coros) acts.append(h('button', { class: 'tb-btn', type: 'button', text: ed.coros_id ? 'Save + update watch' : 'Save + push to watch', onclick: () => saveEd(true) }));
+    acts.append(h('button', { class: 'tb-btn primary', type: 'button', text: 'Save', onclick: () => saveEd(false) }));
+    sh.append(acts); updSum();
+  }
+  async function saveEd(push) {
+    if (!ed || !/^\d{4}-\d{2}-\d{2}$/.test(ed.date || '')) return;
+    const P = paces(); if (ed.order == null) ed.order = ((S && S.planBy.get(ed.date)) || []).length;
+    const data = rowFor(ed, P); if (ed.coros_id && ed.coros_date === ed.date) { data.coros_id = ed.coros_id; data.coros_date = ed.coros_date; }
+    const id = ed.id || newId();
+    if (!(await write((db, uid) => db.doc(wPath(uid, id)).set(data)))) return;
+    if (push) { const st = $('cal-ed-push'); st.textContent = 'Sending to COROS…'; const r = await window.Coros.push({ id, ...data }); st.textContent = r.message; if (!r.ok) return; }
+    closeModal();
+  }
+  function planBlock(m) {
+    if (!m) return null; const P = paces(); const p = m.p; const steps = parseSteps(p.steps);
+    return h('div', { class: 'cal-planbox' },
+      h('div', { class: 'cal-ct' }, h('span', { class: 'eyebrow', text: 'Planned' }), h('span', { class: 'cal-pct big ' + pctCls(m.pct), text: Math.round(m.pct * 100) + '% complete' })),
+      h('b', { text: p.title || autoTitle({ kind: p.kind || 'run', steps }, P) }),
+      ...steps.map(s => h('span', { class: 's', text: stepText(s, P) })),
+      h('span', { class: 's', text: m.note }));
+  }
+  function modalActs(d, m) { return h('div', { class: 'cal-acts' }, m ? h('button', { class: 'tb-btn', type: 'button', text: 'Edit plan', onclick: () => openEditor(m.p) }) : h('button', { class: 'tb-btn', type: 'button', text: 'Plan a workout this day', onclick: () => openEditor(null, d) }), h('button', { class: 'tb-btn primary', type: 'button', text: 'Close', onclick: closeModal })); }
+  function openRun(r, m) {
+    const sh = sheet(); sh.replaceChildren(); const dl = h('dl', { class: 'cal-dl' });
+    const rs = m ? m.acts : [r];
+    rs.forEach((x, i) => { if (rs.length > 1) dl.append(h('dt', { text: 'Run ' + (i + 1) }), h('dd', { text: x.type + ' · ' + x.miles + ' mi' })); [['Type', rs.length > 1 ? '' : x.type], ['Miles', rs.length > 1 ? '' : x.miles], ['Avg pace', x.avg_pace ? x.avg_pace + '/mi' : ''], ['Avg HR', x.avg_hr], ['Easy pace', x.easy_pace ? x.easy_pace + '/mi' : ''], ['Easy HR', x.easy_hr], ['Work', x.work]].forEach(([k, v]) => { if (v === '' || v == null) return; dl.append(h('dt', { text: k }), h('dd', { text: String(v) })); }); });
+    sh.append(h('h3', { text: fmtD(r.date, '%A %-d %b %Y') }), planBlock(m) || '', dl, modalActs(r.date, m));
+    showModal();
+  }
+  function openOther(a, m) {
+    const sh = sheet(); sh.replaceChildren(); const dl = h('dl', { class: 'cal-dl' });
+    [['Activity', a.activity], ['Start', a.start], ['Duration', hms(a.duration_s)], ['Distance', +a.miles > 0.1 ? (+a.miles).toFixed(2) + ' mi' : ''], ['Avg HR', a.avg_hr], ['Max HR', a.max_hr], ['Calories', a.calories]].forEach(([k, v]) => { if (v === '' || v == null) return; dl.append(h('dt', { text: k }), h('dd', { text: String(v) })); });
+    const L = window.RFLift && a.sport === 'training' ? window.RFLift.dayLifts(a.date) : [];
+    if (L.length) dl.append(h('dt', { text: 'Lifts' }), h('dd', null, ...L.map(x => h('div', { text: x.lift + ' · ' + x.series + ' · ' + x.detail }))));
+    sh.append(h('h3', { text: fmtD(a.date, '%A %-d %b %Y') }), planBlock(m) || '', dl, modalActs(a.date, m));
+    showModal();
+  }
+  function openWeek(mon) {
+    const m = S.wmeta.get(mon) || {}; const P = paces(); const sh = sheet(); sh.replaceChildren();
+    const rows = []; for (let i = 0; i < 7; i++) (S.planBy.get(addDays(mon, i)) || []).forEach(p => rows.push(p));
+    const tgt = h('input', { type: 'number', min: '0', step: 'any', value: m.target_mi == null ? '' : m.target_mi });
+    const focus = h('input', { type: 'text', value: m.focus || '', placeholder: 'e.g. Wed R + T / Sat 8 mi M' });
+    const notes = h('textarea', { 'aria-label': 'Week notes' }); notes.value = m.notes || '';
+    const to = h('input', { type: 'date', value: addDays(mon, 7) });
+    const tot = rows.reduce((a, p) => a + totals(parseSteps(p.steps), p.kind || 'run', P).mi, 0);
+    const list = h('ul', { class: 'cal-wklist' });
+    rows.forEach(p => { const st = parseSteps(p.steps); const t = totals(st, p.kind || 'run', P); list.appendChild(h('li', { text: fmtD(p.date, '%a') + ' · ' + (p.title || autoTitle({ kind: p.kind || 'run', steps: st }, P)) + (t.mi > 0 ? ' · ' + n1(t.mi) + ' mi' : '') + (p.coros_id ? ' · on watch' : '') })); });
+    sh.append(h('h3', { text: 'Week of ' + fmtD(mon) }), h('div', { class: 'cal-form' }, h('label', null, 'Target miles', tgt), h('label', { class: 'wide' }, 'Focus', focus)), h('label', { class: 'cal-fl' }, 'Notes', notes), h('div', { class: 'cal-fl', text: 'Planned workouts (' + rows.length + ', ' + n1(tot) + ' mi)' }), rows.length ? list : h('p', { class: 'rf-note', text: 'Nothing planned this week yet.' }));
+    const msg = h('p', { class: 'rf-note' });
+    const copyBtn = h('button', { class: 'tb-btn', type: 'button', text: 'Copy workouts', disabled: !rows.length, onclick: async () => { if (!to.value || !to.validity.valid) return; const tm = monday(to.value); if (tm === mon) return; for (const p of rows) { const data = cleanRow(p); data.date = addDays(tm, dow(p.date)); if (!(await write((db, uid) => db.doc(wPath(uid, newId())).set(data)))) return; } closeModal(); anchor = tm; renderCal(); } });
+    const pushBtn = window.Coros ? h('button', { class: 'tb-btn', type: 'button', text: 'Push runs to watch', disabled: !rows.some(p => (p.kind || 'run') === 'run' && p.date >= todayISO()), onclick: async () => { pushBtn.disabled = true; const out = []; for (const p of rows) { if ((p.kind || 'run') !== 'run' || p.date < todayISO()) continue; msg.textContent = 'Sending ' + (p.title || 'workout') + '…'; const r = await window.Coros.push(p); out.push((p.title || p.date) + ': ' + r.message); } msg.textContent = out.join(' '); } }) : null;
+    sh.append(h('div', { class: 'cal-copy' }, h('label', null, 'Copy this week\'s workouts to the week of', to), copyBtn, pushBtn), msg, warn());
+    let armed = false;
+    const clr = h('button', { class: 'tb-btn danger', type: 'button', text: 'Clear planned week', disabled: !rows.length, onclick: async () => { if (!armed) { armed = true; clr.textContent = 'Click again to delete ' + rows.length; return; } for (const p of rows) { if (!(await write((db, uid) => db.doc(wPath(uid, p.id)).delete()))) return; } closeModal(); } });
+    sh.append(h('div', { class: 'cal-acts' }, clr, h('button', { class: 'tb-btn', type: 'button', text: 'Cancel', onclick: closeModal }), h('button', { class: 'tb-btn primary', type: 'button', text: 'Save week', onclick: async () => { const data = { target_mi: tgt.value === '' ? null : +tgt.value, focus: focus.value.trim(), notes: notes.value }; if (await write((db, uid) => db.doc('data/users/' + uid + '/plan/weeks/' + mon).set(data))) closeModal(); } })));
+    showModal();
+  }
+  function openPaces() {
+    const s = settingsRow(); const P = paces(); const d = derived(P.V); const sh = sheet(); sh.replaceChildren();
+    const vd = h('input', { type: 'number', step: '0.1', min: '30', max: '85', value: s.vdot == null ? '' : s.vdot, placeholder: n1(P.hv || 50) });
+    const ins = {}; ZONES.forEach(z => { ins[z] = h('input', { type: 'text', value: s[z] || '', placeholder: fp(d[z]) }); });
+    sh.append(h('h3', { text: 'Training paces' }), h('p', { class: 'rf-note', text: 'Any pace left blank comes from VDOT with Daniels\' formulas, approximated as E 70%, T 88%, I 97.5% and R 110% of VO2max, with M from the marathon equivalent. A blank VDOT uses your latest all-out race. Enter paces as m:ss per mile. Easy pace only estimates time and distance; easy steps never show a pace target.' }),
+      h('div', { class: 'cal-form' }, h('label', null, 'VDOT', vd), ZONES.map(z => h('label', null, z + ' pace /mi', ins[z]))), warn(),
+      h('div', { class: 'cal-acts' },
+        h('button', { class: 'tb-btn danger', type: 'button', text: 'Reset to derived', onclick: async () => { if (await write((db, uid) => db.doc('data/users/' + uid + '/paces').set({ vdot: null, E: '', M: '', T: '', I: '', R: '' }))) closeModal(); } }),
+        h('button', { class: 'tb-btn', type: 'button', text: 'Cancel', onclick: closeModal }),
+        h('button', { class: 'tb-btn primary', type: 'button', text: 'Save', onclick: async () => { const data = { vdot: vd.value === '' ? null : +vd.value }; ZONES.forEach(z => { const v = ins[z].value.trim(); data[z] = parsePace(v) ? v : ''; }); if (await write((db, uid) => db.doc('data/users/' + uid + '/paces').set(data))) closeModal(); } })));
+    showModal();
+  }
+
+  function fitKpis(data) {
+    const A = data.filter(r => +r.projected !== 1); if (!A.length) return;
+    const a = A[A.length - 1], z = data[data.length - 1], prev = A[Math.max(0, A.length - 29)];
+    const set = (id, field, row, det) => { const e = $(id); if (!e) return; e.textContent = n1(row[field]); e.classList.remove('dash-skeleton'); const dd = $(id + '-d'); if (dd) dd.textContent = det; };
+    const dc = +a.ctl - +prev.ctl;
+    set('fx-ctl', 'ctl', a, 'As of ' + fmtD(a.date) + ' · ' + (dc >= 0 ? '+' : '') + n1(dc) + ' vs 4 weeks earlier');
+    set('fx-atl', 'atl', a, '7-day load as of ' + fmtD(a.date));
+    set('fx-tsb', 'tsb', a, 'Fitness minus fatigue as of ' + fmtD(a.date));
+    if (+z.projected === 1) set('fx-proj', 'tsb', z, 'Form on ' + fmtD(z.date) + ' if you run the plan · fitness ' + n1(z.ctl));
+    else { const e = $('fx-proj'); if (e) { e.textContent = '—'; e.classList.remove('dash-skeleton'); } const dd = $('fx-proj-d'); if (dd) dd.textContent = 'Plan workouts after ' + fmtD(a.date) + ' to project form.'; }
+  }
+  function drawFit() {
+    const el = $('fx-chart'); if (!el) return; const F = dash.data('fitness');
+    if (F.status === 'error') { fail(el); return; } if (F.status !== 'ok') return;
+    el.classList.remove('dash-skeleton'); fitKpis(F.data);
+    if ($('fitness').hidden) return;
+    const C = dash.colors;
+    legend('fx-legend', [['Fitness (42-day)', C[0], 'line'], ['Fatigue (7-day)', C[1], 'line'], ['Form', C[2], 'band'], ['Dashed: projected from plan', 'var(--color-fg-muted)', 'line']]);
+    const rows = F.data.map(r => ({ date: r.date, d: pd(r.date), ctl: +r.ctl, atl: +r.atl, tsb: +r.tsb, load: +r.load, pr: +r.projected === 1 }));
+    el.innerHTML = ''; if (!rows.length) return;
+    const A = rows.filter(r => !r.pr); const lastA = A[A.length - 1] || rows[rows.length - 1];
+    const N = +$('fx-range').value; const start = N ? new Date(+lastA.d - N * 864e5) : rows[0].d;
+    const vis = rows.filter(r => r.d >= start); if (vis.length < 2) return;
+    const W = el.clientWidth, h1 = 210, h2 = 100, gap = 22, H = h1 + gap + h2 + 30;
+    const svg = d3.select(el).append('svg').attr('width', '100%').attr('viewBox', '0 0 ' + W + ' ' + H).attr('role', 'img').attr('aria-label', 'Fitness, fatigue and form over time');
+    const y1 = d3.scaleLinear([0, (d3.max(vis, r => Math.max(r.ctl, r.atl)) || 1) * 1.08], [h1, 0]).nice();
+    const lim = Math.max(5, d3.max(vis, r => Math.abs(r.tsb)) || 5); const y2 = d3.scaleLinear([-lim, lim], [h2, 0]).nice();
+    const t1 = y1.ticks(4), t2 = y2.ticks(3);
+    const m = { l: Math.max(measure(svg, t1.map(String)), measure(svg, t2.map(String))) + 10, r: 10, t: 6 }; const w = W - m.l - m.r;
+    const x = d3.scaleUtc([vis[0].d, vis[vis.length - 1].d], [0, w]);
+    const g = svg.append('g').attr('transform', 'translate(' + m.l + ',' + m.t + ')');
+    const g2 = svg.append('g').attr('transform', 'translate(' + m.l + ',' + (m.t + h1 + gap) + ')');
+    grid(g, y1, w, t1); grid(g2, y2, w, t2);
+    g.append('g').call(d3.axisLeft(y1).tickValues(t1).tickSize(0).tickPadding(6)).call(cleanAxis).call(a => a.select('.domain').remove());
+    g2.append('g').call(d3.axisLeft(y2).tickValues(t2).tickSize(0).tickPadding(6)).call(cleanAxis).call(a => a.select('.domain').remove());
+    g2.append('g').attr('transform', 'translate(0,' + h2 + ')').call(d3.axisBottom(x).ticks(Math.max(2, Math.floor(w / 110))).tickFormat(d3.utcFormat(N && N <= 182 ? '%-d %b' : '%b %y')).tickSizeOuter(0)).call(cleanAxis);
+    const lab = (gg, t) => gg.append('text').attr('x', 6).attr('y', 14).text(t).attr('fill', 'var(--color-fg)').style('font-size', '12px').style('font-weight', '600');
+    lab(g, 'Fitness and fatigue'); lab(g2, 'Form');
+    if (rows.some(r => r.pr) && lastA.d >= vis[0].d) [g, g2].forEach((gg, i) => gg.append('line').attr('x1', x(lastA.d)).attr('x2', x(lastA.d)).attr('y1', 0).attr('y2', i ? h2 : h1).attr('stroke', 'var(--cds-chart-reference)').attr('stroke-dasharray', '3 3'));
+    const act = vis.filter(r => !r.pr), pj = vis.filter(r => r.pr); if (pj.length && act.length) pj.unshift(act[act.length - 1]);
+    [['ctl', C[0]], ['atl', C[1]]].forEach(([k, c]) => { const ln = d3.line().x(r => x(r.d)).y(r => y1(r[k])); [[act, null], [pj, '4 3']].forEach(([data, da]) => { if (data.length > 1) g.append('path').datum(data).attr('fill', 'none').style('stroke', c).attr('stroke-width', 2).attr('stroke-linejoin', 'round').attr('stroke-dasharray', da).attr('d', ln); }); });
+    g2.append('line').attr('x1', 0).attr('x2', w).attr('y1', y2(0)).attr('y2', y2(0)).attr('stroke', 'var(--cds-chart-axis)');
+    g2.append('path').datum(vis).style('fill', C[2]).attr('opacity', 0.3).attr('d', d3.area().x(r => x(r.d)).y0(y2(0)).y1(r => y2(r.tsb)));
+    [[act, null], [pj, '4 3']].forEach(([data, da]) => { if (data.length > 1) g2.append('path').datum(data).attr('fill', 'none').style('stroke', C[2]).attr('stroke-width', 1.5).attr('stroke-dasharray', da).attr('d', d3.line().x(r => x(r.d)).y(r => y2(r.tsb))); });
+    const cross = svg.append('line').attr('y1', m.t).attr('y2', m.t + h1 + gap + h2).attr('stroke', 'var(--cds-chart-axis)').style('display', 'none');
+    const tip = tipFor(el);
+    svg.on('pointermove', e => {
+      const [px, py] = d3.pointer(e); const xx = px - m.l; if (xx < 0 || xx > w) { tip.hidden = true; cross.style('display', 'none'); return; }
+      const r = vis[d3.bisector(q => q.d).center(vis, x.invert(xx))]; if (!r) return;
+      cross.style('display', null).attr('x1', x(r.d) + m.l).attr('x2', x(r.d) + m.l);
+      showTip(el, tip, x(r.d) + m.l, Math.max(0, py - 30), '<div class="d">' + esc(fmtD(r.date, '%a %-d %b %Y')) + (r.pr ? ' · projected' : '') + '</div><div class="row"><i class="rf-sw" style="background:' + C[0] + '"></i>Fitness ' + n1(r.ctl) + '</div><div class="row"><i class="rf-sw" style="background:' + C[1] + '"></i>Fatigue ' + n1(r.atl) + '</div><div class="row"><i class="rf-sw" style="background:' + C[2] + '"></i>Form ' + n1(r.tsb) + '</div><div class="d">Load ' + n1(r.load) + '</div>');
+    }).on('pointerleave', () => { tip.hidden = true; cross.style('display', 'none'); });
+  }
+
+  window.Plan = { paces, totals, stepText, rowFor, parseSteps, autoTitle, newId, wPath, write, todayISO, stepCalc };
+  const on = (id, ev, fn) => { const e = $(id); if (e) e.addEventListener(ev, fn); };
+  on('cal-prev', 'click', () => { anchor = view === 'week' ? addDays(anchor, -7) : shiftMonth(anchor, -1); renderCal(); });
+  on('cal-next', 'click', () => { anchor = view === 'week' ? addDays(anchor, 7) : shiftMonth(anchor, 1); renderCal(); });
+  on('cal-today', 'click', () => { anchor = todayISO(); renderCal(); });
+  on('cal-v-month', 'click', () => { view = 'month'; renderCal(); });
+  on('cal-v-week', 'click', () => { view = 'week'; renderCal(); });
+  on('cal-paces-btn', 'click', () => openPaces());
+  on('fx-range', 'change', () => drawFit());
+  on('cal-modal', 'click', e => { if (e.target === modal()) closeModal(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && modal() && !modal().hidden) closeModal(); });
+  dash.onData(() => { renderCal(); drawFit(); });
+  window.addEventListener('rf-tab', () => { renderCal(); drawFit(); });
+})();

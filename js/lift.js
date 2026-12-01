@@ -1,0 +1,248 @@
+(function () {
+  const { cleanAxis, measure, fail, tipFor, showTip, esc, legend, h, fmtD, hms, grid } = window.RF;
+  const $ = id => document.getElementById(id);
+  const MO = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const ORDER = ['Pull-ups', 'Overhead press (SA)', 'Push-ups', 'Dips', 'Rows (BW)', 'Rows (KB)', '2H curls'];
+  const SHORT = { 'Pull-ups': 'Pull-ups', 'Overhead press (SA)': 'OHP', 'Push-ups': 'Push-ups', 'Dips': 'Dips', 'Rows (BW)': 'Rows', 'Rows (KB)': 'KB rows', '2H curls': 'Curls' };
+  const today = () => new Date().toISOString().slice(0, 10);
+  const addDays = (s, n) => new Date(Date.parse(s + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+  const monday = s => { const t = Date.parse(s + 'T00:00:00Z'); const k = (new Date(t).getUTCDay() + 6) % 7; return new Date(t - k * 864e5).toISOString().slice(0, 10); };
+  const tile = (lab, text, unit, det, cls) => h('div', { class: 'st' }, h('span', { class: 'lab', text: lab }), h('span', { class: 'val' }, h('span', { text }), unit ? h('small', { text: unit }) : null), h('span', { class: 'det' + (cls ? ' ' + cls : ''), text: det || '' }));
+  const n1 = v => (Math.round(v * 10) / 10).toFixed(1).replace(/\.0$/, '');
+  let range = '182', openLift = null, limit = 40, year = null;
+
+  // ---------- data ----------
+  let cache = null, cacheVer = -1;
+  function model() {
+    if (cache && cacheVer === dash.version()) return cache;
+    const L = dash.data('lifts'), G = dash.data('lift_legs'), A = dash.data('activities');
+    if (L.status === 'loading' || A.status === 'loading' || G.status === 'loading') return null;
+    const lifts = (L.data || []).map(r => ({ ...r, total: +r.total })).filter(r => r.date && isFinite(r.total)).sort((a, b) => a.date.localeCompare(b.date));
+    const legs = new Map((G.data || []).map(r => [r.date, r]));
+    const acts = (A.data || []).filter(a => a.sport === 'training');
+    const byLift = new Map(); ORDER.forEach(k => byLift.set(k, []));
+    lifts.forEach(r => { if (!byLift.has(r.lift)) byLift.set(r.lift, []); byLift.get(r.lift).push(r); });
+    // Series in the order they first appear, so colors follow progression.
+    const series = new Map(); byLift.forEach((rows, k) => { const s = []; rows.forEach(r => { if (!s.includes(r.series)) s.push(r.series); }); series.set(k, s); });
+    // New-best flags per lift + series.
+    const best = new Map(); lifts.forEach(r => { const k = r.lift + '|' + r.series; const b = best.get(k); r.pr = b == null || r.total > b; if (r.pr) best.set(k, r.total); });
+    // Sessions keyed by date: watch strength activity plus anything in the lifting log.
+    const sess = new Map(); const get = d => { if (!sess.has(d)) sess.set(d, { date: d, act: null, lifts: [], legs: null }); return sess.get(d); };
+    acts.forEach(a => { const s = get(a.date); if (!s.act || +a.duration_s > +s.act.duration_s) s.act = a; });
+    lifts.forEach(r => get(r.date).lifts.push(r));
+    legs.forEach((r, d) => { get(d).legs = r; });
+    const sessions = [...sess.values()].sort((a, b) => b.date.localeCompare(a.date));
+    const logEnd = lifts.length ? lifts[lifts.length - 1].date : null;
+    cache = { lifts, byLift, series, sessions, acts, legs, logEnd, status: L.status === 'error' ? 'error' : 'ok' }; cacheVer = dash.version();
+    return cache;
+  }
+  const sColor = (M, lift, s) => { const C = dash.colors; const i = (M.series.get(lift) || []).indexOf(s); return C[(i < 0 ? 0 : i) % C.length]; };
+  const fromDate = M => { if (range === '0') return '0000'; if (range === 'ytd') return today().slice(0, 4) + '-01-01'; return addDays(today(), -+range); };
+
+  // ---------- hero ----------
+  function hero(M) {
+    const el = $('lx-hero'); if (!el) return;
+    const y = today().slice(0, 4), py = String(+y - 1), md = today().slice(5);
+    const cur = M.acts.filter(a => a.date.startsWith(y)).length, prev = M.acts.filter(a => a.date.startsWith(py) && a.date.slice(5) <= md).length;
+    const l4 = M.acts.filter(a => a.date > addDays(today(), -28)).length;
+    const lastOf = k => { const r = M.byLift.get(k) || []; return r[r.length - 1]; };
+    const pu = lastOf('Pull-ups'), oh = lastOf('Overhead press (SA)');
+    const ch = prev ? Math.round((cur - prev) / prev * 100) : null;
+    el.replaceChildren(
+      tile('Sessions this year', String(cur), '', ch == null ? '' : (ch >= 0 ? '+' : '') + ch + '% vs ' + py + ' to date', ch == null ? '' : ch >= 0 ? 'up' : 'down'),
+      tile('Last 4 weeks', n1(l4 / 4), '/wk', l4 + ' sessions'),
+      pu ? tile('Pull-ups', String(pu.total), 'reps', pu.series + ' · ' + fmtD(pu.date, '%-d %b')) : tile('Pull-ups', '—'),
+      oh ? tile('Overhead press', String(oh.total), 'reps', oh.series + ' · ' + fmtD(oh.date, '%-d %b')) : tile('Overhead press', '—'));
+    const avg = M.acts.filter(a => a.date.startsWith(y)); const mins = avg.length ? d3.mean(avg, a => +a.duration_s) / 60 : 0;
+    $('lx-lede').textContent = cur + ' strength sessions in ' + y + ', about ' + Math.round(mins) + ' minutes each.' + (M.logEnd ? ' Sets logged through ' + fmtD(M.logEnd, '%-d %b') + '.' : '');
+  }
+
+  // ---------- progress ----------
+  function lineChart(el, M, lift, rows, H, big) {
+    el.innerHTML = ''; const W = el.clientWidth || 300;
+    const svg = d3.select(el).append('svg').attr('width', '100%').attr('viewBox', '0 0 ' + W + ' ' + H).attr('role', 'img').attr('aria-label', lift + ' total reps over time');
+    if (!rows.length) { svg.append('text').attr('x', W / 2).attr('y', H / 2).attr('text-anchor', 'middle').text('Nothing logged in this range').attr('fill', 'var(--color-fg-muted)').style('font-size', '12px'); return; }
+    const x = d3.scaleUtc(d3.extent(rows, r => RF.pd(r.date)), [0, 1]); if (+x.domain()[0] === +x.domain()[1]) x.domain([d3.utcDay.offset(x.domain()[0], -7), d3.utcDay.offset(x.domain()[1], 7)]);
+    const y = d3.scaleLinear([d3.min(rows, r => r.total) * 0.85, d3.max(rows, r => r.total) * 1.05], [0, 1]).nice(); const ticks = y.ticks(big ? 5 : 3);
+    const m = { l: measure(svg, ticks.map(String)) + 8, r: 10, t: 10, b: 22 }; const w = W - m.l - m.r, hh = H - m.t - m.b; x.range([0, w]); y.range([hh, 0]);
+    const g = svg.append('g').attr('transform', 'translate(' + m.l + ',' + m.t + ')'); grid(g, y, w, ticks);
+    g.append('g').call(d3.axisLeft(y).tickValues(ticks).tickSize(0).tickPadding(6)).call(cleanAxis).call(a => a.select('.domain').remove());
+    g.append('g').attr('transform', 'translate(0,' + hh + ')').call(d3.axisBottom(x).ticks(big ? 6 : 3).tickSize(0).tickPadding(8).tickFormat(d3.utcFormat(w > 360 ? '%b %y' : '%b'))).call(cleanAxis).call(a => a.select('.domain').remove());
+    const groups = d3.groups(rows, r => r.series);
+    groups.forEach(([s, rs]) => {
+      const c = sColor(M, lift, s);
+      g.append('path').datum(rs).attr('fill', 'none').attr('stroke', c).attr('stroke-width', 2).attr('stroke-linejoin', 'round').attr('d', d3.line().x(r => x(RF.pd(r.date))).y(r => y(r.total)).curve(d3.curveMonotoneX));
+      g.append('g').selectAll('circle').data(rs).join('circle').attr('cx', r => x(RF.pd(r.date))).attr('cy', r => y(r.total)).attr('r', r => r.pr ? 3.5 : 2.2).style('fill', r => r.pr ? c : 'var(--color-panel)').attr('stroke', c).attr('stroke-width', 1.5);
+    });
+    const del = d3.Delaunay.from(rows, r => x(RF.pd(r.date)) + m.l, r => y(r.total) + m.t); const tip = tipFor(el);
+    svg.on('pointermove', e => { const [px, py] = d3.pointer(e); const r = rows[del.find(px, py)]; if (!r) return; showTip(el, tip, x(RF.pd(r.date)) + m.l, y(r.total) + m.t - 10, '<div class="d">' + esc(fmtD(r.date)) + '</div><div><b>' + r.total + ' reps</b> · ' + esc(r.series) + '</div><div>' + esc(r.detail) + '</div>' + (r.form_note ? '<div class="d">' + esc(r.form_note) + '</div>' : '') + (r.pr ? '<div class="d">New best for this variation</div>' : '')); }).on('pointerleave', () => { tip.hidden = true; });
+  }
+  function progress(M) {
+    const grid_ = $('lp-grid'); if (!grid_) return;
+    document.querySelectorAll('#lp-range .chip').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.r === range)));
+    if ($('lift-progress').hidden) return;
+    const from = fromDate(M);
+    grid_.replaceChildren(...ORDER.filter(k => (M.byLift.get(k) || []).length).map(k => {
+      const all = M.byLift.get(k); const rows = all.filter(r => r.date >= from); const last = all[all.length - 1];
+      const first = rows.find(r => r.series === last.series); const delta = first && first !== last ? last.total - first.total : null;
+      const chart = h('div', { class: 'lp-chart' });
+      const ss = [...new Set(rows.map(r => r.series))];
+      const card = h('button', { class: 'lp-card' + (openLift === k ? ' on' : ''), type: 'button', 'aria-label': k + ', open full history', onclick: () => { openLift = openLift === k ? null : k; progress(M); detail(M); } },
+        h('div', { class: 'lp-h' }, h('div', null, h('span', { class: 'eyebrow', text: k }), h('div', { class: 'lp-v' }, h('span', { text: String(last.total) }), h('small', { text: 'reps · ' + last.series }))),
+          delta != null ? h('span', { class: 'lp-d ' + (delta >= 0 ? 'up' : 'down'), text: (delta >= 0 ? '+' : '') + n1(delta) }) : null),
+        chart,
+        h('div', { class: 'lp-k' }, ...ss.map(s => h('span', null, h('i', { class: 'rf-sw', style: 'background:' + sColor(M, k, s) }), s))),
+        h('span', { class: 'lp-f', text: 'Last logged ' + fmtD(last.date, '%-d %b') + ' · ' + last.detail }));
+      requestAnimationFrame(() => lineChart(chart, M, k, rows, 150, false));
+      return card;
+    }));
+  }
+  function detail(M) {
+    const p = $('lp-detail'); if (!p) return;
+    if (!openLift) { p.hidden = true; return; }
+    const k = openLift; const rows = M.byLift.get(k) || [];
+    const chart = h('div', { class: 'rf-chart', style: 'min-height:300px' });
+    const tb = h('tbody', null, ...rows.slice().reverse().map(r => h('tr', null, h('td', { text: fmtD(r.date) }), h('td', null, h('span', { class: 'pill', style: '--z:' + sColor(M, k, r.series), text: r.series })), h('td', { class: 'num', text: String(r.total) }), h('td', { text: r.detail }), h('td', { class: 'muted', text: (r.pr ? 'New best. ' : '') + (r.form_note || '') }))));
+    const ss = M.series.get(k) || [];
+    const kpis = h('div', { class: 'rf-kpis' }, ...ss.map(s => { const rs = rows.filter(r => r.series === s); const b = rs.reduce((m, r) => r.total > m.total ? r : m, rs[0]); return h('div', { class: 'rf-kpi' }, h('span', { class: 'lab', text: s }), h('span', { class: 'val', text: String(b.total) }), h('span', { class: 'det', text: 'Best, ' + fmtD(b.date, '%-d %b %Y') + ' · ' + rs.length + ' sessions' })); }));
+    p.replaceChildren(h('div', { class: 'dt-head' }, h('div', null, h('p', { class: 'eyebrow', text: rows.length + ' logged sessions · ' + fmtD(rows[0].date, '%b %Y') + ' to ' + fmtD(rows[rows.length - 1].date, '%b %Y') }), h('h2', { text: k })), h('button', { class: 'tb-btn', type: 'button', text: 'Close', onclick: () => { openLift = null; progress(M); detail(M); } })),
+      kpis, chart, h('div', { class: 'rf-tbl-wrap short' }, h('table', null, h('thead', null, h('tr', null, h('th', { text: 'Date' }), h('th', { text: 'Variation' }), h('th', { class: 'num', text: 'Total' }), h('th', { text: 'Sets' }), h('th', { text: 'Notes' }))), tb)));
+    p.hidden = false; requestAnimationFrame(() => lineChart(chart, M, k, rows, 300, true));
+    p.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }
+
+  // ---------- sessions ----------
+  const upper = s => { const by = d3.group(s.lifts, r => r.lift); return ORDER.filter(k => by.has(k)).map(k => SHORT[k] + ' ' + d3.sum(by.get(k), r => r.total)).join(' · '); };
+  const legTxt = s => s.legs ? (+s.legs.legs_trained ? (s.legs.leg_detail || 'Yes') : (s.legs.leg_detail ? s.legs.leg_detail : 'No')) : '';
+  function sessions(M) {
+    if ($('lift-sessions').hidden) return;
+    const y = today().slice(0, 4); const ya = M.acts.filter(a => a.date.startsWith(y));
+    const l4 = M.acts.filter(a => a.date > addDays(today(), -28));
+    const lg = [...M.legs.values()].slice(-16); const lgY = lg.filter(r => +r.legs_trained).length;
+    $('ls-kpis').replaceChildren(
+      h('div', { class: 'rf-kpi' }, h('span', { class: 'lab', text: 'Sessions in ' + y }), h('span', { class: 'val', text: String(ya.length) }), h('span', { class: 'det', text: n1(ya.length / ((Date.now() - Date.parse(y + '-01-01')) / 6048e5)) + ' per week' })),
+      h('div', { class: 'rf-kpi' }, h('span', { class: 'lab', text: 'Last 4 weeks' }), h('span', { class: 'val', text: n1(l4.length / 4) }), h('span', { class: 'det', text: l4.length + ' sessions' })),
+      h('div', { class: 'rf-kpi' }, h('span', { class: 'lab', text: 'Typical session' }), h('span', { class: 'val' }, String(Math.round((d3.median(ya, a => +a.duration_s) || 0) / 60)), h('small', { text: 'min' })), h('span', { class: 'det', text: 'Median HR ' + Math.round(d3.median(ya.filter(a => +a.avg_hr), a => +a.avg_hr) || 0) })),
+      h('div', { class: 'rf-kpi' }, h('span', { class: 'lab', text: 'Leg work' }), h('span', { class: 'val' }, String(lgY), h('small', { text: 'of ' + lg.length })), h('span', { class: 'det', text: 'Last ' + lg.length + ' logged sessions' })));
+    weekly(M);
+    const rows = M.sessions.filter(s => s.date <= today());
+    const tb = $('ls-table').querySelector('tbody');
+    tb.replaceChildren(...rows.slice(0, limit).map(s => h('tr', null,
+      h('td', { text: fmtD(s.date, '%a %-d %b %Y') }), h('td', { class: 'num', text: s.act ? hms(s.act.duration_s) : '' }), h('td', { class: 'num', text: s.act && s.act.avg_hr ? s.act.avg_hr : '' }),
+      h('td', { text: upper(s) || (s.date > (M.logEnd || '') ? 'Not logged yet' : '') , class: upper(s) ? '' : 'muted' }), h('td', { text: legTxt(s), class: s.legs && +s.legs.legs_trained ? '' : 'muted' }))));
+    $('ls-sum').textContent = rows.length ? rows.length + ' sessions since ' + fmtD(rows[rows.length - 1].date, '%b %Y') : 'No strength sessions yet';
+    const more = $('ls-more'); more.hidden = rows.length <= limit; more.textContent = 'Show ' + Math.min(60, rows.length - limit) + ' more';
+  }
+  function weekly(M) {
+    const el = $('ls-chart'); const C = dash.colors;
+    const end = monday(today()); const weeks = []; for (let i = 25; i >= 0; i--) weeks.push(addDays(end, -7 * i));
+    const cnt = new Map(); M.acts.forEach(a => { const w = monday(a.date); cnt.set(w, (cnt.get(w) || 0) + 1); });
+    const legW = new Map(); M.legs.forEach((r, d) => { if (+r.legs_trained) { const w = monday(d); legW.set(w, (legW.get(w) || 0) + 1); } });
+    const rows = weeks.map(w => ({ w, n: cnt.get(w) || 0, legs: Math.min(legW.get(w) || 0, cnt.get(w) || 0) }));
+    legend('ls-lg', [['Sessions', C[0]], ['With leg work (logged)', C[1]]]);
+    el.innerHTML = ''; const W = el.clientWidth, H = 220;
+    const svg = d3.select(el).append('svg').attr('width', '100%').attr('viewBox', '0 0 ' + W + ' ' + H).attr('role', 'img').attr('aria-label', 'Strength sessions per week, last 26 weeks');
+    const y = d3.scaleLinear([0, Math.max(4, d3.max(rows, r => r.n))], [0, 1]); const ticks = y.ticks(4).filter(Number.isInteger);
+    const m = { l: measure(svg, ticks.map(String)) + 10, r: 4, t: 14, b: 24 }; const w = W - m.l - m.r, hh = H - m.t - m.b; y.range([hh, 0]);
+    const x = d3.scaleBand(weeks, [0, w]).padding(0.25); const bw = x.bandwidth();
+    const g = svg.append('g').attr('transform', 'translate(' + m.l + ',' + m.t + ')'); grid(g, y, w, ticks);
+    g.append('g').call(d3.axisLeft(y).tickValues(ticks).tickSize(0).tickPadding(6)).call(cleanAxis).call(a => a.select('.domain').remove());
+    g.append('g').attr('transform', 'translate(0,' + hh + ')').call(d3.axisBottom(x).tickValues(weeks.filter((d, i) => i % 4 === 0)).tickFormat(d => fmtD(d, '%-d %b')).tickSize(0).tickPadding(8)).call(cleanAxis).call(a => a.select('.domain').remove());
+    g.append('g').selectAll('rect').data(rows).join('rect').attr('x', r => x(r.w)).attr('width', bw).attr('y', r => y(r.n)).attr('height', r => hh - y(r.n)).attr('rx', Math.min(4, bw / 4)).style('fill', C[0]);
+    g.append('g').selectAll('rect').data(rows.filter(r => r.legs)).join('rect').attr('x', r => x(r.w)).attr('width', bw).attr('y', r => y(r.legs)).attr('height', r => hh - y(r.legs)).attr('rx', Math.min(4, bw / 4)).style('fill', C[1]);
+    const tip = tipFor(el);
+    svg.on('pointermove', e => { const [px] = d3.pointer(e); const i = Math.floor((px - m.l) / x.step()); const r = rows[Math.max(0, Math.min(rows.length - 1, i))]; if (!r) return; showTip(el, tip, x(r.w) + m.l + bw / 2, m.t, '<div class="d">Week of ' + esc(fmtD(r.w, '%-d %b')) + '</div><div>' + r.n + ' session' + (r.n === 1 ? '' : 's') + '</div>' + (r.legs ? '<div class="d">' + r.legs + ' with leg work</div>' : '')); }).on('pointerleave', () => { tip.hidden = true; });
+  }
+
+  // ---------- lift recap ----------
+  function recap(M) {
+    const sport = RF.sport();
+    document.querySelectorAll('#rx-mode button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.m === sport)));
+    $('rx-run').hidden = sport !== 'run'; $('rx-lift').hidden = sport !== 'lift';
+    if (sport !== 'lift' || $('recap').hidden) return;
+    const years = [...new Set(M.acts.map(a => a.date.slice(0, 4)))].filter(yy => M.acts.filter(a => a.date.startsWith(yy)).length >= 5).sort();
+    if (!years.length) return;
+    if (!year || !years.includes(year)) year = years[years.length - 1];
+    $('rx-years').replaceChildren(...years.map(yy => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(yy === year), text: yy, onclick: () => { year = yy; recap(M); } })));
+    const A = M.acts.filter(a => a.date.startsWith(year)); const py = String(+year - 1);
+    const from = A.length ? A[0].date < year + '-01-01' ? year + '-01-01' : d3.min(A, a => a.date) : year + '-01-01';
+    const to = year === today().slice(0, 4) ? today() : year + '-12-31';
+    $('rx-title').textContent = year;
+    $('rx-cov').textContent = year === today().slice(0, 4) ? 'Covers 1 Jan to ' + fmtD(to) + '. Sessions are strength activities from your watch; set data comes from your lifting log.' : 'Full year. Sessions are strength activities from your watch; set data comes from your lifting log.';
+    const prevSame = M.acts.filter(a => a.date.startsWith(py) && a.date.slice(5) <= to.slice(5)).length;
+    $('lr-n').textContent = String(A.length);
+    const d = $('lr-n-d'); if (prevSame) { const c = Math.round((A.length - prevSame) / prevSame * 100); d.textContent = (c >= 0 ? '+' : '') + c + '% vs ' + py + ' over the same dates (' + prevSame + ')'; d.className = 'det ' + (c >= 0 ? 'up' : 'down'); } else { d.textContent = 'First year with strength logged'; d.className = 'det'; }
+    const wks = ((Date.parse(to) - Date.parse(year + '-01-01')) / 864e5 + 1) / 7;
+    const hrs = d3.sum(A, a => +a.duration_s) / 3600; const hrA = A.filter(a => +a.avg_hr);
+    const wkCnt = d3.rollup(A, v => v.length, a => monday(a.date)); const twoPlus = [...wkCnt.values()].filter(v => v >= 2).length;
+    const LY = M.lifts.filter(r => r.date.startsWith(year)); const prs = LY.filter(r => r.pr).length;
+    const legsY = [...M.legs.entries()].filter(([dd]) => dd.startsWith(year)); const legOn = legsY.filter(([, r]) => +r.legs_trained).length;
+    const moC = d3.rollup(A, v => v.length, a => a.date.slice(5, 7)); const topMo = [...moC.entries()].sort((a, b) => b[1] - a[1])[0];
+    $('lr-tiles').replaceChildren(
+      tile('Time lifting', n1(hrs), 'h', A.length ? Math.round(hrs * 60 / A.length) + ' min per session' : ''),
+      tile('Average week', n1(A.length / wks), '', 'Sessions over ' + Math.round(wks) + ' weeks'),
+      tile('Weeks with 2+', String(twoPlus), '', 'Of ' + Math.round(wks) + ' weeks'),
+      tile('Busiest month', topMo ? String(topMo[1]) : '—', '', topMo ? MO[+topMo[0] - 1] : ''),
+      tile('Avg heart rate', hrA.length ? String(Math.round(d3.mean(hrA, a => +a.avg_hr))) : '—', '', hrA.length ? 'Max seen ' + d3.max(A, a => +a.max_hr || 0) : ''),
+      tile('Lifts logged', String(LY.length), '', LY.length ? new Set(LY.map(r => r.date)).size + ' sessions with sets' : 'No set log this year'),
+      tile('New bests', String(prs), '', LY.length ? 'Per lift and variation' : ''),
+      tile('Leg work', legsY.length ? String(legOn) : '—', '', legsY.length ? 'Of ' + legsY.length + ' logged sessions' : 'Not logged this year'));
+    recapMonth(M, A, year, py); recapProg(M, LY); recapHeat(M, A, year, to);
+  }
+  function recapMonth(M, A, yy, py) {
+    const el = $('lr-month'); const C = dash.colors;
+    const cur = d3.rollup(A, v => v.length, a => +a.date.slice(5, 7)); const prev = d3.rollup(M.acts.filter(a => a.date.startsWith(py)), v => v.length, a => +a.date.slice(5, 7));
+    const lastM = yy === today().slice(0, 4) ? +today().slice(5, 7) : 12;
+    const rows = MO.map((m, i) => ({ m, cur: i + 1 <= lastM ? (cur.get(i + 1) || 0) : null, prev: prev.size ? (prev.get(i + 1) || 0) : null }));
+    legend('lr-month-lg', prev.size ? [[yy, C[0]], [py, 'var(--color-fg-muted)', 'line']] : [[yy, C[0]]]);
+    el.innerHTML = ''; const W = el.clientWidth, H = 260;
+    const svg = d3.select(el).append('svg').attr('width', '100%').attr('viewBox', '0 0 ' + W + ' ' + H).attr('role', 'img').attr('aria-label', 'Strength sessions per month in ' + yy);
+    const y = d3.scaleLinear([0, d3.max(rows, r => Math.max(r.cur || 0, r.prev || 0)) || 1], [0, 1]).nice(); const ticks = y.ticks(4).filter(Number.isInteger);
+    const m = { l: measure(svg, ticks.map(String)) + 10, r: 4, t: 18, b: 24 }; const w = W - m.l - m.r, hh = H - m.t - m.b; y.range([hh, 0]);
+    const x = d3.scaleBand(MO, [0, w]).padding(0.28); const bw = x.bandwidth();
+    const g = svg.append('g').attr('transform', 'translate(' + m.l + ',' + m.t + ')'); grid(g, y, w, ticks);
+    g.append('g').call(d3.axisLeft(y).tickValues(ticks).tickSize(0).tickPadding(6)).call(cleanAxis).call(a => a.select('.domain').remove());
+    g.append('g').attr('transform', 'translate(0,' + hh + ')').call(d3.axisBottom(x).tickFormat(s => w < 420 ? s[0] : s).tickSize(0).tickPadding(8)).call(cleanAxis).call(a => a.select('.domain').remove());
+    g.append('g').selectAll('rect').data(rows.filter(r => r.cur != null)).join('rect').attr('x', r => x(r.m)).attr('width', bw).attr('y', r => y(r.cur)).attr('height', r => Math.max(0, hh - y(r.cur))).attr('rx', Math.min(5, bw / 4)).style('fill', C[0]);
+    g.append('g').selectAll('line').data(rows.filter(r => r.prev != null)).join('line').attr('x1', r => x(r.m) - 2).attr('x2', r => x(r.m) + bw + 2).attr('y1', r => y(r.prev)).attr('y2', r => y(r.prev)).attr('stroke', 'var(--color-fg-muted)').attr('stroke-width', 2).attr('stroke-linecap', 'round');
+    if (bw >= 22) g.append('g').selectAll('text').data(rows.filter(r => r.cur)).join('text').attr('x', r => x(r.m) + bw / 2).attr('y', r => y(Math.max(r.cur, r.prev || 0)) - 5).attr('text-anchor', 'middle').text(r => r.cur).attr('fill', 'var(--color-fg)').style('font-size', '11px');
+  }
+  function recapProg(M, LY) {
+    const el = $('lr-prog');
+    const items = ORDER.map(k => { const rs = LY.filter(r => r.lift === k); if (!rs.length) return null; return { k, a: rs[0], z: rs[rs.length - 1], b: rs.reduce((m, r) => r.total > m.total ? r : m, rs[0]) }; }).filter(Boolean);
+    if (!items.length) { el.replaceChildren(h('p', { class: 'rf-note', text: 'No sets logged this year. Load a lifting log in Settings to track progression.' })); return; }
+    el.replaceChildren(...items.map(o => h('div', { class: 'lr-row' },
+      h('span', { class: 'n', text: o.k }),
+      h('span', { class: 'f' }, h('b', { text: String(o.a.total) }), ' ', h('small', { text: o.a.series })),
+      h('span', { class: 'ar', text: '→' }),
+      h('span', { class: 'f' }, h('b', { text: String(o.z.total) }), ' ', h('small', { text: o.z.series })))));
+  }
+  function recapHeat(M, A, yy, to) {
+    const el = $('lr-heat'); const C = dash.colors;
+    const dur = new Map(); A.forEach(a => dur.set(a.date, Math.max(dur.get(a.date) || 0, +a.duration_s || 0)));
+    const start = monday(yy + '-01-01'); const end = yy + '-12-31'; const nW = Math.floor((Date.parse(end) - Date.parse(start)) / 6048e5) + 1;
+    const top = d3.quantile([...dur.values()].sort(d3.ascending), 0.95) || 1;
+    el.innerHTML = ''; const W = el.clientWidth; const lw = 30; const cell = Math.max(7, Math.min(15, Math.floor((W - lw) / nW) - 2)); const st = cell + 2;
+    const svg = d3.select(el).append('svg').attr('width', lw + nW * st).attr('height', 18 + 7 * st + 4).attr('role', 'img').attr('aria-label', 'Strength days in ' + yy);
+    const g = svg.append('g').attr('transform', 'translate(' + lw + ',18)');
+    ['Mon', '', 'Wed', '', 'Fri', '', 'Sun'].forEach((t, i) => { if (t) svg.append('text').attr('x', 0).attr('y', 18 + i * st + cell - 1).text(t).attr('fill', 'var(--color-fg-muted)').style('font-size', '10px'); });
+    const days = []; for (let t = Date.parse(start + 'T00:00:00Z'), k = 0; k < nW * 7; k++, t += 864e5) days.push(new Date(t).toISOString().slice(0, 10));
+    days.forEach((d, k) => { if (d.endsWith('-01') && d.startsWith(yy)) svg.append('text').attr('x', lw + Math.floor(k / 7) * st).attr('y', 11).text(MO[+d.slice(5, 7) - 1]).attr('fill', 'var(--color-fg-muted)').style('font-size', '10px'); });
+    g.selectAll('rect').data(days).join('rect').attr('x', (d, k) => Math.floor(k / 7) * st).attr('y', (d, k) => (k % 7) * st).attr('width', cell).attr('height', cell).attr('rx', 2.5)
+      .each(function (d) { const s = d3.select(this); if (!d.startsWith(yy) || d > to) { s.style('fill', 'transparent').attr('stroke', 'var(--cds-chart-grid)').attr('stroke-dasharray', '2 2'); return; } const v = dur.get(d) || 0; if (!v) s.style('fill', 'var(--cds-chart-grid)'); else s.style('fill', C[0]).attr('fill-opacity', 0.25 + 0.75 * Math.min(1, v / top)); const lg = M.legs.get(d); if (lg && +lg.legs_trained) s.style('stroke', 'var(--color-fg)').attr('stroke-width', 1.5); });
+    const tip = tipFor(el);
+    svg.on('pointermove', e => { const [px, py] = d3.pointer(e); const c = Math.floor((px - lw) / st), r = Math.floor((py - 18) / st); if (c < 0 || r < 0 || r > 6 || c >= nW) { tip.hidden = true; return; } const d = days[c * 7 + r]; if (!d || !d.startsWith(yy)) { tip.hidden = true; return; } const v = dur.get(d); const s = M.sessions.find(x => x.date === d); showTip(el, tip, lw + c * st - el.scrollLeft, py + 8, '<div class="d">' + esc(fmtD(d, '%a %-d %b')) + '</div><div>' + (v ? Math.round(v / 60) + ' min strength' : 'No strength session') + '</div>' + (s && upper(s) ? '<div class="d">' + esc(upper(s)) + '</div>' : '') + (s && s.legs && +s.legs.legs_trained ? '<div class="d">Legs: ' + esc(s.legs.leg_detail) + '</div>' : '')); }).on('pointerleave', () => { tip.hidden = true; });
+  }
+
+  // ---------- wiring ----------
+  function render() {
+    const M = model(); if (!M) return;
+    if (M.status === 'error') { ['lp-grid', 'ls-chart'].forEach(id => $(id) && fail($(id))); return; }
+    hero(M); progress(M); sessions(M); recap(M);
+  }
+  document.querySelectorAll('#lp-range .chip').forEach(b => b.addEventListener('click', () => { range = b.dataset.r; const M = model(); if (M) progress(M); }));
+  document.querySelectorAll('#rx-mode button').forEach(b => b.addEventListener('click', () => RF.show('recap', b.dataset.m)));
+  $('ls-more').addEventListener('click', () => { limit += 60; const M = model(); if (M) sessions(M); });
+  dash.onData(render); window.addEventListener('rf-tab', render);
+  window.RFLift = { dayLifts: d => { const M = model(); return M ? M.lifts.filter(r => r.date === d) : []; } };
+})();
