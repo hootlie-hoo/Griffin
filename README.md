@@ -92,7 +92,7 @@ node test-pipeline.mjs path/to/export.zip path/to/races.csv   # sanity-check the
 
 ## Not in this version
 
-- **Live COROS sync and pushing workouts to the watch.** This needs a small server (to hold the OAuth client secret) and a COROS developer app. COROS offers self-service OAuth for apps building on its MCP, and a Partner API by application. The push code exists in `js/coach.js` behind `GriffinConfig.coros`.
+- **COROS.** "Connect COROS" in the header signs each person into their own COROS account (OAuth 2.0 with PKCE against COROS's self-service MCP, no server, no approval). Then "Refresh from COROS" pulls new activities and planned runs can be sent to the watch. Tokens stay on the device. Strength goes on the watch only by scheduling a strength workout already in your COROS library. Code: `js/coros.js`.
 - **Garmin / other brands live sync**, likely via an aggregator such as Terra (paid). Garmin exports already work through FIT import.
 - **Cloud sync across devices** (e.g. Supabase auth + storage).
 

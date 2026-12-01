@@ -105,3 +105,21 @@
 .cal-copy1 .cal-fl{margin:0;min-width:3.5em}
 .cal-copy.focus{outline:2px solid var(--c0);outline-offset:4px;border-radius:10px}
 .cal-wkb{display:flex;gap:4px;flex-wrap:wrap}
+/* copy / paste */
+.cal-chip{position:relative}
+.cal-cp{all:unset;box-sizing:border-box;cursor:pointer;position:absolute;top:2px;right:2px;font-size:12px;line-height:1;padding:3px 4px;border-radius:4px;background:var(--color-bg);border:1px solid var(--color-border-line);color:var(--color-fg);opacity:0;transition:opacity .12s;z-index:2}
+.cal-cp:hover,.cal-cp:focus-visible{background:var(--c0);color:var(--color-bg);border-color:var(--c0);opacity:1}
+.cal-chip:hover .cal-cp,.cal-chip:focus-within .cal-cp{opacity:1}
+.cal-cp.wk{position:static;opacity:0;font-size:11.5px;padding:3px 7px}
+.cal-wk:hover .cal-cp.wk,.cal-wk:focus-within .cal-cp.wk{opacity:1}
+@media (hover:none){.cal-cp{opacity:.85;padding:2px 3px;font-size:11px}.cal-cp.wk{opacity:1}}
+.cal-clip{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 12px;margin-bottom:8px;border-radius:10px;background:color-mix(in srgb,var(--c0) 14%,var(--color-bg));border:1px solid color-mix(in srgb,var(--c0) 45%,transparent);font-size:13px;position:sticky;top:0;z-index:5}
+.cal-clip .cal-cp-i{font-size:16px}.cal-clip .tb-btn{margin-left:auto}
+.cal-clip-msg{color:var(--color-fg-muted)}
+.cal-g .cal-day{transition:background .1s}
+.clip-on .cal-day{cursor:copy}
+.clip-on:not(.clip-week) .cal-day:hover{background:color-mix(in srgb,var(--c0) 12%,var(--color-bg));outline:2px dashed color-mix(in srgb,var(--c0) 55%,transparent);outline-offset:-2px}
+.clip-on .cal-cp{display:none}
+.clip-week .cal-wk.paste{cursor:copy}
+.clip-week .cal-wk.paste:hover{background:color-mix(in srgb,var(--c0) 14%,var(--color-bg))}
+.clip-week .cal-wk.src{outline:2px solid var(--c0);outline-offset:-2px}

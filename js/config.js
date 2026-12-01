@@ -12,5 +12,6 @@ window.GriffinConfig = {
     messagingSenderId: '557861384544'
   },
   googleClientId: '',
-  coros: false
+  // COROS: self-service MCP + OAuth (no approval). clientId was registered for this address; other addresses register themselves.
+  coros: { clientId: '8c93e895-f3d1-4935-96c8-bf7c8e943842', redirect: 'https://hootlie-hoo.github.io/Griffin/' }
 };
