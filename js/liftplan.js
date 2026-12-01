@@ -474,9 +474,10 @@
   // Notes-style lines, one exercise per line:  "weighted pullups 35x6 35x5 35x4", "kb press 53: 8 8 7", "ring dips +12 7 6 6", "pullups 8+2k 7 6".
   // A blank line starts a new block; two or more lines in one block are a superset. A date line ("11/28", "Nov 28", "2026-11-28") starts a new session, so old notes can be pasted in.
   const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12 };
+  let yearCtx = null;
   function dateLine(line) {
     const t = line.trim().toLowerCase().replace(/^(mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)[a-z]*[,.]?\s*/, '');
-    let y = +today().slice(0, 4), m, d, mt;
+    let y = yearCtx || +today().slice(0, 4), m, d, mt;
     if ((mt = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/))) { y = +mt[1]; m = +mt[2]; d = +mt[3]; }
     else if ((mt = t.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/))) { m = +mt[1]; d = +mt[2]; if (mt[3]) y = +mt[3] < 100 ? 2000 + +mt[3] : +mt[3]; }
     else if ((mt = t.match(/^([a-z]{3,5})\.?\s+(\d{1,2})(?:,?\s+(\d{4}))?$/)) && MON[mt[1]]) { m = MON[mt[1]]; d = +mt[2]; if (mt[3]) y = +mt[3]; }
@@ -484,7 +485,7 @@
     else return null;
     if (!(m >= 1 && m <= 12 && d >= 1 && d <= 31)) return null;
     let iso = y + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0');
-    if (!/\d{4}/.test(t) && iso > addDays(today(), 7)) iso = (y - 1) + iso.slice(4); // "11/28" in January means last year
+    if (!yearCtx && !/\d{4}/.test(t) && iso > addDays(today(), 7)) iso = (y - 1) + iso.slice(4); // "11/28" in January means last year
     return iso;
   }
   const NAME_DIGITS = /^(2h|1a|2a|1h|21s)$/i;
@@ -529,8 +530,10 @@
     const sessions = []; let cur = null, block = null, queue = null, qi = 0, lastItem = null, labItem = null;
     const start = d => { cur = { date: d, blocks: [] }; sessions.push(cur); block = null; queue = null; };
     const ensure = () => { if (!cur) start(date0); };
+    yearCtx = null;
     String(text || '').split('\n').forEach(line => {
       if (!line.trim()) { block = null; queue = null; return; }
+      const yr = line.trim().match(/^(20\d\d)$/); if (yr) { yearCtx = +yr[1]; return; }
       const d = dateLine(line); if (d) { start(d); return; }
       if (isHeader(line)) {
         const names = line.trim().split(/\s+\/\s+|\s*\/\s*(?=[a-z])/i).map(s => s.trim()).filter(Boolean);
