@@ -307,3 +307,4 @@
 :root{--lift-c:#7c5cff}
 .lbx-mode.added{color:var(--color-fg);font-weight:500}
 @media (max-width:900px){.lbx-lib{max-height:14rem}}
+@media (max-width:640px){.lbx .rp-main{padding-bottom:72px}.ll-card{padding-bottom:72px}}
