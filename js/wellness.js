@@ -52,46 +52,57 @@
   let busy = false;
   const C = () => window.GriffinCoros;
   const connected = () => !!(C() && C().connected && C().connected());
+  const ERRK = () => 'griffin-wellness-err-' + (GriffinStore.uid || 'local');
+  const lastErr = () => { try { return JSON.parse(localStorage.getItem(ERRK()) || 'null'); } catch (e) { return null; } };
+  const setErr = m => { try { if (m) localStorage.setItem(ERRK(), JSON.stringify({ m, at: Date.now() })); else localStorage.removeItem(ERRK()); } catch (e) {} };
+  const emsg = e => String((e && (e.message || e.code)) || e || 'unknown error').slice(0, 200);
+  let stage = '';
   async function pull(from, to, note) {
-    if (busy || !connected()) return { ok: false, message: connected() ? 'Already pulling.' : 'Connect COROS first.' };
+    if (busy || !connected()) return { ok: false, message: connected() ? 'Already pulling.' : 'Connect COROS first (button at the top of the page).' };
     busy = true; paintStatus();
+    const say = t => { stage = t; note(t); paintStatus(); paintBanner(); };
+    const errs = [];
+    const SF = ['sleep_min', 'sleep_total', 'sleep_score', 'deep_pct', 'rem_pct', 'awake_min'], HF = ['hrv', 'hrv_eval', 'hrv_lo', 'hrv_hi', 'hrv_base'];
+    const n0 = rows.length;
     try {
-      const SF = ['sleep_min', 'sleep_total', 'sleep_score', 'deep_pct', 'rem_pct', 'awake_min'], HF = ['hrv', 'hrv_eval', 'hrv_lo', 'hrv_hi', 'hrv_base'];
-      // resting HR: one call
-      note('Resting heart rate…');
-      const rd = Math.min(800, gap(from, today()) + 1);
-      await merge(parseRhr(txt(await C().call('queryRestingHeartRate', { days: rd }))).filter(r => r.date >= from && r.date <= to), ['rhr']);
-      // sleep: 60-day windows
-      for (let s = from; s <= to; s = addD(s, 60)) {
-        const e = addD(s, 59) < to ? addD(s, 59) : to; note('Sleep ' + s + ' to ' + e + '…');
-        await merge(parseSleep(txt(await C().call('querySleepOverview', { startDate: ymd(s), endDate: ymd(e) }))), SF); await sleep(250);
-      }
-      // sleep HRV: COROS caps this at 7 days per call
-      const n = Math.ceil((gap(from, to) + 1) / 7); let i = 0;
-      for (let e = to; e >= from; e = addD(e, -7)) {
-        const s = addD(e, -6) > from ? addD(e, -6) : from; i++; note('Sleep HRV ' + i + ' of ' + n + '…');
-        await merge(parseHrv(txt(await C().call('querySleepHrv', { startDate: ymd(s), endDate: ymd(e) }))), HF); await sleep(250);
-        if (i % 8 === 0) await GriffinStore.idbSet('ds:wellness', rows); // keep progress locally if the tab closes
-      }
+      // each metric on its own so one failure doesn't stop the others
+      try { say('Resting heart rate…'); const rd = Math.min(730, gap(from, today()) + 1); await merge(parseRhr(txt(await C().call('queryRestingHeartRate', { days: rd }))).filter(r => r.date >= from && r.date <= to), ['rhr']); }
+      catch (e) { console.error('wellness rhr', e); errs.push('resting HR: ' + emsg(e)); }
+      try {
+        for (let s = from; s <= to; s = addD(s, 60)) {
+          const e = addD(s, 59) < to ? addD(s, 59) : to; say('Sleep ' + s + ' to ' + e + '…');
+          await merge(parseSleep(txt(await C().call('querySleepOverview', { startDate: ymd(s), endDate: ymd(e) }))), SF); await sleep(250);
+        }
+      } catch (e) { console.error('wellness sleep', e); errs.push('sleep: ' + emsg(e)); }
+      try {
+        const n = Math.ceil((gap(from, to) + 1) / 7); let i = 0;
+        for (let e = to; e >= from; e = addD(e, -7)) {
+          const s = addD(e, -6) > from ? addD(e, -6) : from; i++; say('Sleep HRV ' + i + ' of ' + n + '…');
+          await merge(parseHrv(txt(await C().call('querySleepHrv', { startDate: ymd(s), endDate: ymd(e) }))), HF); await sleep(250);
+          if (i % 8 === 0) await GriffinStore.idbSet('ds:wellness', rows);
+        }
+      } catch (e) { console.error('wellness hrv', e); errs.push('HRV: ' + emsg(e)); }
       await GriffinStore.set('ds:wellness', rows);
-      localStorage.setItem(atKey(), String(Date.now()));
+      if (errs.length < 3) localStorage.setItem(atKey(), String(Date.now()));
+      setErr(errs.length ? errs.join(' · ') : null);
       window.dispatchEvent(new Event('griffin-data'));
-      return { ok: true, message: 'Wellness updated through ' + fmt(to) + ' (' + rows.length + ' days on file).' };
-    } catch (e) {
-      if (rows.length) { try { await GriffinStore.set('ds:wellness', rows); } catch (x) {} }
-      return { ok: false, message: 'COROS: ' + ((e && e.message) || e) };
-    } finally { busy = false; paintStatus(); }
+      const got = rows.filter(r => r.date >= from && r.date <= to).length;
+      return { ok: !errs.length, message: errs.length ? 'COROS problem with ' + errs.join(' · ') : got ? 'Wellness updated through ' + fmt(to) + ' (' + rows.length + ' days on file).' : 'COROS returned no sleep, HRV or resting HR for ' + fmt(from) + ' to ' + fmt(to) + '.' };
+    } finally { busy = false; stage = ''; paintStatus(); paintBanner(); }
   }
-  async function update(note) { // new days since last pull; a full year if nothing on file
+  const paintBanner = () => { try { if (window.GriffinHome) window.GriffinHome.draw(); } catch (e) {} };
+  async function update(note) { // new days since last pull; if nothing on file, the last 30 days first (quick), then the rest of the year
     await loadRows(); const t = today();
     const last = rows.length ? rows[rows.length - 1].date : null;
-    const from = last ? addD(last, -3) : addD(t, -364);
-    return pull(from, t, note);
+    if (last) return pull(addD(last, -3), t, note);
+    const r1 = await pull(addD(t, -29), t, note); if (!r1.ok && !rows.length) return r1;
+    return pull(addD(t, -364), addD(t, -30), note);
   }
   async function older(note) { await loadRows(); const first = rows.length ? rows[0].date : today(); return pull(addD(first, -365), addD(first, -1), note); }
   function maybeAuto() {
     if (!connected() || busy) return;
     const at = +localStorage.getItem(atKey()) || 0; if (Date.now() - at < 6 * 36e5) return;
+    const tk = atKey() + '-try'; if (Date.now() - (+localStorage.getItem(tk) || 0) < 10 * 6e4) return; localStorage.setItem(tk, String(Date.now()));
     update(t => flash(t)).then(r => flash(r.message));
   }
 
@@ -136,7 +147,7 @@
     const up = $('wl-update'), old = $('wl-older'), st = $('wl-status'); if (!up) return;
     const c = connected(); up.disabled = old.disabled = busy || !c; old.hidden = !rows.length;
     up.textContent = busy ? 'Pulling…' : rows.length ? 'Update from COROS' : 'Pull history from COROS';
-    if (st) st.textContent = !c ? 'Connect COROS (top of the page) to pull sleep, HRV and resting heart rate.' : rows.length ? rows.length + ' days on file, ' + fmt(rows[0].date) + ' to ' + fmt(rows[rows.length - 1].date) + '.' : 'No wellness data yet. The first pull takes about a minute for a year of nights.';
+    const le = lastErr(); if (st) st.textContent = (busy && stage ? 'Pulling from COROS: ' + stage + ' ' : '') + (!busy && le ? 'Last pull had a problem (' + le.m + '). ' : '') + (!c ? 'Connect COROS (top of the page) to pull sleep, HRV and resting heart rate.' : rows.length ? rows.length + ' days on file, ' + fmt(rows[0].date) + ' to ' + fmt(rows[rows.length - 1].date) + '.' : 'No wellness data yet. The first pull takes about a minute for a year of nights.');
   }
   function controls() {
     const set = (id, v) => { const el = $(id); if (!el) return; if (el.type === 'checkbox') el.checked = !!v; else el.value = v; };
@@ -237,5 +248,5 @@
   setTimeout(() => { refresh(); maybeAuto(); }, 0);
   setTimeout(maybeAuto, 6000);
 
-  window.GriffinWellness = { parseHrv, parseSleep, parseRhr, update, older, rolling: (k, n) => rolling(k, n), rows: () => rows, _set: r => { rows = r; } };
+  window.GriffinWellness = { status: () => ({ busy, stage, connected: connected(), err: lastErr(), n: rows.length }), parseHrv, parseSleep, parseRhr, update, older, rolling: (k, n) => rolling(k, n), rows: () => rows, _set: r => { rows = r; } };
 })();

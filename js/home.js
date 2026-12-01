@@ -70,6 +70,7 @@
       tile('Next up', nx ? label(nx) : 'Nothing planned', '', nx ? rel(nx.date) + (nx.planned_min && +nx.planned_min ? ' · about ' + Math.round(+nx.planned_min) + ' min' : '') : 'Open the calendar to plan', '', 'calendar')
     ];
     if (lastW) tiles.push(tile('Recovery', lastW.hrv != null ? String(lastW.hrv) : hm(lastW.sleep_min), lastW.hrv != null ? 'ms HRV' : 'sleep', [lastW.sleep_min != null && lastW.hrv != null ? hm(lastW.sleep_min) + ' sleep' : '', avg('hrv', 7) != null ? '7-day HRV ' + Math.round(avg('hrv', 7)) : '', lastW.date !== t ? fd(lastW.date) : 'last night'].filter(Boolean).join(' · '), lastW.hrv_eval && /below/i.test(lastW.hrv_eval) ? 'down' : '', 'wellness'));
+    if (!lastW) { const S = window.GriffinWellness && window.GriffinWellness.status ? window.GriffinWellness.status() : null; tiles.push(tile('Recovery', S && S.busy ? 'Pulling…' : 'No data yet', '', S && S.busy ? S.stage : S && S.err ? 'Problem: ' + S.err.m : S && !S.connected ? 'Connect COROS to pull sleep and HRV' : 'Open Wellness to pull sleep and HRV', S && S.err ? 'down' : '', 'wellness')); tiles[tiles.length - 1].querySelector('.val').style.fontSize = '1.25rem'; }
     tiles[0].querySelector('.val').title = projW ? 'Planned for the full week: about ' + Math.round(projW) : '';
     box.replaceChildren(...tiles);
     const left = runPlan.filter(p => p.date > t || (p.date === t && !(daily.find(r => r.date === t) || {}).miles)).length + liftPlan.filter(p => !liftDone(p) && p.date >= t).length;

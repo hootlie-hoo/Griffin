@@ -13,11 +13,11 @@
 <title>Griffin</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Spectral:wght@400;500&display=swap">
-<link rel="stylesheet" href="tokens.css?v=1796161447">
-<link rel="stylesheet" href="app.css?v=1796161447">
-<link rel="stylesheet" href="calendar.css?v=1796161447">
-<link rel="stylesheet" href="liftplan.css?v=1796161447">
-<link rel="stylesheet" href="griffin.css?v=1796161447">
+<link rel="stylesheet" href="tokens.css?v=1796162242">
+<link rel="stylesheet" href="app.css?v=1796162242">
+<link rel="stylesheet" href="calendar.css?v=1796162242">
+<link rel="stylesheet" href="liftplan.css?v=1796162242">
+<link rel="stylesheet" href="griffin.css?v=1796162242">
 </head>
 <body>
 <div id="dash-root">
@@ -31,6 +31,11 @@
       </div>
     </div>
     <div class="hx-tiles wk-tiles" id="wk-tiles"></div>
+    <div class="wk-quick" role="group" aria-label="Quick actions">
+      <button type="button" class="wk-q" data-go="run-plan" data-sp="run">+ Plan a run</button>
+      <button type="button" class="wk-q" data-go="lift-plan" data-sp="lift">+ Plan a lift</button>
+      <button type="button" class="wk-q" data-go="lift-log" data-sp="lift">Log a lift</button>
+    </div>
   </header>
 
   <nav class="rf-nav" aria-label="Sections">
@@ -41,17 +46,18 @@
       <button role="tab" type="button" data-top="wellness">Wellness</button>
     </div>
     <div class="rf-tabs" data-sport="run" role="tablist" aria-label="Run sections" hidden>
-      <button role="tab" type="button" data-pane="run-home">Overview</button>
+      <button role="tab" type="button" data-pane="run-home">Summary</button>
       <button role="tab" type="button" data-pane="run-plan">Plan</button>
       <button role="tab" type="button" data-pane="stats">Statistics</button>
     </div>
     <div class="rf-tabs" data-sport="lift" role="tablist" aria-label="Lift sections" hidden>
-      <button role="tab" type="button" data-pane="lift-home">Overview</button>
+      <button role="tab" type="button" data-pane="lift-home">Summary</button>
       <button role="tab" type="button" data-pane="lift-plan">Plan</button>
       <button role="tab" type="button" data-pane="lift-log">Log</button>
       <button role="tab" type="button" data-pane="stats">Statistics</button>
     </div>
   </nav>
+  <button type="button" class="rf-back" id="rf-back" hidden>&larr; <span></span></button>
   <div class="rf-stats" data-stats="run" role="tablist" aria-label="Run statistics" hidden>
     <button role="tab" type="button" data-pane="fitness">Fitness</button>
     <button role="tab" type="button" data-pane="races">Races &amp; blocks</button>
@@ -395,26 +401,26 @@
   <form class="co-f" id="co-form"><textarea id="co-in" rows="1" placeholder="Plan or change a session&hellip;" aria-label="Message"></textarea><button class="tb-btn primary" type="submit">Send</button></form>
 </div>
 
-<script src="js/d3.min.js?v=1796161447"></script>
-<script src="js/config.js?v=1796161447"></script>
-<script src="js/store.js?v=1796161447"></script>
-<script src="js/cloud.js?v=1796161447"></script>
-<script src="js/ai.js?v=1796161447"></script>
-<script src="js/dash.js?v=1796161447"></script>
-<script src="js/core.js?v=1796161447"></script>
-<script src="js/calcs.js?v=1796161447"></script>
-<script src="js/calendar.js?v=1796161447"></script>
-<script src="js/trends.js?v=1796161447"></script>
-<script src="js/recap.js?v=1796161447"></script>
-<script src="js/races.js?v=1796161447"></script>
-<script src="js/log.js?v=1796161447"></script>
-<script src="js/lift.js?v=1796161447"></script>
-<script src="js/exlib.js?v=1796161447"></script>
-<script src="js/liftplan.js?v=1796161447"></script><script src="js/liftflow.js?v=1796161447"></script><script src="js/wellness.js?v=1796161447"></script><script src="js/coros.js?v=1796161447"></script>
-<script src="js/runplan.js?v=1796161447"></script>
-<script src="js/backup.js?v=1796161447"></script>
-<script src="js/setup.js?v=1796161447"></script>
-<script src="js/home.js?v=1796161447"></script>
-<script src="js/coach.js?v=1796161447"></script>
+<script src="js/d3.min.js?v=1796162242"></script>
+<script src="js/config.js?v=1796162242"></script>
+<script src="js/store.js?v=1796162242"></script>
+<script src="js/cloud.js?v=1796162242"></script>
+<script src="js/ai.js?v=1796162242"></script>
+<script src="js/dash.js?v=1796162242"></script>
+<script src="js/core.js?v=1796162242"></script>
+<script src="js/calcs.js?v=1796162242"></script>
+<script src="js/calendar.js?v=1796162242"></script>
+<script src="js/trends.js?v=1796162242"></script>
+<script src="js/recap.js?v=1796162242"></script>
+<script src="js/races.js?v=1796162242"></script>
+<script src="js/log.js?v=1796162242"></script>
+<script src="js/lift.js?v=1796162242"></script>
+<script src="js/exlib.js?v=1796162242"></script>
+<script src="js/liftplan.js?v=1796162242"></script><script src="js/liftflow.js?v=1796162242"></script><script src="js/wellness.js?v=1796162242"></script><script src="js/coros.js?v=1796162242"></script>
+<script src="js/runplan.js?v=1796162242"></script>
+<script src="js/backup.js?v=1796162242"></script>
+<script src="js/setup.js?v=1796162242"></script>
+<script src="js/home.js?v=1796162242"></script>
+<script src="js/coach.js?v=1796162242"></script>
 </body>
 </html>

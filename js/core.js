@@ -40,6 +40,7 @@
     mainBtns.forEach(b => b.setAttribute('aria-selected', String(b.dataset.top === state.top)));
     navs.forEach(n => { n.hidden = !inSport || n.dataset.sport !== state.sport; n.querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.pane === 'stats' ? isStats : b.dataset.pane === state.pane))); });
     statRows.forEach(r => { r.hidden = !isStats || r.dataset.stats !== state.sport; r.querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.pane === state.pane))); });
+    const bk = document.getElementById('rf-back'); if (bk) { bk.hidden = !inSport || state.pane === HOME[state.sport]; bk.querySelector('span').textContent = (state.sport === 'run' ? 'Run' : 'Lift') + ' summary'; }
     document.querySelectorAll('.rf-pane').forEach(p => { p.hidden = p.id !== state.pane; });
     document.documentElement.dataset.sport = state.sport; document.documentElement.dataset.top = state.top;
     window.dispatchEvent(new Event('rf-tab'));
@@ -55,7 +56,8 @@
   mainBtns.forEach(b => b.addEventListener('click', () => { show(b.dataset.top); link(); }));
   navs.forEach(n => n.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { const sp = n.dataset.sport; show(b.dataset.pane === 'stats' ? state.lastStats[sp] : b.dataset.pane, sp); link(); })));
   statRows.forEach(r => r.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { show(b.dataset.pane, r.dataset.stats); link(); })));
-  document.addEventListener('click', e => { const g = e.target.closest && e.target.closest('[data-go]'); if (!g) return; const sp = g.closest('#lift-home') ? 'lift' : g.closest('#run-home') ? 'run' : undefined; show(g.dataset.go, sp); link(); const nav = document.querySelector('.rf-nav'); if (nav) nav.scrollIntoView({ block: 'nearest' }); });
+  document.addEventListener('click', e => { const g = e.target.closest && e.target.closest('[data-go]'); if (!g) return; const sp = g.dataset.sp || (g.closest('#lift-home') ? 'lift' : g.closest('#run-home') ? 'run' : undefined); show(g.dataset.go, sp); link(); const nav = document.querySelector('.rf-nav'); if (nav) nav.scrollIntoView({ block: 'nearest' }); });
+  const bkb = document.getElementById('rf-back'); if (bkb) bkb.addEventListener('click', () => { show(HOME[state.sport], state.sport); link(); });
   const fromHash = () => {
     const [a, b] = location.hash.slice(1).split('/');
     if ((a === 'run' || a === 'lift') && b && document.getElementById(b)) show(b, a);
