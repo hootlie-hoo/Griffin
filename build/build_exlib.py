@@ -51,6 +51,7 @@ CUSTOM = [
     ('Weighted Hip Bridge', 'other', 1, 1, ['glutes'], ['hamstrings', 'calves'], 'Barbell Glute Bridge'),
     ('Decline Ring Push-Up', 'rings', 1, 1, ['chest'], ['shoulders', 'triceps'], 'Push-Ups With Feet Elevated'),
     ('Kettlebell Floor Press', 'kettlebells', 1, 1, ['chest'], ['shoulders', 'triceps'], 'One-Arm Kettlebell Floor Press'),
+    ('Single-Leg Push-Up', 'body only', 1, 1, ['chest'], ['shoulders', 'triceps', 'abdominals'], 'Pushups'),
 ]
 for name, eq, mech, force, pri, sec, _ in CUSTOM:
     sid = slug(name)

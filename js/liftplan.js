@@ -27,16 +27,16 @@
 
   // Search: normalise shorthand (kb, db, ohp, pullups) on both sides, then score token matches.
   const SYN = { kb: 'kettlebell', kbs: 'kettlebell', kettlebells: 'kettlebell', db: 'dumbbell', dbs: 'dumbbell', dumbbells: 'dumbbell', bb: 'barbell', ohp: 'overhead press', pullup: 'pull up', pullups: 'pull up', chinup: 'chin up', chinups: 'chin up', pushup: 'push up', pushups: 'push up', rdl: 'romanian deadlift', sa: 'single arm', '1a': 'one arm', '2h': 'two hand', bw: 'bodyweight', military: 'overhead', flyes: 'fly', flye: 'fly', flys: 'fly' };
-  const norm = s => String(s || '').toLowerCase().replace(/[()]/g, ' ').replace(/[-_/]/g, ' ').replace(/[^a-z0-9 ]/g, '').split(/\s+/).filter(Boolean)
+  const norm = s => String(s || '').toLowerCase().replace(/\b(pull|push|chin)[\s-]+ups?\b/g, '$1up').replace(/[()]/g, ' ').replace(/[-_/]/g, ' ').replace(/[^a-z0-9 ]/g, '').split(/\s+/).filter(Boolean)
     .flatMap(t => (SYN[t] || t).split(' ')).map(t => t.length > 3 && t.endsWith('s') && !t.endsWith('ss') ? t.slice(0, -1) : t);
   const TOK = new Map(); const tok = x => { if (!TOK.has(x.id + x.name)) TOK.set(x.id + x.name, norm(x.name)); return TOK.get(x.id + x.name); };
-  const COMMON = new Set(['pullups', 'pushups', 'barbell-bench-press-medium-grip', 'barbell-full-squat', 'barbell-deadlift', 'standing-military-press', 'bent-over-barbell-row', 'romanian-deadlift', 'dips-chest-version', 'incline-dumbbell-press', 'chin-up', 'goblet-squat', 'two-arm-kettlebell-swing', 'one-arm-kettlebell-row', 'plank']);
+  const COMMON = new Set(['pullups', 'pushups', 'barbell-bench-press-medium-grip', 'barbell-full-squat', 'barbell-deadlift', 'standing-military-press', 'bent-over-barbell-row', 'romanian-deadlift', 'dips-chest-version', 'incline-dumbbell-press', 'chin-up', 'goblet-squat', 'two-arm-kettlebell-swing', 'one-arm-kettlebell-row', 'plank', 'one-arm-dumbbell-row', 'barbell-incline-bench-press-medium-grip', 'ez-bar-skullcrusher', 'hammer-curls']);
   let useCount = new Map();
   function score(x, q) {
     const t = tok(x); if (!q.length) return 0; let s = 0;
     for (const w of q) { if (t.includes(w)) s += 3; else if (t.some(v => v.startsWith(w) || (w.length > 3 && w.startsWith(v)))) s += 2; else if (t.some(v => v.includes(w))) s += 1; else s -= 2.5; }
     s -= Math.max(0, t.length - q.length) * 0.15;
-    return s + (useCount.get(x.id) || 0) * 0.02 + (COMMON.has(x.id) ? (x.id === 'barbell-bench-press-medium-grip' ? 0.9 : 0.4) : 0) + (x.mine ? 0.3 : 0) + (x.custom ? 0.1 : 0);
+    return s + (useCount.get(x.id) || 0) * 0.02 + (COMMON.has(x.id) ? (x.id === 'barbell-bench-press-medium-grip' || x.id === 'barbell-incline-bench-press-medium-grip' ? 0.9 : 0.4) : 0) + (x.mine ? 0.3 : 0) + (x.custom ? 0.1 : 0);
   }
   function search(text, f) {
     const q = norm(text); f = f || {};
@@ -488,40 +488,76 @@
     return iso;
   }
   const NAME_DIGITS = /^(2h|1a|2a|1h|21s)$/i;
+  // Set tokens: "8@95", "5.5@95", "35x6", "3x8", "+12", "53lb", "8+2k", "40s" (a hold), bare reps. Words that are not sets ("dec", "SA row") become the note.
+  function parseSets(spec) {
+    const sets = []; let load = '', kipped = 0; const words = [];
+    const lbl = v => /kg|pood|lb|bw/i.test(v) ? v : v + ' lb';
+    const R = '(\\d+(?:\\.\\d+)?)';
+    for (let k = 0; k < spec.length; k++) {
+      let t = spec[k].toLowerCase(), mt;
+      if (t === 'bw') { load = 'BW'; continue; }
+      if ((mt = t.match(/^(?:@|\+)(\d+(?:\.\d+)?)(lb|lbs|kg|#)?$/))) { load = (t[0] === '+' ? '+' : '') + mt[1] + ' ' + (mt[2] === 'kg' ? 'kg' : 'lb'); continue; }
+      if ((mt = t.match(/^(\d+(?:\.\d+)?)(lb|lbs|kg|#|p)$/))) { load = mt[2] === 'p' ? mt[1] + ' pood' : mt[1] + ' ' + (mt[2] === 'kg' ? 'kg' : 'lb'); continue; }
+      if ((mt = t.match(/^(\d+)(s|sec|secs)$/))) { sets.push({ r: +mt[1], l: load, sec: 1 }); continue; }
+      if ((mt = t.match(/^(\d+)\+(\d+)k$/))) { sets.push({ r: +mt[1], l: load }); kipped += +mt[2]; continue; }
+      if ((mt = t.match(/^(\+?\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)$/))) { const a = mt[1], b = +mt[2]; if (/^\+/.test(a) || +a >= 15) sets.push({ r: b, l: lbl(a) }); else for (let j = 0; j < +a; j++) sets.push({ r: b, l: load }); continue; }
+      if ((mt = t.match(new RegExp('^' + R + '@(\\+?\\d+(?:\\.\\d+)?)(lb|lbs|kg)?$')))) { sets.push({ r: +mt[1], l: lbl(mt[2] + (mt[3] === 'kg' ? 'kg' : '')) }); continue; }
+      if ((mt = t.match(new RegExp('^' + R + '$')))) { const v = +mt[1]; const more = spec.slice(k + 1).some(x => /^\d/.test(x)); if (!sets.length && !load && more && v >= 25 && v % 1 === 0) { load = v + ' lb'; continue; } sets.push({ r: v, l: load }); continue; }
+      if (/[a-z]/.test(t)) words.push(spec[k]);
+    }
+    sets.forEach(s => { if (!s.l) s.l = load; });
+    return { sets, load, kipped, words };
+  }
+  const specOf = str => str.replace(/[–—]/g, '-').replace(/:/g, ' ').replace(/[,;]/g, ' ').replace(/\s+\/\s+/g, ' ').replace(/\s+x\s+/gi, 'x').trim().split(/\s+/).filter(Boolean);
+  function noteOf(note, P) { const w = [...new Set(P.words.map(x => x.toLowerCase()))].join(' '); return [note, w, P.sets.some(s => s.sec) ? 'seconds' : '', P.kipped ? '+' + P.kipped + ' kipped' : ''].filter(Boolean).join(' · '); }
   function parseLogLine(raw) {
     let line = raw.replace(/[–—]/g, '-').trim(); if (!line) return null;
     const note = (line.match(/\(([^)]*)\)\s*$/) || [])[1] || ''; line = line.replace(/\(([^)]*)\)\s*$/, '').trim();
     const toks = line.split(/\s+/); let i = 0; const name = [];
     for (; i < toks.length; i++) { const t = toks[i]; if (/\d/.test(t) && !NAME_DIGITS.test(t) || /^[@+]/.test(t) || /^bw:?$/i.test(t)) break; name.push(t); }
     const q = name.join(' ').replace(/:$/, '').trim(); if (!q) return null;
-    const spec = toks.slice(i).join(' ').replace(/:/g, ' ').replace(/[,/;]/g, ' ').replace(/\s+x\s+/gi, 'x').trim().split(/\s+/).filter(Boolean);
-    const sets = []; let load = '', kipped = 0;
-    const lbl = v => /kg|pood|lb|bw/i.test(v) ? v : v + ' lb';
-    for (let k = 0; k < spec.length; k++) {
-      let t = spec[k].toLowerCase(), mt;
-      if (t === 'bw') { load = 'BW'; continue; }
-      if ((mt = t.match(/^(?:@|\+)(\d+(?:\.\d+)?)(lb|lbs|kg|#)?$/))) { load = (t[0] === '+' ? '+' : '') + mt[1] + ' ' + (mt[2] === 'kg' ? 'kg' : 'lb'); continue; }
-      if ((mt = t.match(/^(\d+(?:\.\d+)?)(lb|lbs|kg|#|p)$/))) { load = mt[2] === 'p' ? mt[1] + ' pood' : mt[1] + ' ' + (mt[2] === 'kg' ? 'kg' : 'lb'); continue; }
-      if ((mt = t.match(/^(\d+)\+(\d+)k$/))) { sets.push({ r: +mt[1], l: load }); kipped += +mt[2]; continue; }
-      if ((mt = t.match(/^(\+?\d+(?:\.\d+)?)x(\d+)$/))) { const a = mt[1], b = +mt[2]; if (/^\+/.test(a) || +a >= 15) sets.push({ r: b, l: lbl(a.startsWith('+') ? a : a) }); else for (let j = 0; j < +a; j++) sets.push({ r: b, l: load }); continue; }
-      if ((mt = t.match(/^(\d+)@(\+?\d+(?:\.\d+)?)$/))) { sets.push({ r: +mt[1], l: lbl(mt[2]) }); continue; }
-      if ((mt = t.match(/^(\d+)$/))) { const v = +mt[1]; const more = spec.slice(k + 1).some(x => /^\d/.test(x)); if (!sets.length && !load && more && v >= 25) { load = v + ' lb'; continue; } sets.push({ r: v, l: load }); continue; }
-    }
-    sets.forEach(s => { if (!s.l) s.l = load; });
+    const P = parseSets(specOf(toks.slice(i).join(' ').replace(/\//g, ' ')));
     const hit = best(q);
-    return { q, ex: hit ? hit.id : null, sets, load, note: [note, kipped ? '+' + kipped + ' kipped' : ''].filter(Boolean).join(' · ') };
+    return { q, ex: hit ? hit.id : null, sets: P.sets, load: P.load, note: noteOf(note, P) };
   }
+  // Notes layout: a header line of names ("pullups / overhead press") followed by one line of sets per exercise, in order.
+  // "warmups:" / "working:" lines stay on the same exercise; warm-up sets go in a Warm-up block and don't count toward muscle volume.
+  const isHeader = line => { const t = line.trim().replace(/[–—]/g, '-'); return /[a-z]/i.test(t) && !t.split(/\s+/).some(w => /\d/.test(w) && !NAME_DIGITS.test(w)) && !/^(warm-?ups?|working|work sets?)\s*:?/i.test(t); };
+  const setLabel = line => { const m = line.trim().match(/^(warm-?ups?|warm-?up sets?|working|work sets?|working sets?)\s*:?\s*(.*)$/i); return m ? { warm: /^warm/i.test(m[1]), rest: m[2] } : null; };
+  const isSetsLine = line => !!setLabel(line) || /^[\d@+]/.test(line.trim());
   function parseRunning(text, date0) {
-    const sessions = []; let cur = null, block = null;
-    const start = d => { cur = { date: d, blocks: [] }; sessions.push(cur); block = null; };
+    const sessions = []; let cur = null, block = null, queue = null, qi = 0, lastItem = null, labItem = null;
+    const start = d => { cur = { date: d, blocks: [] }; sessions.push(cur); block = null; queue = null; };
+    const ensure = () => { if (!cur) start(date0); };
     String(text || '').split('\n').forEach(line => {
-      if (!line.trim()) { block = null; return; }
+      if (!line.trim()) { block = null; queue = null; return; }
       const d = dateLine(line); if (d) { start(d); return; }
+      if (isHeader(line)) {
+        const names = line.trim().split(/\s+\/\s+|\s*\/\s*(?=[a-z])/i).map(s => s.trim()).filter(Boolean);
+        if (names.length > 1 || !/[@+]|\bbw\b/i.test(line)) {
+          ensure(); block = { label: '', items: [] }; cur.blocks.push(block); qi = 0; lastItem = null; labItem = null;
+          queue = names.map(q => { const hit = best(q.replace(/:$/, '')); const it = { q: q.replace(/:$/, ''), ex: hit ? hit.id : null, sets: [], load: '', note: '', warm: [] }; block.items.push(it); return it; });
+          return;
+        }
+      }
+      if (queue && isSetsLine(line)) {
+        const lab = setLabel(line); const P = parseSets(specOf(lab ? lab.rest : line));
+        let it;
+        if (lab && labItem) it = labItem;
+        else { it = queue[qi] || lastItem || queue[queue.length - 1]; if (queue[qi]) qi++; }
+        labItem = lab ? it : null;
+        if (lab && lab.warm) it.warm.push(...P.sets); else it.sets.push(...P.sets);
+        if (!it.load) it.load = P.load; const n = noteOf('', P); if (n) it.note = [it.note, n].filter(Boolean).join(' · ');
+        lastItem = it; return;
+      }
+      queue = null;
       const it = parseLogLine(line); if (!it) return;
-      if (!cur) start(date0);
+      ensure();
       if (!block) { block = { label: '', items: [] }; cur.blocks.push(block); }
-      block.items.push(it);
+      it.warm = []; block.items.push(it); lastItem = it;
     });
+    // pull warm-up sets into their own block ahead of the exercise's block
+    sessions.forEach(s => { const out = []; s.blocks.forEach(b => { const w = b.items.filter(i => i.warm && i.warm.length).map(i => ({ q: i.q, ex: i.ex, sets: i.warm, load: i.warm[0].l || '', note: '' })); if (w.length) out.push({ label: 'Warm-up', items: w }); b.items.forEach(i => delete i.warm); out.push(b); }); s.blocks = out; });
     return sessions;
   }
   function lastFor(id, before) {
@@ -548,7 +584,7 @@
       el.dataset.built = '1';
       el.replaceChildren(
         h('div', { class: 'll-top' }, h('input', { type: 'date', id: 'll-date', 'aria-label': 'Date' }), h('select', { id: 'll-sid', 'aria-label': 'Session' })),
-        h('textarea', { id: 'll-text', class: 'll-text', rows: 12, autocapitalize: 'none', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Running list', placeholder: 'One exercise per line, then your reps:\n\nweighted pullups 35x6 35x5 35x4\nkb press 53: 8 8 7\nring dips +12 7 6 6\npullups 8+2k 7 6\n\nBlank line = new block (lines together = superset).\nPaste old notes with a date line (11/28) above each day.' }),
+        h('textarea', { id: 'll-text', class: 'll-text', rows: 12, autocapitalize: 'none', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Running list', placeholder: 'Type it like your notes:\n\n11/28\nbench press\nwarmups: 4@95, 4@115\nworking: 6@155, 5@155, 7@145\npull-ups / overhead press\n12, 10, 9\n7@95, 5.5@95, 5.5@95\n\nNames on one line (a / b = superset), then one line of sets per exercise in the same order. Or one line each: kb press 53: 8 8 7' }),
         h('div', { id: 'll-prev', class: 'll-prev' }),
         h('div', { class: 'll-bar' }, h('span', { id: 'll-sum', class: 'll-sum' }), h('button', { class: 'tb-btn', type: 'button', id: 'll-clear', text: 'Clear' }), h('button', { class: 'tb-btn primary', type: 'button', id: 'll-save', text: 'Save' })));
       $('ll-date').addEventListener('change', e => { st.date = e.target.value || today(); st.sid = ''; st.text = ''; logState = st; saveDraft(st); paint(true); });
@@ -597,12 +633,12 @@
     const btn = $('ll-save'); btn.disabled = true; $('ll-sum').textContent = 'Saving…';
     const all = sessions(); let ok = true;
     for (const s of S) {
-      const blocks = s.blocks.map(b => ({ label: '', items: b.items.filter(i => i.ex).map(i => ({ ex: i.ex, sets: i.sets.length, reps: i.sets.length ? String(i.sets[0].r) : '', load: i.load || (i.sets[0] && i.sets[0].l) || '', note: i.note, log: i.sets.map(z => ({ r: z.r, l: z.l || i.load || '' })) })) })).filter(b => b.items.length);
+      const blocks = s.blocks.map(b => ({ label: b.label || '', items: b.items.filter(i => i.ex && i.sets.length).map(i => ({ ex: i.ex, sets: i.sets.length, reps: i.sets.length ? String(i.sets[0].r) : '', load: i.load || (i.sets[0] && i.sets[0].l) || '', note: i.note, log: i.sets.map(z => ({ r: z.r, l: z.l || i.load || '' })) })) })).filter(b => b.items.length);
       if (!blocks.length) continue;
       const target = (s.date === st.date && st.sid) ? all.find(p => p.id === st.sid) : all.find(p => p.date === s.date && !+p.lift_done);
       if (target) {
         const L = parseLift(target) || { blocks: [] }; const items = flat(L); const used = new Set(); const extra = [];
-        blocks.forEach(b => { const nb = { label: '', items: [] }; b.items.forEach(it => { const m = items.find(x => x.ex === it.ex && !used.has(x)); if (m) { used.add(m); m.log = it.log; if (!m.reps) m.reps = it.reps; if (!m.load) m.load = it.load; if (it.note) m.note = it.note; } else nb.items.push(it); }); if (nb.items.length) extra.push(nb); });
+        blocks.forEach(b => { const nb = { label: b.label || '', items: [] }; b.items.forEach(it => { const m = items.find(x => x.ex === it.ex && !used.has(x)); if (m) { used.add(m); m.log = it.log; if (!m.reps) m.reps = it.reps; if (!m.load) m.load = it.load; if (it.note) m.note = it.note; } else nb.items.push(it); }); if (nb.items.length) extra.push(nb); });
         L.blocks.push(...extra);
         ok = await write((db, uid) => db.doc(wPath(uid, target.id)).update({ lift: JSON.stringify({ v: 1, blocks: L.blocks }), lift_done: 1 })) && ok;
       } else {
