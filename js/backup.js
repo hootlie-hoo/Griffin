@@ -11,11 +11,14 @@
   const clientId = () => (S().gdrive_client_id || (window.GriffinConfig || {}).googleClientId || '').trim();
   const fname = () => 'Griffin backup (' + new Date().toISOString().slice(0, 10) + ').json';
 
+  const DS = ['runs', 'reps', 'daily', 'races', 'blocks', 'marathon_splits', 'activities', 'lifts', 'lift_legs'];
   async function payload() {
     const s = { ...S() }; delete s.ai;
     let plan = GriffinStore.exportPlan();
     if (GriffinStore.cloud) { plan = {}; const base = 'data/users/' + GriffinStore.uid + '/'; for (const c of ['plan/workouts', 'plan/weeks', 'lift/templates', 'run/favorites']) { const q = await GriffinStore.db.collection(base + c).get(); q.docs.forEach(d => { plan[base + c + '/' + d.id] = d.data(); }); } for (const d of ['paces', 'prefs_liftlib']) { const g = await GriffinStore.db.doc(base + d).get(); if (g.exists) plan[base + d] = g.data(); } }
-    return { app: 'griffin', version: 2, saved: new Date().toISOString(), settings: s, plan, lifts: await GriffinStore.get('ds:lifts'), lift_legs: await GriffinStore.get('ds:lift_legs') };
+    const out = { app: 'griffin', version: 3, saved: new Date().toISOString(), settings: s, plan };
+    for (const k of DS) { const v = await GriffinStore.get('ds:' + k); if (Array.isArray(v) && v.length) out[k] = v; }
+    return out;
   }
   const blob = async () => new Blob([JSON.stringify(await payload())], { type: 'application/json' });
 
@@ -47,7 +50,15 @@
     if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: 'Griffin backup' }); mark('share'); return 'shared'; }
     const a = h('a', { href: URL.createObjectURL(f), download: f.name }); document.body.appendChild(a); a.click(); a.remove(); mark('download'); return 'downloaded';
   }
-  async function backupNow() { return (clientId() || (window.GriffinCloud && GriffinCloud.state.user)) ? { how: 'drive', name: await toDrive() } : { how: await toShare() }; }
+  async function backupNow() {
+    if (!(clientId() || (window.GriffinCloud && GriffinCloud.state.user))) return { how: await toShare() };
+    try { return { how: 'drive', name: await toDrive() }; }
+    catch (e) {
+      if (e && e.name === 'AbortError') throw e;
+      const why = /popup|redirect|cancel|closed/i.test(String(e && (e.code || e.message))) ? 'Google sign-in window was blocked (iPhone home-screen apps block it)' : /403/.test(String(e && e.message)) ? 'Google Drive API is not switched on for this site yet' : String((e && e.message) || e);
+      const how = await toShare(); return { how, why };
+    }
+  }
 
   // ---- weekly banner ----
   const due = () => { const l = last(); return !l || (Date.now() - Date.parse(l)) > 7 * 864e5; };
@@ -56,7 +67,7 @@
   function paintBar() {
     if (!due() || !hasData() || sessionStorage.getItem('griffin-backup-snooze')) { bar.hidden = true; return; }
     const msg = h('span', { text: last() ? 'Weekly backup due (last ' + new Date(last()).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ').' : 'Back up your logs once a week so a cleared browser can\'t lose them.' });
-    const go = h('button', { class: 'tb-btn primary', type: 'button', text: (clientId() || (window.GriffinCloud && GriffinCloud.state.user)) ? 'Back up to Drive' : 'Back up now', onclick: async () => { go.disabled = true; try { const r = await backupNow(); msg.textContent = r.how === 'drive' ? 'Saved "' + r.name + '" to Google Drive.' : 'Backup ' + r.how + '.'; setTimeout(() => { bar.hidden = true; }, 2500); } catch (e) { msg.textContent = (e && e.name === 'AbortError') ? 'Cancelled.' : 'Backup failed: ' + (e.message || e); go.disabled = false; } } });
+    const go = h('button', { class: 'tb-btn primary', type: 'button', text: (clientId() || (window.GriffinCloud && GriffinCloud.state.user)) ? 'Back up to Drive' : 'Back up now', onclick: async () => { go.disabled = true; try { const r = await backupNow(); msg.textContent = r.how === 'drive' ? 'Saved "' + r.name + '" to Google Drive.' : (r.why ? r.why + '. ' : '') + 'Backup ' + r.how + (r.how === 'shared' ? ' (pick Save to Files > Google Drive).' : '.'); setTimeout(() => { bar.hidden = true; }, 2500); } catch (e) { msg.textContent = (e && e.name === 'AbortError') ? 'Cancelled.' : 'Backup failed: ' + (e.message || e); go.disabled = false; } } });
     bar.replaceChildren(msg, go, h('button', { class: 'tb-btn', type: 'button', text: 'Later', onclick: () => { sessionStorage.setItem('griffin-backup-snooze', '1'); bar.hidden = true; } }));
     bar.hidden = false;
   }
@@ -80,7 +91,7 @@
         h('li', { text: 'Paste the client ID here and save.' }))),
       h('div', { class: 'cal-acts left' },
         h('button', { class: 'tb-btn', type: 'button', text: 'Save client ID', onclick: () => { GriffinStore.saveSettings({ gdrive_client_id: cid.value.trim() }); token = null; msg.textContent = cid.value.trim() ? 'Saved. Tap Back up now to connect Drive.' : 'Cleared. Backups use the share sheet.'; paintBar(); } }),
-        h('button', { class: 'tb-btn primary', type: 'button', text: 'Back up now', onclick: async () => { msg.textContent = 'Working…'; try { const r = await backupNow(); msg.textContent = r.how === 'drive' ? 'Saved "' + r.name + '" to Google Drive.' : 'Backup ' + r.how + '.'; } catch (e) { msg.textContent = (e && e.name === 'AbortError') ? 'Cancelled.' : 'Backup failed: ' + (e.message || e); } } })),
+        h('button', { class: 'tb-btn primary', type: 'button', text: 'Back up now', onclick: async () => { msg.textContent = 'Working…'; try { const r = await backupNow(); msg.textContent = r.how === 'drive' ? 'Saved "' + r.name + '" to Google Drive.' : (r.why ? r.why + '. ' : '') + 'Backup ' + r.how + (r.how === 'shared' ? ' (pick Save to Files > Google Drive).' : '.'); } catch (e) { msg.textContent = (e && e.name === 'AbortError') ? 'Cancelled.' : 'Backup failed: ' + (e.message || e); } } })),
       st, msg);
   }
   window.GriffinBackup = { backupNow, section, payload, paintBar };

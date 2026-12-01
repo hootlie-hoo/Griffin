@@ -1,3 +1,4 @@
+[hidden]{display:none!important}
 /* Theme tokens for the training hub. Light and dark follow the viewer. */
 :root{color-scheme:light dark;
 --color-bg:light-dark(#ffffff,#0f1016);--color-panel:light-dark(#f6f6f4,#171821);--color-fg:light-dark(#14110f,#ecebf3);--color-fg-muted:light-dark(#5f5d66,#a3a2b3);
