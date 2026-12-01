@@ -95,7 +95,9 @@
     if (res && res.isError) throw { code: 'tool', message: txt(res).slice(0, 300) };
     return res;
   }
-  const txt = r => typeof r === 'string' ? r : (r && (r.text || (Array.isArray(r.content) && r.content.map(c => c.text || '').join('\n')))) || JSON.stringify(r || '');
+  // COROS sometimes returns the text JSON-encoded (wrapped in quotes with literal \n); decode it
+  const unq = t => { t = String(t == null ? '' : t); const s = t.trim(); if (s[0] === '"' && s[s.length - 1] === '"') { try { const v = JSON.parse(s); if (typeof v === 'string') return v; } catch (e) {} } if (!/\n/.test(t) && /\\n/.test(t)) return t.replace(/\\n/g, '\n').replace(/\\"/g, '"'); return t; };
+  const txt = r => unq(typeof r === 'string' ? r : (r && (r.text || (Array.isArray(r.content) && r.content.map(c => unq(c.text || '')).join('\n')))) || JSON.stringify(r || ''));
   const err = e => 'COROS refused it: ' + String((e && (e.message || e.code)) || 'unknown error').slice(0, 200);
 
   // ---- push runs (same mapping the Training Hub uses) ----
