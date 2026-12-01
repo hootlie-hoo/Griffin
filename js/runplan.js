@@ -172,10 +172,10 @@
     $('rp-clear').addEventListener('click', () => { W = { date: '', title: '', notes: '', steps: [], favId: null }; $('rp-title').value = ''; $('rp-notes').value = ''; renderCanvas(); msg(''); });
     $('rp-save').addEventListener('click', () => saveCal(false));
     $('rp-fav').addEventListener('click', saveFav);
-    const pb = $('rp-push'); if (window.Coros && window.Coros.push) { pb.hidden = false; pb.addEventListener('click', () => saveCal(true)); }
+    const pb = $('rp-push'); pb.addEventListener('click', () => { if (window.Coros) saveCal(true); });
   }
   const visible = () => { const p = $('run-plan'); return p && !p.hidden; };
-  function draw() { if (!window.Plan || !visible()) return; wire(); renderSide(); renderCanvas(); }
+  function draw() { if (!window.Plan || !visible()) return; wire(); const pb = $('rp-push'); if (pb) pb.hidden = !(window.Coros && window.Coros.push); renderSide(); renderCanvas(); }
   dash.onData(() => { if (window.Plan && visible()) { renderSide(); if (!W.steps.length) renderCanvas(); } }); window.addEventListener('rf-tab', draw);
   let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (visible()) profile(P().paces()); }, 150); });
   window.RFRunPlan = { load: (steps, title) => { W.steps = clone(steps); W.title = title || ''; if ($('rp-title')) $('rp-title').value = W.title; if (window.RF.show) window.RF.show('run-plan', 'run'); renderCanvas(); } };

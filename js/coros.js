@@ -1,0 +1,202 @@
+// COROS, straight from the browser: "Build on COROS MCP" (self-service, no approval).
+// OAuth 2.0 with PKCE as a public client against COROS's authorization server, then MCP tool calls over HTTPS.
+// Each person connects their own COROS account on each device; tokens stay on that device.
+(function () {
+  const { h, fmtD } = window.RF;
+  const CFG = (window.GriffinConfig || {}).coros || {};
+  const META = 'https://mcp.coros.com/.well-known/oauth-authorization-server';
+  const MCP = CFG.mcp || 'https://mcp.coros.com/mcp';
+  const RESOURCE = CFG.resource || 'https://mcpus.coros.com/mcp';
+  const REDIRECT = CFG.redirect || (location.origin + location.pathname);
+  const SCOPE = 'openid mcp.tools offline_access';
+  const P = () => window.Plan;
+  const ymd = s => s.replace(/-/g, '');
+  const uidKey = () => { const u = window.GriffinCloud && GriffinCloud.state && GriffinCloud.state.user; return 'griffin-coros' + (u ? '-' + u.uid : ''); };
+  const load = () => { try { return JSON.parse(localStorage.getItem(uidKey()) || 'null'); } catch (e) { return null; } };
+  const store = v => { try { if (v) localStorage.setItem(uidKey(), JSON.stringify(v)); else localStorage.removeItem(uidKey()); } catch (e) {} };
+  let meta = null; const getMeta = async () => meta || (meta = await fetch(META).then(r => r.json()));
+
+  // ---- client id: the one registered for Griffin's address, or register this copy of Griffin once ----
+  async function clientId() {
+    if (CFG.clientId && REDIRECT === CFG.redirect) return CFG.clientId;
+    const k = 'griffin-coros-client-' + REDIRECT; const have = localStorage.getItem(k); if (have) return have;
+    const m = await getMeta();
+    const r = await fetch(m.registration_endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client_name: 'Griffin', redirect_uris: [REDIRECT], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none', scope: SCOPE }) });
+    if (!r.ok) throw new Error('COROS would not register this app (' + r.status + ')');
+    const j = await r.json(); localStorage.setItem(k, j.client_id); return j.client_id;
+  }
+  const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const rand = n => b64u(crypto.getRandomValues(new Uint8Array(n)));
+
+  async function connect() {
+    const m = await getMeta(); const cid = await clientId();
+    const verifier = rand(48), state = rand(16);
+    const challenge = b64u(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+    sessionStorage.setItem('griffin-coros-pkce', JSON.stringify({ verifier, state, cid, back: location.hash || '' }));
+    const q = new URLSearchParams({ response_type: 'code', client_id: cid, redirect_uri: REDIRECT, scope: SCOPE, state, code_challenge: challenge, code_challenge_method: 'S256', resource: RESOURCE });
+    location.assign(m.authorization_endpoint + '?' + q);
+  }
+  async function token(params) {
+    const m = await getMeta();
+    const r = await fetch(m.token_endpoint, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(params) });
+    const j = await r.json().catch(() => ({})); if (!r.ok || !j.access_token) throw new Error((j && (j.error_description || j.error)) || 'COROS sign-in failed (' + r.status + ')');
+    return j;
+  }
+  // back from COROS with ?code=…&state=…
+  async function finishRedirect() {
+    const u = new URL(location.href); const code = u.searchParams.get('code'), st = u.searchParams.get('state'); if (!code || !st) return false;
+    let s = null; try { s = JSON.parse(sessionStorage.getItem('griffin-coros-pkce') || 'null'); } catch (e) {}
+    if (!s || s.state !== st) return false;
+    sessionStorage.removeItem('griffin-coros-pkce');
+    ['code', 'state', 'scope', 'iss', 'session_state'].forEach(k => u.searchParams.delete(k)); history.replaceState(null, '', u.pathname + (u.search || '') + (s.back || ''));
+    try {
+      const j = await token({ grant_type: 'authorization_code', code, redirect_uri: REDIRECT, client_id: s.cid, code_verifier: s.verifier, resource: RESOURCE });
+      store({ cid: s.cid, access: j.access_token, refresh: j.refresh_token || '', exp: Date.now() + (+j.expires_in || 3600) * 1000 });
+      return true;
+    } catch (e) { flash('COROS: ' + e.message); return false; }
+  }
+  async function access() {
+    const t = load(); if (!t) throw { code: 'not_connected', message: 'Connect COROS first.' };
+    if (Date.now() < t.exp - 60e3) return t.access;
+    if (!t.refresh) { store(null); throw { code: 'expired', message: 'COROS sign-in expired. Connect again.' }; }
+    try { const j = await token({ grant_type: 'refresh_token', refresh_token: t.refresh, client_id: t.cid, resource: RESOURCE }); const n = { ...t, access: j.access_token, refresh: j.refresh_token || t.refresh, exp: Date.now() + (+j.expires_in || 3600) * 1000 }; store(n); return n.access; }
+    catch (e) { store(null); paintHeader(); throw { code: 'expired', message: 'COROS sign-in expired. Connect again.' }; }
+  }
+
+  // ---- MCP over streamable HTTP ----
+  let session = null, ready = null, rid = 1;
+  function parse(text, id) { // JSON or server-sent events
+    const t = String(text || '').trim(); if (!t) return null;
+    if (t[0] === '{' || t[0] === '[') { const j = JSON.parse(t); return Array.isArray(j) ? j.find(x => x.id === id) || j[0] : j; }
+    let hit = null; t.split(/\n\n+/).forEach(ev => { const data = ev.split('\n').filter(l => l.startsWith('data:')).map(l => l.slice(5).trim()).join('\n'); if (!data) return; try { const j = JSON.parse(data); if (j.id === id || (!hit && (j.result || j.error))) hit = j; } catch (e) {} });
+    return hit;
+  }
+  async function rpc(method, params, notify) {
+    const tok = await access(); const id = notify ? undefined : rid++;
+    const headers = { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', Authorization: 'Bearer ' + tok, 'MCP-Protocol-Version': '2025-06-18' };
+    if (session) headers['Mcp-Session-Id'] = session;
+    const r = await fetch(MCP, { method: 'POST', headers, body: JSON.stringify({ jsonrpc: '2.0', method, ...(params ? { params } : {}), ...(notify ? {} : { id }) }) });
+    const sid = r.headers.get('mcp-session-id'); if (sid) session = sid;
+    if (r.status === 401) { const t = load(); if (t) { t.exp = 0; store(t); } throw { code: 'auth', message: 'COROS sign-in needs refreshing. Try again.' }; }
+    if (r.status === 404 && session) { session = null; ready = null; throw { code: 'session', message: 'COROS session reset. Try again.' }; }
+    if (notify) return null;
+    const j = parse(await r.text(), id); if (!j) throw { code: 'empty', message: 'No answer from COROS (' + r.status + ').' };
+    if (j.error) throw { code: j.error.code, message: j.error.message || 'COROS error' };
+    return j.result;
+  }
+  async function init() {
+    if (!ready) ready = (async () => { await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'Griffin', version: '1' } }); await rpc('notifications/initialized', null, true); })().catch(e => { ready = null; throw e; });
+    return ready;
+  }
+  async function call(tool, input) {
+    await init();
+    let res; try { res = await rpc('tools/call', { name: tool, arguments: input || {} }); }
+    catch (e) { if (e && (e.code === 'auth' || e.code === 'session')) { await init(); res = await rpc('tools/call', { name: tool, arguments: input || {} }); } else throw e; }
+    if (res && res.isError) throw { code: 'tool', message: txt(res).slice(0, 300) };
+    return res;
+  }
+  const txt = r => typeof r === 'string' ? r : (r && (r.text || (Array.isArray(r.content) && r.content.map(c => c.text || '').join('\n')))) || JSON.stringify(r || '');
+  const err = e => 'COROS refused it: ' + String((e && (e.message || e.code)) || 'unknown error').slice(0, 200);
+
+  // ---- push runs (same mapping the Training Hub uses) ----
+  function buildCourse(row) {
+    const steps = P().parseSteps(row.steps), pc = P().paces();
+    const tgt = (d, u) => u === 'min' ? { targetType: 2, targetValue: Math.max(1, Math.round(d * 60)) } : u === 'sec' ? { targetType: 2, targetValue: Math.max(1, Math.round(d)) } : { targetType: 1, targetValue: Math.max(1, Math.round(u === 'mi' ? d * 1609.344 : u === 'km' ? d * 1000 : d)) };
+    const paceRange = (sMi, w) => ({ intensityType: 2, intensityValueStart: Math.round((sMi - w) / 1.609344), intensityValueEnd: Math.round((sMi + w) / 1.609344) });
+    const sections = [];
+    steps.forEach((st, i) => {
+      const c = P().stepCalc(st, pc); const isE = c.zone === 'E';
+      const type = isE ? (i === 0 ? 1 : i === steps.length - 1 ? 4 : 2) : 2;
+      const work = { sectionType: type, ...tgt(+st.dist || 0, st.unit || 'mi'), ...(isE ? {} : paceRange(c.pace, 4)) };
+      if (c.reps > 1) { const sets = [{ ...work, sectionType: 2 }]; if (+st.rdist > 0) sets.push({ sectionType: 3, ...tgt(+st.rdist, st.runit || 'm'), ...(st.rzone === 'Rest' ? {} : { intensityType: 2, intensityValueStart: Math.round(480 / 1.609344), intensityValueEnd: Math.round(600 / 1.609344) }) }); sections.push({ intervalGroup: true, repeats: Math.min(20, c.reps), sets }); }
+      else sections.push(work);
+    });
+    const t = steps.map(s => P().stepText(s, pc)).join('; ');
+    return { sportType: 1, courseName: String(row.title || 'Run').slice(0, 100), courseDescription: ((row.notes ? row.notes.trim() + ' ' : '') + t + '. Easy running has no pace target.').slice(0, 900), sections };
+  }
+  const idFrom = p => { const s = typeof p === 'string' ? p : JSON.stringify(p || ''); const m = s.match(/idInPlan["'\s:=\\]*"?(\d{3,})/i); return m ? m[1] : null; };
+  const window90 = d => { const t = P().todayISO(); const max = new Date(Date.parse(t + 'T00:00:00Z') + 90 * 864e5).toISOString().slice(0, 10); return d >= t && d <= max; };
+  async function push(row) {
+    if ((row.kind || 'run') !== 'run' && row.kind !== 'race') return { ok: false, message: 'Only runs go to the watch this way. For a lift, schedule one of your COROS strength workouts.' };
+    if (!window90(row.date)) return { ok: false, message: 'COROS takes workouts from today to 90 days out.' };
+    if (!P().parseSteps(row.steps).length) return { ok: false, message: 'Add steps before sending it to the watch.' };
+    const course = buildCourse(row);
+    try {
+      let id = null;
+      if (row.coros_id && row.coros_date === row.date) { await call('queryScheduledWorkoutDetails', { date: ymd(row.date), idInPlan: String(row.coros_id) }); id = idFrom(await call('updateScheduledWorkout', { date: ymd(row.date), idInPlan: String(row.coros_id), course })) || row.coros_id; }
+      else id = idFrom(await call('createScheduledWorkout', { date: ymd(row.date), course }));
+      if (id && row.id) await P().write((db, uid) => db.doc(P().wPath(uid, row.id)).update({ coros_id: id, coros_date: row.date }));
+      return { ok: true, message: (row.coros_id ? 'Updated on' : 'Sent to') + ' your COROS calendar for ' + fmtD(row.date, '%a %-d %b') + '. Sync the watch to pull it down.' };
+    } catch (e) { return { ok: false, message: err(e) }; }
+  }
+  const strength = {
+    async list() {
+      try { const t = txt(await call('queryWorkoutLibrary', { sportType: 4 })); const items = []; const re = /\d+\.\s+(.+?)\s+\[[^\]]*\][^\n]*\n\s*Workout ID:\s*(\d+)(?:\s*\n\s*Estimated Time:\s*([\d:]+))?/g; let m; while ((m = re.exec(t))) items.push({ name: m[1].trim(), id: m[2], time: m[3] || '' }); return { ok: true, items }; }
+      catch (e) { return { ok: false, message: err(e) }; }
+    },
+    async schedule(workoutId, row) {
+      if (!window90(row.date)) return { ok: false, message: 'COROS takes workouts from today to 90 days out.' };
+      try { const id = idFrom(await call('scheduleWorkout', { workoutId: String(workoutId), date: ymd(row.date) })); if (row.id) await P().write((db, uid) => db.doc(P().wPath(uid, row.id)).update({ coros_id: id || 'scheduled', coros_date: row.date })); return { ok: true, message: 'Scheduled on your COROS calendar for ' + fmtD(row.date, '%a %-d %b') + '. Sync the watch to pull it down.' }; }
+      catch (e) { return { ok: false, message: err(e) }; }
+    }
+  };
+
+  // ---- refresh: new activities since the latest one Griffin has, merged into your datasets ----
+  const SPORT = { 100: ['running', 'Run'], 101: ['running', 'Treadmill run'], 102: ['running', 'Trail run'], 103: ['running', 'Track run'], 104: ['hiking', 'Hike'], 200: ['cycling', 'Ride'], 201: ['cycling', 'Indoor ride'], 300: ['swimming', 'Swim'], 301: ['swimming', 'Swim'], 402: ['training', 'Strength'], 900: ['walking', 'Walk'], 902: ['floor_climbing', 'Stair climb'], 903: ['fitness_equipment', 'Elliptical'], 701: ['rowing', 'Row'] };
+  const secs = t => { const p = String(t || '').split(':').map(Number); return p.length === 3 ? p[0] * 3600 + p[1] * 60 + p[2] : p.length === 2 ? p[0] * 60 + p[1] : 0; };
+  const tz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { return 'UTC'; } };
+  function parseRecords(t) {
+    return String(t).split(/\n(?=\d+\.\s)/).map(b => {
+      const g = re => (b.match(re) || [])[1];
+      const label = g(/LabelId:\s*(\d+)/), st = +g(/SportType:\s*(\d+)/), date = g(/—\s*(\d{4}-\d{2}-\d{2})/); if (!label || !date) return null;
+      const startTs = +g(/startTimestamp=(\d+)/) || 0; const km = +g(/Distance:\s*([\d.]+)\s*km/) || 0; const dur = secs(g(/Duration:\s*([\d:]+)/));
+      const [sport, act] = SPORT[st] || ['generic', (b.match(/^\d+\.\s+(.+?)\s+—/) || [])[1] || 'Other'];
+      const start = startTs ? new Date(startTs * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: tz() }) : '';
+      const mi = km * 0.621371;
+      return { id: label, date, start, sport, activity: act, miles: mi.toFixed(2), duration_s: String(dur), pace_s: mi > 0.1 && sport === 'running' ? String(Math.round(dur / mi)) : '', avg_hr: g(/Avg HR:\s*(\d+)/) || '', max_hr: '', calories: g(/Calories:\s*(\d+)/) || '', ascent_m: '', _st: st };
+    }).filter(Boolean);
+  }
+  async function refresh() {
+    const A = dash.data('activities'); const acts = A && A.status === 'ok' ? A.data.slice() : [];
+    const today = P().todayISO(); const lastD = acts.reduce((m, a) => a.date > m ? a.date : m, '') || new Date(Date.parse(today + 'T00:00:00Z') - 60 * 864e5).toISOString().slice(0, 10);
+    const from = new Date(Date.parse(lastD + 'T00:00:00Z') - 864e5).toISOString().slice(0, 10);
+    let recs; try { recs = parseRecords(txt(await call('querySportRecords', { startDate: ymd(from), endDate: ymd(today), limit: 50 }))); } catch (e) { return { ok: false, message: err(e) }; }
+    const have = new Set(acts.map(a => String(a.id).split('_')[0]));
+    const fresh = recs.filter(r => !have.has(r.id)); if (!fresh.length) return { ok: true, message: 'Up to date. Nothing new on COROS since ' + fmtD(lastD, '%-d %b') + '.' };
+    const runs = (await GriffinStore.get('ds:runs')) || [], daily = (await GriffinStore.get('ds:daily')) || [], pc = P().paces();
+    const blankRun = runs[0] ? Object.fromEntries(Object.keys(runs[0]).map(k => [k, ''])) : {};
+    const blankAct = acts[0] ? Object.fromEntries(Object.keys(acts[0]).map(k => [k, ''])) : {};
+    const blankDay = daily[0] ? Object.fromEntries(Object.keys(daily[0]).map(k => [k, /date/.test(k) ? '' : '0'])) : {};
+    const dd = new Map(daily.map(d => [d.date, d]));
+    fresh.forEach(r => {
+      const { _st, ...a } = r; acts.push({ ...blankAct, ...a });
+      if (a.sport === 'running' && +a.miles > 0) { const p = +a.pace_s; const type = p && p <= pc.T * 1.03 ? 'T' : p && p <= pc.M * 1.02 ? 'M' : 'E'; runs.push({ ...blankRun, id: a.id, date: a.date, type, miles: a.miles, avg_pace: p ? Math.floor(p / 60) + ':' + String(Math.round(p % 60)).padStart(2, '0') : '', avg_pace_s: a.pace_s, avg_hr: a.avg_hr, work: 'From COROS refresh, provisional type (no lap split)', treadmill: _st === 101 ? '1' : '0' }); }
+      const d = dd.get(a.date) || { ...blankDay, date: a.date }; if (a.sport === 'running') { d.miles = String(+(+(d.miles || 0) + +a.miles).toFixed(2)); if ('meters' in d) d.meters = String(Math.round(+(d.meters || 0) + +a.miles * 1609.344)); } if (a.sport === 'training' && 'lifts' in d) d.lifts = String(+(d.lifts || 0) + 1); dd.set(a.date, d);
+    });
+    await GriffinStore.set('ds:activities', acts); await GriffinStore.set('ds:runs', runs); await GriffinStore.set('ds:daily', [...dd.values()].sort((x, y) => x.date.localeCompare(y.date)));
+    window.dispatchEvent(new Event('griffin-data'));
+    return { ok: true, message: 'Added ' + fresh.length + ' new activit' + (fresh.length === 1 ? 'y' : 'ies') + ' from COROS (' + fresh.map(a => a.activity + ' ' + fmtD(a.date, '%-d %b')).join(', ') + ').' };
+  }
+
+  // ---- header: Connect / Refresh ----
+  let msgEl = null; const flash = t => { if (msgEl) msgEl.textContent = t; };
+  function paintHeader() {
+    const top = document.querySelector('.hx'); if (!top) return;
+    let box = document.getElementById('cx'); if (!box) { box = h('div', { class: 'cx', id: 'cx' }); top.appendChild(box); }
+    msgEl = h('span', { class: 'cx-msg', 'aria-live': 'polite' });
+    if (load()) {
+      const b = h('button', { class: 'tb-btn cx-btn', type: 'button', text: 'Refresh from COROS', onclick: async () => { b.disabled = true; flash('Checking COROS…'); const r = await refresh(); flash(r.message); b.disabled = false; } });
+      box.replaceChildren(b, h('button', { class: 'tb-btn cx-x', type: 'button', text: 'Disconnect', title: 'Forget the COROS sign-in on this device', onclick: () => { store(null); session = null; ready = null; delete window.Coros; paintHeader(); } }), msgEl);
+      window.Coros = { push, strength, refresh, call };
+    } else {
+      box.replaceChildren(h('button', { class: 'tb-btn cx-btn', type: 'button', text: 'Connect COROS', title: 'Sign in to COROS to send runs to your watch and pull in new activities', onclick: async e => { e.currentTarget.disabled = true; try { await connect(); } catch (er) { flash('COROS: ' + (er.message || er)); e.currentTarget.disabled = false; } } }), msgEl);
+      delete window.Coros;
+    }
+  }
+  (async () => {
+    if (window.GriffinStore && GriffinStore.ready) { try { await GriffinStore.ready(); } catch (e) {} }
+    const back = await finishRedirect();
+    paintHeader(); if (back) { flash('COROS connected. Checking for new activities…'); const r = await refresh(); flash(r.message); window.dispatchEvent(new Event('rf-tab')); }
+  })();
+  window.GriffinCoros = { connect, call, refresh, push, connected: () => !!load() };
+})();
