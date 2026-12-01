@@ -1,6 +1,8 @@
 // Coach panel: chat UI over GriffinBrain (rules engine in the browser; no AI service or key).
 (function () {
   const $ = id => document.getElementById(id);
+  // Phones: tuck the Coach button away while scrolling down so it doesn't cover buttons; it returns on scroll up or at the bottom.
+  (() => { let y0 = scrollY; addEventListener('scroll', () => { const f = document.getElementById('co-fab'); if (!f) return; const y = scrollY, end = y + innerHeight >= document.documentElement.scrollHeight - 80; f.classList.toggle('co-fab-hide', innerWidth <= 640 && y > 160 && y > y0 && !end); y0 = y; }, { passive: true }); })();
   const fab = $('co-fab'), panel = $('co'), log = $('co-log'), form = $('co-form'), ta = $('co-in');
   if (!fab || !panel) return;
   const KEY = 'griffin-coach-v3';
