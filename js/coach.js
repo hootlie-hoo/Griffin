@@ -89,7 +89,8 @@
     fitness: 'Daily HR-load model: load, ctl (fitness, 42d), atl (fatigue, 7d), tsb (form). projected=1 rows come from the plan.',
     weekly: 'Per week: actual and planned miles, lifts, fitness/fatigue/form.',
     annual: 'Per-year running recap totals.',
-    plan: 'Planned workouts on the calendar.'
+    plan: 'Planned workouts on the calendar. kind=lift rows carry a lift JSON (blocks of exercises, sets, reps, load, and per-set log once done; lift_done=1 when logged).',
+    lift_sets: 'One row per exercise per lift session: date, ex (library id), name, sets, reps (total), per (reps each set), load, top_lb, warmup flag, src (logged in the planner or csv log). Muscle maps come from the exercise library (primary counts 1 set, secondary 0.5).'
   };
   const rowsOf = k => { const r = dash.data(k); return r && Array.isArray(r.data) ? r.data : []; };
   const cols = k => { const r = rowsOf(k); return r.columns || (r[0] ? Object.keys(r[0]) : []); };

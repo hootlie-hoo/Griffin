@@ -28,8 +28,8 @@
   window.RF = { fp, pd, cleanAxis, grid, measure, fail, tipFor, showTip, esc, legend, h, fmtD, hms, zc, pill };
 
   // Two-level nav: sport (Run / Lift) then a sub-nav per sport. Calendar and Recap are shared panes.
-  const LIFT_ONLY = ['lift-progress', 'lift-sessions'], RUN_ONLY = ['fitness', 'races', 'log'];
-  const state = { sport: 'run', pane: 'calendar', last: { run: 'calendar', lift: 'lift-progress' } };
+  const LIFT_ONLY = ['lift-plan', 'lift-muscles', 'lift-progress', 'lift-sessions'], RUN_ONLY = ['fitness', 'races', 'log'];
+  const state = { sport: 'run', pane: 'calendar', last: { run: 'calendar', lift: 'lift-plan' } };
   const sportBtns = [...document.querySelectorAll('.rf-sport button')];
   const navs = [...document.querySelectorAll('.rf-tabs')];
   const apply = () => {
