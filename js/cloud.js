@@ -73,7 +73,7 @@
   async function driveToken() {
     if (!state.user) return null;
     const p = new firebase.auth.GoogleAuthProvider(); p.addScope('https://www.googleapis.com/auth/drive.file'); p.setCustomParameters({ login_hint: state.user.email || '' });
-    const r = await state.user.reauthenticateWithPopup(p); return r && r.credential && r.credential.accessToken;
+    const r = await state.user.reauthenticateWithPopup(p); const c = r && (r.credential || firebase.auth.GoogleAuthProvider.credentialFromResult && firebase.auth.GoogleAuthProvider.credentialFromResult(r)); return c && c.accessToken;
   }
 
   window.GriffinCloud = { ready, state, signIn, signOut, localOnly, putDs, driveToken, enabled: () => state.enabled };
