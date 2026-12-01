@@ -6,9 +6,11 @@
   let worker = null, tab = 'data';
   const wk = () => worker || (worker = new Worker('js/import-worker.js'));
   function run(msg, onProgress) {
-    return new Promise((res, rej) => { const w = wk(); w.onmessage = e => { const m = e.data; if (m.type === 'progress') onProgress && onProgress(m); else if (m.type === 'done') { window.dispatchEvent(new Event('griffin-data')); res(m.result); } else if (m.type === 'error') rej(new Error(m.message)); }; w.postMessage(msg); });
+    return new Promise((res, rej) => { const w = wk(); w.onmessage = e => { const m = e.data; if (m.type === 'progress') onProgress && onProgress(m); else if (m.type === 'done') { syncUp().finally(() => { window.dispatchEvent(new Event('griffin-data')); res(m.result); }); } else if (m.type === 'error') rej(new Error(m.message)); }; w.postMessage(msg); });
   }
   const rebuild = () => run({ type: 'build', settings: S() });
+  // Signed in: copy the freshly built datasets to the user's cloud space so every device sees them.
+  async function syncUp() { if (!GriffinStore.cloud || !window.GriffinCloud) return; for (const k of ['runs', 'reps', 'daily', 'races', 'blocks', 'marathon_splits', 'activities']) { const v = await GriffinStore.idbGet('ds:' + k); if (Array.isArray(v)) { try { await window.GriffinCloud.putDs(GriffinStore.uid, k, v); } catch (e) { console.error(e); } } } }
   const toSec = v => { const p = String(v || '').trim().split(':').map(Number); if (p.some(isNaN) || !p.length) return null; return p.reduce((a, x) => a * 60 + x, 0); };
   const hmsS = s => { s = Math.round(+s || 0); const H = Math.floor(s / 3600), M = Math.floor(s % 3600 / 60), X = s % 60; return (H ? H + ':' + String(M).padStart(2, '0') : M) + ':' + String(X).padStart(2, '0'); };
 

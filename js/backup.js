@@ -13,7 +13,9 @@
 
   async function payload() {
     const s = { ...S() }; delete s.ai;
-    return { app: 'griffin', version: 2, saved: new Date().toISOString(), settings: s, plan: GriffinStore.exportPlan(), lifts: await GriffinStore.get('ds:lifts'), lift_legs: await GriffinStore.get('ds:lift_legs') };
+    let plan = GriffinStore.exportPlan();
+    if (GriffinStore.cloud) { plan = {}; const base = 'data/users/' + GriffinStore.uid + '/'; for (const c of ['plan/workouts', 'plan/weeks', 'lift/templates', 'run/favorites']) { const q = await GriffinStore.db.collection(base + c).get(); q.docs.forEach(d => { plan[base + c + '/' + d.id] = d.data(); }); } for (const d of ['paces', 'prefs_liftlib']) { const g = await GriffinStore.db.doc(base + d).get(); if (g.exists) plan[base + d] = g.data(); } }
+    return { app: 'griffin', version: 2, saved: new Date().toISOString(), settings: s, plan, lifts: await GriffinStore.get('ds:lifts'), lift_legs: await GriffinStore.get('ds:lift_legs') };
   }
   const blob = async () => new Blob([JSON.stringify(await payload())], { type: 'application/json' });
 
@@ -22,6 +24,7 @@
   const loadGis = () => gis || (gis = new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true; s.onload = () => res(window.google); s.onerror = () => rej(new Error('Could not load Google sign-in')); document.head.appendChild(s); }));
   async function getToken() {
     if (token && Date.now() < tokenExp - 60e3) return token;
+    if (!clientId() && window.GriffinCloud && GriffinCloud.state.user) { token = await GriffinCloud.driveToken(); tokenExp = Date.now() + 3300e3; if (!token) throw new Error('Google did not grant Drive access'); return token; }
     const g = await loadGis();
     return new Promise((res, rej) => {
       const tc = g.accounts.oauth2.initTokenClient({ client_id: clientId(), scope: 'https://www.googleapis.com/auth/drive.file', callback: r => { if (r && r.access_token) { token = r.access_token; tokenExp = Date.now() + (+r.expires_in || 3600) * 1000; res(token); } else rej(new Error((r && r.error) || 'Google sign-in was cancelled')); }, error_callback: e => rej(new Error((e && e.message) || 'Google sign-in was cancelled')) });
@@ -44,16 +47,16 @@
     if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: 'Griffin backup' }); mark('share'); return 'shared'; }
     const a = h('a', { href: URL.createObjectURL(f), download: f.name }); document.body.appendChild(a); a.click(); a.remove(); mark('download'); return 'downloaded';
   }
-  async function backupNow() { return clientId() ? { how: 'drive', name: await toDrive() } : { how: await toShare() }; }
+  async function backupNow() { return (clientId() || (window.GriffinCloud && GriffinCloud.state.user)) ? { how: 'drive', name: await toDrive() } : { how: await toShare() }; }
 
   // ---- weekly banner ----
   const due = () => { const l = last(); return !l || (Date.now() - Date.parse(l)) > 7 * 864e5; };
-  const hasData = () => { try { return Object.keys(GriffinStore.exportPlan() || {}).length > 0; } catch (e) { return false; } };
+  const hasData = () => { try { return GriffinStore.cloud || Object.keys(GriffinStore.exportPlan() || {}).length > 0; } catch (e) { return false; } };
   const bar = h('div', { class: 'gb-bar', hidden: true, role: 'status' });
   function paintBar() {
     if (!due() || !hasData() || sessionStorage.getItem('griffin-backup-snooze')) { bar.hidden = true; return; }
     const msg = h('span', { text: last() ? 'Weekly backup due (last ' + new Date(last()).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ').' : 'Back up your logs once a week so a cleared browser can\'t lose them.' });
-    const go = h('button', { class: 'tb-btn primary', type: 'button', text: clientId() ? 'Back up to Drive' : 'Back up now', onclick: async () => { go.disabled = true; try { const r = await backupNow(); msg.textContent = r.how === 'drive' ? 'Saved "' + r.name + '" to Google Drive.' : 'Backup ' + r.how + '.'; setTimeout(() => { bar.hidden = true; }, 2500); } catch (e) { msg.textContent = (e && e.name === 'AbortError') ? 'Cancelled.' : 'Backup failed: ' + (e.message || e); go.disabled = false; } } });
+    const go = h('button', { class: 'tb-btn primary', type: 'button', text: (clientId() || (window.GriffinCloud && GriffinCloud.state.user)) ? 'Back up to Drive' : 'Back up now', onclick: async () => { go.disabled = true; try { const r = await backupNow(); msg.textContent = r.how === 'drive' ? 'Saved "' + r.name + '" to Google Drive.' : 'Backup ' + r.how + '.'; setTimeout(() => { bar.hidden = true; }, 2500); } catch (e) { msg.textContent = (e && e.name === 'AbortError') ? 'Cancelled.' : 'Backup failed: ' + (e.message || e); go.disabled = false; } } });
     bar.replaceChildren(msg, go, h('button', { class: 'tb-btn', type: 'button', text: 'Later', onclick: () => { sessionStorage.setItem('griffin-backup-snooze', '1'); bar.hidden = true; } }));
     bar.hidden = false;
   }
@@ -68,7 +71,7 @@
     const msg = h('p', { class: 'rf-note' });
     return h('div', { class: 'gb-sec' },
       h('h4', { text: 'Weekly backup to Google Drive' }),
-      h('p', { class: 'rf-note', text: 'Griffin reminds you every 7 days. With a Google client ID below, one tap uploads a dated backup file to your Drive. Without it, the button opens your share sheet (on iPhone choose Save to Files, then Google Drive).' }),
+      h('p', { class: 'rf-note', text: 'Griffin reminds you every 7 days. Signed in with Google, one tap saves a dated backup file to your Drive (Google asks once to let Griffin create files there). Not signed in, it uses the client ID below if set, otherwise your share sheet (on iPhone choose Save to Files, then Google Drive).' }),
       h('label', { class: 'cal-fl' }, 'Google OAuth client ID (optional)', cid),
       h('details', null, h('summary', { text: 'How to get a client ID (5 minutes, once)' }), h('ol', { class: 'rf-note' },
         h('li', { text: 'Go to console.cloud.google.com, create a project, and enable the Google Drive API.' }),
