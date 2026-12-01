@@ -58,7 +58,7 @@
   function profile(pc) {
     const el = $('rp-prof'); if (!el) return; el.innerHTML = '';
     const G = segs(W.steps, pc); const tot = G.reduce((a, s) => a + s.min, 0);
-    if (!tot) { el.appendChild(h('p', { class: 'rf-note', text: 'Drag or tap components on the left to build the session.' })); return; }
+    if (!tot) { el.appendChild(h('p', { class: 'rf-note', text: innerWidth <= 900 ? 'Tap a component or preset below to build the session.' : 'Drag or tap components on the left to build the session.' })); return; }
     const Wd = el.clientWidth || 600, H = 120;
     const svg = d3.select(el).append('svg').attr('width', '100%').attr('viewBox', '0 0 ' + Wd + ' ' + H).attr('role', 'img').attr('aria-label', 'Workout shape');
     let x = 0; const tip = tipFor(el);

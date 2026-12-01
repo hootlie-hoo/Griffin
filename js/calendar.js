@@ -102,7 +102,7 @@
     wrap.replaceChildren(); paintClip(); paintUndo();
     const g = h('div', { class: 'cal-g ' + view });
     ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].forEach((d, i) => g.appendChild(h('div', { class: 'cal-h', text: view === 'week' ? d + ' ' + fmtD(addDays(a, i), '%-d %b') : d })));
-    if (view === 'month') g.appendChild(h('div', { class: 'cal-h', text: 'Week' }));
+    if (view === 'month') g.appendChild(h('div', { class: 'cal-h cal-hw', text: 'Week' }));
     const curM = anchor.slice(0, 7);
     for (let wk = a; wk <= z; wk = addDays(wk, 7)) { for (let i = 0; i < 7; i++) { const d = addDays(wk, i); g.appendChild(dayCell(d, P, view === 'month' && d.slice(0, 7) !== curM, d === today)); } if (view === 'month') g.appendChild(weekCell(wk, false)); }
     wrap.appendChild(g); if (view === 'week') wrap.appendChild(weekCell(a, true));
@@ -219,7 +219,7 @@
   }
   function dayCell(d, P, out, isToday) {
     const cell = h('div', { class: 'cal-day' + (out ? ' out' : '') + (isToday ? ' today' : ''), tabindex: '0', 'aria-label': fmtD(d, '%A %-d %B %Y') });
-    cell.appendChild(h('div', { class: 'cal-dh' }, h('span', { class: 'cal-dn', text: view === 'week' ? fmtD(d, '%a %-d %b') : (d.endsWith('-01') ? fmtD(d, '%-d %b') : String(+d.slice(8))) }), h('button', { class: 'cal-add', type: 'button', text: '+', 'aria-label': 'Plan a workout on ' + fmtD(d), onclick: e => { e.stopPropagation(); if (clip) { pasteTo(d); return; } openEditor(null, d); } })));
+    cell.appendChild(h('div', { class: 'cal-dh' }, h('span', { class: 'cal-dn', text: view === 'week' ? fmtD(d, '%a %-d %b') : (d.endsWith('-01') && innerWidth > 760 ? fmtD(d, '%-d %b') : String(+d.slice(8))) }), h('button', { class: 'cal-add', type: 'button', text: '+', 'aria-label': 'Plan a workout on ' + fmtD(d), onclick: e => { e.stopPropagation(); if (clip) { pasteTo(d); return; } openEditor(null, d); } })));
     const M = matchDay(d, P);
     M.merged.forEach(m => cell.appendChild(mergedChip(m, P)));
     M.runs.forEach(r => {
