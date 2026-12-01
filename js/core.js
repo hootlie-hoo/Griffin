@@ -46,13 +46,13 @@
     window.dispatchEvent(new Event('rf-tab'));
   };
   const show = (id, sport) => {
-    if (id === 'calendar' || id === 'wellness') { state.top = id; state.pane = id; apply(); return; }
+    if (id === 'calendar' || id === 'wellness' || id === 'integrations') { state.top = id; state.pane = id; apply(); return; }
     if (id === 'run' || id === 'lift') { sport = id; id = state.last[id] || HOME[id]; }
     if (!sport) sport = OWN.lift.includes(id) ? 'lift' : OWN.run.includes(id) ? 'run' : state.sport;
     if (!document.getElementById(id)) id = HOME[sport];
     state.top = sport; state.sport = sport; state.pane = id; state.last[sport] = id; if (STATS[sport].includes(id)) state.lastStats[sport] = id; apply();
   };
-  const link = () => dash.setLink(state.top === 'calendar' || state.top === 'wellness' ? state.top : state.sport + '/' + state.pane);
+  const link = () => dash.setLink(state.top === 'calendar' || state.top === 'wellness' || state.top === 'integrations' ? state.top : state.sport + '/' + state.pane);
   mainBtns.forEach(b => b.addEventListener('click', () => { show(b.dataset.top); link(); }));
   navs.forEach(n => n.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { const sp = n.dataset.sport; show(b.dataset.pane === 'stats' ? state.lastStats[sp] : b.dataset.pane, sp); link(); })));
   statRows.forEach(r => r.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { show(b.dataset.pane, r.dataset.stats); link(); })));
@@ -82,4 +82,16 @@
       } else if (H.status === 'error') { el.textContent = '—'; el.classList.remove('dash-skeleton'); }
     });
   });
+})();
+
+// Account menu
+(function () {
+  const btn = document.getElementById('hx-acct-btn'), pop = document.getElementById('hx-actions'); if (!btn || !pop) return;
+  const close = () => { pop.hidden = true; btn.setAttribute('aria-expanded', 'false'); };
+  btn.addEventListener('click', e => { e.stopPropagation(); pop.hidden = !pop.hidden; btn.setAttribute('aria-expanded', String(!pop.hidden)); });
+  document.addEventListener('click', e => { if (!pop.hidden && !pop.contains(e.target) && e.target !== btn) close(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+  pop.addEventListener('click', e => { if (e.target.closest('button')) setTimeout(close, 0); });
+  const who = () => { const u = window.GriffinCloud && GriffinCloud.state && GriffinCloud.state.user; const av = document.getElementById('hx-av'); if (av) av.textContent = u && (u.displayName || u.email) ? (u.displayName || u.email).trim()[0].toUpperCase() : 'G'; };
+  if (window.GriffinCloud && GriffinCloud.ready) GriffinCloud.ready.then(who).catch(() => {}); setTimeout(who, 2000);
 })();

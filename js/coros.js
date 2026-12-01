@@ -201,21 +201,25 @@
   }
   dash.onData(() => scheduleSync());
 
-  // ---- header: Connect / Refresh ----
-  let msgEl = null; const flash = t => { if (msgEl) msgEl.textContent = t; };
+  // ---- UI: Refresh bar under the nav; Connect / Disconnect on the Integrations page ----
+  let msgEl = null; const flash = t => { document.querySelectorAll('.cx-msg').forEach(m => { m.textContent = t || ''; }); };
+  const doConnect = async e => { const b = e.currentTarget; b.disabled = true; try { await connect(); } catch (er) { flash('COROS: ' + (er.message || er)); b.disabled = false; } };
   function paintHeader() {
-    const top = document.getElementById('hx-actions') || document.querySelector('.hx'); if (!top) return;
-    let box = document.getElementById('cx'); if (!box) { box = h('div', { class: 'cx', id: 'cx' }); top.appendChild(box); }
-    msgEl = h('span', { class: 'cx-msg', 'aria-live': 'polite' });
-    if (load()) {
-      const b = h('button', { class: 'tb-btn cx-btn', type: 'button', text: 'Refresh from COROS', onclick: async () => { b.disabled = true; flash('Checking COROS…'); const r = await refresh(); flash(r.message); b.disabled = false; } });
-      box.replaceChildren(b, h('button', { class: 'tb-btn cx-x', type: 'button', text: 'Disconnect', title: 'Forget the COROS sign-in on this device', onclick: () => { store(null); session = null; ready = null; delete window.Coros; paintHeader(); } }), msgEl);
-      window.Coros = { push, strength, refresh, call, auto: true, synced: p => !!(p && p.coros_hash && p.coros_hash === hashOf(p)) };
-      scheduleSync(1500);
-    } else {
-      box.replaceChildren(h('button', { class: 'tb-btn cx-btn', type: 'button', text: 'Connect COROS', title: 'Sign in to COROS to send runs to your watch and pull in new activities', onclick: async e => { e.currentTarget.disabled = true; try { await connect(); } catch (er) { flash('COROS: ' + (er.message || er)); e.currentTarget.disabled = false; } } }), msgEl);
-      delete window.Coros;
+    const on = !!load();
+    const bar = document.getElementById('sync-bar');
+    if (bar) {
+      if (on) { const b = h('button', { class: 'tb-btn sync-btn', type: 'button', text: '↻ Refresh from COROS', onclick: async () => { b.disabled = true; flash('Checking COROS…'); const r = await refresh(); flash(r.message); b.disabled = false; } }); bar.replaceChildren(b, h('span', { class: 'cx-msg', 'aria-live': 'polite' })); }
+      else bar.replaceChildren(h('button', { class: 'linkish', type: 'button', text: 'Connect your watch to sync runs, sleep and HRV →', onclick: () => window.RF && window.RF.show('integrations') }));
     }
+    const card = document.getElementById('int-coros');
+    if (card) {
+      const st = card.querySelector('.int-st'), act = card.querySelector('.int-act');
+      st.textContent = on ? 'Connected on this device' : 'Not connected'; st.className = 'int-st' + (on ? ' ok' : '');
+      act.replaceChildren(...(on ? [h('button', { class: 'tb-btn', type: 'button', text: 'Refresh now', onclick: async e => { const b = e.currentTarget; b.disabled = true; flash('Checking COROS…'); const r = await refresh(); flash(r.message); b.disabled = false; } }), h('button', { class: 'tb-btn', type: 'button', text: 'Disconnect', title: 'Forget the COROS sign-in on this device', onclick: () => { store(null); session = null; ready = null; delete window.Coros; paintHeader(); flash('Disconnected. Your data in Griffin stays.'); } })]
+        : [h('button', { class: 'tb-btn primary', type: 'button', text: 'Connect COROS', onclick: doConnect })]), h('span', { class: 'cx-msg', 'aria-live': 'polite' }));
+    }
+    if (on) { window.Coros = { push, strength, refresh, call, auto: true, synced: p => !!(p && p.coros_hash && p.coros_hash === hashOf(p)) }; scheduleSync(1500); }
+    else delete window.Coros;
   }
   (async () => {
     if (window.GriffinStore && GriffinStore.ready) { try { await GriffinStore.ready(); } catch (e) {} }

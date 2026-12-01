@@ -37,7 +37,7 @@
   const label = p => (p.title || (isRun(p) ? 'Run' : kindOf(p) === 'lift' ? 'Strength' : 'Workout')) + (isRun(p) && +p.planned_mi && !/\d/.test(p.title || '') ? ' · ' + n1(+p.planned_mi) + ' mi' : '');
 
   function banner() {
-    const box = $('wk-tiles'); if (!box) return;
+    if (!$('wk-lede')) return;
     const t = today(), w0 = monday(t), w6 = addD(w0, 6), dow = gap(w0, t);
     const plan = D('plan'), daily = D('daily'), fit = (dash.data('fitness').data || []), well = D('wellness');
     $('wk-range').textContent = fd(w0, { day: 'numeric', month: 'short' }) + ' to ' + fd(w6, { day: 'numeric', month: 'short' });
