@@ -66,7 +66,8 @@
   async function write(fn) { let ok = true; try { const c = await dash.ctx(); if (!c) throw new Error('signed out'); await fn(c.db, c.uid); } catch (e) { ok = false; } document.querySelectorAll('.cal-unsaved').forEach(p => { p.hidden = ok; }); return ok; }
   const wPath = (uid, id) => 'data/users/' + uid + '/plan/workouts/' + id;
   const newId = () => 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-  const cleanRow = p => ({ date: p.date, kind: p.kind || 'run', title: p.title || '', notes: p.notes || '', steps: typeof p.steps === 'string' ? p.steps : JSON.stringify(p.steps || []), planned_mi: +p.planned_mi || 0, planned_min: +p.planned_min || 0, planned_pts: +p.planned_pts || 0, order: +p.order || 0 });
+  const cleanRow = p => ({ date: p.date, kind: p.kind || 'run', title: p.title || '', notes: p.notes || '', steps: typeof p.steps === 'string' ? p.steps : JSON.stringify(p.steps || []), planned_mi: +p.planned_mi || 0, planned_min: +p.planned_min || 0, planned_pts: +p.planned_pts || 0, order: +p.order || 0, ...(p.lift ? { lift: typeof p.lift === 'string' ? p.lift : JSON.stringify(p.lift), lift_done: +p.lift_done || 0 } : {}) });
+  const freshCopy = d => { if (!d.lift) return d; try { const L = JSON.parse(d.lift); L.blocks.forEach(b => b.items.forEach(i => { delete i.log; })); d.lift = JSON.stringify(L); } catch (e) {} d.lift_done = 0; return d; };
   function rowFor(w, P) { const isRun = w.kind === 'run' || w.kind === 'race'; const t = totals(w.steps, w.kind, P); return { date: w.date, kind: w.kind, title: (w.title || '').trim() || autoTitle(w, P), notes: w.notes || '', steps: JSON.stringify(isRun ? w.steps : []), planned_mi: +t.mi.toFixed(2), planned_min: Math.round(t.min), planned_pts: +t.pts.toFixed(1), order: w.order != null ? w.order : 0 }; }
 
   let view = 'month', anchor = todayISO(), S = null, ed = null;
@@ -107,7 +108,7 @@
     wrap.appendChild(g); if (view === 'week') wrap.appendChild(weekCell(a, true));
   }
   // Planned minutes: stored minutes for runs, else a "60 min" style figure in the title or notes.
-  function planMin(p) { if ((p.kind || 'run') === 'run' && +p.planned_min > 0) return +p.planned_min; const m = String((p.title || '') + ' ' + (p.notes || '')).match(/(\d+(?:\.\d+)?)\s*(?:min|mins|minutes)\b/i); return m ? +m[1] : 0; }
+  function planMin(p) { if (((p.kind || 'run') === 'run' || p.kind === 'lift') && +p.planned_min > 0) return +p.planned_min; const m = String((p.title || '') + ' ' + (p.notes || '')).match(/(\d+(?:\.\d+)?)\s*(?:min|mins|minutes)\b/i); return m ? +m[1] : 0; }
   // Pair each planned workout with what was recorded that day. Runs pair on miles (closest first, extra runs go to the
   // plan with the biggest shortfall); lifts pair with strength sessions and other plans with other sports, on minutes.
   function matchDay(d, P) {
@@ -129,24 +130,26 @@
     const take = pred => { const i = others.findIndex(pred); return i >= 0 ? others.splice(i, 1)[0] : null; };
     plans.filter(p => !isRun(p)).forEach(p => {
       const a = d <= today ? (p.kind === 'lift' ? take(x => x.sport === 'training') : (take(x => x.sport !== 'training') || take(() => true))) : null;
-      if (!a) { res.plans.push({ p, st: d < today ? 'missed' : 'open' }); return; }
+      const sp = liftPct(p);
+      if (!a) { res.plans.push({ p, st: sp ? 'logged' : d < today ? 'missed' : 'open', sp }); return; }
       const pm = planMin(p), am = (+a.duration_s || 0) / 60;
-      res.merged.push({ p, kind: p.kind || 'other', acts: [a], pct: pm ? am / pm : 1, note: 'Logged ' + Math.round(am) + ' min' + (pm ? ' of ' + pm + ' planned.' : '.') });
+      res.merged.push({ p, kind: p.kind || 'other', acts: [a], pct: sp ? sp.pct : pm ? am / pm : 1, note: sp ? 'Logged ' + sp.got + ' of ' + sp.plan + ' planned sets.' : 'Logged ' + Math.round(am) + ' min' + (pm ? ' of ' + pm + ' planned.' : '.') });
     });
     res.runs = runs; res.others = others; return res;
   }
   const pctCls = pct => pct >= 0.9 ? 'met' : pct > 0 ? 'partial' : 'missed';
   const runLine = r => [r.avg_pace ? r.avg_pace + '/mi' : '', r.avg_hr ? 'HR ' + r.avg_hr : ''].filter(Boolean).join(' · ');
   const otherLine = x => [Math.round((+x.duration_s || 0) / 60) ? Math.round((+x.duration_s || 0) / 60) + ' min' : '', +x.miles > 0.1 ? (+x.miles).toFixed(1) + ' mi' : '', x.avg_hr ? 'HR ' + x.avg_hr : ''].filter(Boolean).join(' · ');
+  function liftPct(p) { if (p.kind !== 'lift' || !+p.lift_done || !p.lift) return null; try { const L = JSON.parse(p.lift); let plan = 0, got = 0; L.blocks.forEach(b => { if (b.label === 'Warm-up') return; b.items.forEach(i => { plan += +i.sets || 0; got += (i.log || []).length; }); }); return plan ? { plan, got, pct: got / plan } : null; } catch (e) { return null; } }
   function planChip(p, P, st) {
     const steps = parseSteps(p.steps); const kind = p.kind || 'run'; const t = totals(steps, kind, P);
     const z = kind === 'race' ? 'Race' : (kind === 'run' ? t.dom : kind === 'lift' ? 'Strength' : null);
     const planTxt = t.mi > 0 ? n1(t.mi) + ' mi' : (planMin(p) ? planMin(p) + ' min' : '');
-    const chip = h('div', { class: 'cal-chip plan' + (st === 'missed' ? ' missed' : ''), draggable: true, style: '--z:' + (z ? zc(z) : 'var(--color-fg-muted)'), title: 'Planned. Click to edit, drag to move, Alt-drag to copy.', onclick: e => { e.stopPropagation(); openEditor(p); } },
-      h('div', { class: 'cal-ct' }, h('b', { text: p.title || autoTitle({ kind, steps }, P) }), st === 'missed' ? h('span', { class: 'cal-pct missed', text: '0%' }) : null),
-      h('span', { class: 's' }, (st === 'missed' ? 'Missed · ' : 'Planned · ') + planTxt),
+    const chip = h('div', { class: 'cal-chip plan' + (st === 'missed' ? ' missed' : st === 'logged' ? ' met' : ''), draggable: true, style: '--z:' + (z ? zc(z) : 'var(--color-fg-muted)'), title: 'Planned. Click to edit, drag to move, Alt-drag to copy.', onclick: e => { e.stopPropagation(); openEditor(p); } },
+      h('div', { class: 'cal-ct' }, h('b', { text: p.title || autoTitle({ kind, steps }, P) }), st === 'missed' ? h('span', { class: 'cal-pct missed', text: '0%' }) : st === 'logged' && liftPct(p) ? h('span', { class: 'cal-pct ' + pctCls(liftPct(p).pct), text: Math.round(liftPct(p).pct * 100) + '%' }) : null),
+      h('span', { class: 's' }, (st === 'missed' ? 'Missed · ' : st === 'logged' ? 'Logged · ' : 'Planned · ') + planTxt),
       p.coros_id ? h('span', { class: 'cal-badge', text: 'On watch' }) : null);
-    if (view === 'week') { steps.forEach(s => chip.appendChild(h('span', { class: 's w', text: stepText(s, P) }))); if (p.notes) chip.appendChild(h('span', { class: 's w', text: p.notes })); }
+    if (view === 'week') { steps.forEach(s => chip.appendChild(h('span', { class: 's w', text: stepText(s, P) }))); if (kind === 'lift' && window.RFLiftPlan) { const L = window.RFLiftPlan.parseLift(p); if (L) L.blocks.forEach(b => chip.appendChild(h('span', { class: 's w', text: b.items.map(i => i.sets + '×' + (i.reps || '?') + ' ' + window.RFLiftPlan.ex(i.ex).name).join(' + ') }))); } else if (p.notes) chip.appendChild(h('span', { class: 's w', text: p.notes })); }
     chip.addEventListener('dragstart', e => { e.dataTransfer.setData('text/plain', p.id); e.dataTransfer.effectAllowed = 'copyMove'; });
     return chip;
   }
@@ -185,7 +188,7 @@
       e.preventDefault(); cell.classList.remove('over');
       const p = findPlan(e.dataTransfer.getData('text/plain')); if (!p) return;
       const copy = e.altKey || e.ctrlKey || e.metaKey; if (!copy && p.date === d) return;
-      const data = cleanRow(p); data.date = d; data.order = (S.planBy.get(d) || []).length;
+      const data = cleanRow(p); if (copy) freshCopy(data); data.date = d; data.order = (S.planBy.get(d) || []).length;
       await write((db, uid) => db.doc(wPath(uid, copy ? newId() : p.id)).set(data));
     });
     return cell;
@@ -215,6 +218,7 @@
   function showModal() { modal().hidden = false; const f = sheet().querySelector('input,select,textarea'); if (f) f.focus(); }
   function closeModal() { modal().hidden = true; ed = null; }
   function openEditor(row, date) {
+    if (row && row.kind === 'lift' && window.RFLiftPlan) { ed = null; return window.RFLiftPlan.edit(row); }
     ed = row ? { id: row.id, order: row.order, date: row.date, kind: row.kind || 'run', title: row.title || '', notes: row.notes || '', steps: parseSteps(row.steps), coros_id: row.coros_id || null, coros_date: row.coros_date || null }
       : { id: null, order: null, date, kind: 'run', title: '', notes: '', steps: [{ reps: 1, dist: 5, unit: 'mi', zone: 'E' }] };
     renderEditor(); showModal();
@@ -237,8 +241,8 @@
   }
   function renderEditor() {
     const P = paces(); const sh = sheet(); sh.replaceChildren(); const isRun = ed.kind === 'run' || ed.kind === 'race';
-    const tpl = h('select', { 'aria-label': 'Start from a template', onchange: e => { const t = TEMPLATES[e.target.value]; if (!t) return; ed.kind = t.kind || 'run'; ed.title = t.title; ed.steps = JSON.parse(JSON.stringify(t.steps)); renderEditor(); } }, h('option', { value: '', text: 'Start from a template' }), Object.entries(TEMPLATES).map(([k, t]) => h('option', { value: k, text: t.title })));
-    const kind = h('select', { onchange: e => { ed.kind = e.target.value; renderEditor(); } }, KINDS.map(([v, l]) => h('option', { value: v, text: l }))); kind.value = ed.kind;
+    const tpl = h('select', { 'aria-label': 'Start from a template', onchange: e => { const t = TEMPLATES[e.target.value]; if (!t) return; ed.kind = t.kind || 'run'; if (ed.kind === 'lift' && window.RFLiftPlan) { const d = ed.date; ed = null; return window.RFLiftPlan.edit(null, d); } ed.title = t.title; ed.steps = JSON.parse(JSON.stringify(t.steps)); renderEditor(); } }, h('option', { value: '', text: 'Start from a template' }), Object.entries(TEMPLATES).map(([k, t]) => h('option', { value: k, text: t.title })));
+    const kind = h('select', { onchange: e => { ed.kind = e.target.value; if (ed.kind === 'lift' && window.RFLiftPlan) { const d = ed.date; ed = null; return window.RFLiftPlan.edit(null, d); } renderEditor(); } }, KINDS.map(([v, l]) => h('option', { value: v, text: l }))); kind.value = ed.kind;
     sh.append(h('div', { class: 'cal-sh-head' }, h('h3', { text: ed.id ? 'Edit planned workout' : 'Plan a workout' }), tpl),
       h('div', { class: 'cal-form' }, h('label', null, 'Date', h('input', { type: 'date', value: ed.date || '', oninput: e => { ed.date = e.target.value; } })), h('label', null, 'Type', kind), h('label', { class: 'wide' }, 'Title', h('input', { type: 'text', value: ed.title, placeholder: autoTitle(ed, P), oninput: e => { ed.title = e.target.value; } }))));
     if (isRun) {
@@ -291,9 +295,13 @@
     [['Activity', a.activity], ['Start', a.start], ['Duration', hms(a.duration_s)], ['Distance', +a.miles > 0.1 ? (+a.miles).toFixed(2) + ' mi' : ''], ['Avg HR', a.avg_hr], ['Max HR', a.max_hr], ['Calories', a.calories]].forEach(([k, v]) => { if (v === '' || v == null) return; dl.append(h('dt', { text: k }), h('dd', { text: String(v) })); });
     const L = window.RFLift && a.sport === 'training' ? window.RFLift.dayLifts(a.date) : [];
     if (L.length) dl.append(h('dt', { text: 'Lifts' }), h('dd', null, ...L.map(x => h('div', { text: x.lift + ' · ' + x.series + ' · ' + x.detail }))));
+    const LP = window.RFLiftPlan && a.sport === 'training' ? window.RFLiftPlan.daySummary(a.date) : [];
+    LP.forEach(x => dl.append(h('dt', { text: x.done ? 'Logged' : 'Planned' }), h('dd', null, ...x.lines.map(t => h('div', { text: t })))));
+    if (LP.length) sh.append(h('div', { class: 'cal-acts left' }, ...sessionsFor(a.date).map(p => h('button', { class: 'tb-btn', type: 'button', text: +p.lift_done ? 'Edit log' : 'Log sets', onclick: () => window.RFLiftPlan.log(p) }))));
     sh.append(h('h3', { text: fmtD(a.date, '%A %-d %b %Y') }), planBlock(m) || '', dl, modalActs(a.date, m));
     showModal();
   }
+  function sessionsFor(d) { return ((S && S.planBy.get(d)) || []).filter(p => p.kind === 'lift' && p.lift); }
   function openWeek(mon) {
     const m = S.wmeta.get(mon) || {}; const P = paces(); const sh = sheet(); sh.replaceChildren();
     const rows = []; for (let i = 0; i < 7; i++) (S.planBy.get(addDays(mon, i)) || []).forEach(p => rows.push(p));
@@ -306,7 +314,7 @@
     rows.forEach(p => { const st = parseSteps(p.steps); const t = totals(st, p.kind || 'run', P); list.appendChild(h('li', { text: fmtD(p.date, '%a') + ' · ' + (p.title || autoTitle({ kind: p.kind || 'run', steps: st }, P)) + (t.mi > 0 ? ' · ' + n1(t.mi) + ' mi' : '') + (p.coros_id ? ' · on watch' : '') })); });
     sh.append(h('h3', { text: 'Week of ' + fmtD(mon) }), h('div', { class: 'cal-form' }, h('label', null, 'Target miles', tgt), h('label', { class: 'wide' }, 'Focus', focus)), h('label', { class: 'cal-fl' }, 'Notes', notes), h('div', { class: 'cal-fl', text: 'Planned workouts (' + rows.length + ', ' + n1(tot) + ' mi)' }), rows.length ? list : h('p', { class: 'rf-note', text: 'Nothing planned this week yet.' }));
     const msg = h('p', { class: 'rf-note' });
-    const copyBtn = h('button', { class: 'tb-btn', type: 'button', text: 'Copy workouts', disabled: !rows.length, onclick: async () => { if (!to.value || !to.validity.valid) return; const tm = monday(to.value); if (tm === mon) return; for (const p of rows) { const data = cleanRow(p); data.date = addDays(tm, dow(p.date)); if (!(await write((db, uid) => db.doc(wPath(uid, newId())).set(data)))) return; } closeModal(); anchor = tm; renderCal(); } });
+    const copyBtn = h('button', { class: 'tb-btn', type: 'button', text: 'Copy workouts', disabled: !rows.length, onclick: async () => { if (!to.value || !to.validity.valid) return; const tm = monday(to.value); if (tm === mon) return; for (const p of rows) { const data = freshCopy(cleanRow(p)); data.date = addDays(tm, dow(p.date)); if (!(await write((db, uid) => db.doc(wPath(uid, newId())).set(data)))) return; } closeModal(); anchor = tm; renderCal(); } });
     const pushBtn = window.Coros ? h('button', { class: 'tb-btn', type: 'button', text: 'Push runs to watch', disabled: !rows.some(p => (p.kind || 'run') === 'run' && p.date >= todayISO()), onclick: async () => { pushBtn.disabled = true; const out = []; for (const p of rows) { if ((p.kind || 'run') !== 'run' || p.date < todayISO()) continue; msg.textContent = 'Sending ' + (p.title || 'workout') + '…'; const r = await window.Coros.push(p); out.push((p.title || p.date) + ': ' + r.message); } msg.textContent = out.join(' '); } }) : null;
     sh.append(h('div', { class: 'cal-copy' }, h('label', null, 'Copy this week\'s workouts to the week of', to), copyBtn, pushBtn), msg, warn());
     let armed = false;

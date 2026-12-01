@@ -7,7 +7,7 @@ A training hub for people who run and lift. Load your watch history and Griffin 
 - **Races & build blocks**: VDOT over time, race breakdowns, the 16 weeks into each goal race
 - **Annual recap** for running and lifting
 - **Activity log** with every run classified lap by lap (easy, M, T, I, R) against your race fitness on the day
-- **Lifting**: progression per lift and variation, session log, leg-work tracking
+- **Lifting**: session planner with straight sets and supersets, a 765-exercise library with muscle maps, shorthand entry ("3x5 power pullups then superset 3x8 weighted pullups, 3x8 kb press"), set-by-set logging, a muscle view (weekly sets per muscle, top compounds, reps per set, rep ranges), plus progression per lift and a session log
 - **Week planner** (tactical) and **Coach** (strategic) chats that run on your own AI key
 
 ## How people use it
@@ -43,7 +43,8 @@ node test-pipeline.mjs path/to/export.zip path/to/races.csv   # sanity-check the
 - `js/dash.js` data layer the views read from
 - `js/ai.js` bring-your-own-key AI with tool calling (Anthropic native, OpenAI-compatible for the rest)
 - `js/setup.js` onboarding and settings
-- `js/calendar.js`, `trends.js`, `recap.js`, `races.js`, `log.js`, `lift.js`, `coach.js` the views
+- `js/calendar.js`, `trends.js`, `recap.js`, `races.js`, `log.js`, `lift.js`, `liftplan.js`, `coach.js` the views
+- `js/exlib.js` exercise library, generated from [free-exercise-db](https://github.com/yuhonas/free-exercise-db) (public domain, Unlicense) by `build/build_exlib.py`; stretching dropped, a few kettlebell / ring variations added
 
 ## Not in this version
 
