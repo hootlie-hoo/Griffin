@@ -147,7 +147,6 @@
   .lb-newctl input{flex:1}
   .rf-card{padding:var(--cds-pad-md)}
   .hx{padding-top:calc(8px + env(safe-area-inset-top))}
-  [data-sport="lift"] .hx-tiles{display:none}
   .lm-bar,.lm-rb{grid-template-columns:5.5em 1fr 2.4em;padding:6px}
 }
 
