@@ -262,7 +262,7 @@
         const n = name.value.trim(); const p = [...pri.selectedOptions].map(o => o.value); if (!n || !p.length) return;
         const x = { id: 'my-' + n.toLowerCase().replace(/[^a-z0-9]+/g, '-'), name: n, eq: eq.value, mech: 1, pri: p, sec: [...sec.selectedOptions].map(o => o.value).filter(m => !p.includes(m)) };
         const items = userLib().filter(y => y.id !== x.id).concat([x]);
-        await write((db, uid) => db.doc('data/users/' + uid + '/lift/library').set({ items: JSON.stringify(items) }));
+        await write((db, uid) => db.doc('data/users/' + uid + '/prefs_liftlib').set({ items: JSON.stringify(items) }));
         EX.set(x.id, { ...x, mine: true, force: 0, cat: 'strength' }); onAdd(EX.get(x.id));
       } }));
     return box;

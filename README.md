@@ -43,11 +43,27 @@ pullups 8+2k 7 6
 
 **Run > Plan** builds runs from components (tap or drag), shows the session shape, and saves favorites next to a starter library.
 
+## Accounts (Google sign-in, per-user storage)
+
+With Firebase configured, people sign in with their Google account and their data lives in their own Firestore space (`data/users/{uid}/...`), synced across phone and computer. `firestore.rules` locks each space to its owner. Without Firebase config Griffin runs local-only. Signed-out users can also choose "this device only".
+
+On first sign-in, anything already on that device (plan, lift logs, templates, favorites, settings, imported watch data) is copied to the account. AI keys stay on the device and are never uploaded.
+
+Setup (once, free Spark plan, about 10 minutes):
+1. console.firebase.google.com > Add project (Analytics not needed).
+2. Build > Authentication > Get started > Sign-in method > Google > Enable.
+3. Authentication > Settings > Authorized domains > add `hootlie-hoo.github.io` (and any custom domain).
+4. Build > Firestore Database > Create database (production mode), then Rules > paste `firestore.rules` > Publish.
+5. Project settings > Your apps > Web (`</>`) > register > copy the `firebaseConfig` object into `js/config.js` as `firebase: { ... }`. These values are public by design; access is controlled by the rules.
+
+Watch datasets are stored as chunked JSON documents (under Firestore's 1 MiB document limit).
+
 ## Backups
 
 Data lives in the browser, so Griffin asks for a backup every 7 days (one tap).
 - Default: the share sheet opens; on iPhone choose Save to Files, then Google Drive.
-- One-tap Google Drive upload: create a Google OAuth client ID (Settings > Backup has the steps), add the site address as an authorized JavaScript origin, and paste the ID in Settings (or set `googleClientId` in `js/config.js` for everyone). Scope is `drive.file`, so Griffin only sees files it created.
+- Signed in with Google: one tap saves a dated backup file to Drive (Google asks once for the `drive.file` permission).
+- Not signed in, one-tap Drive upload: create a Google OAuth client ID (Settings > Backup has the steps), add the site address as an authorized JavaScript origin, and paste the ID in Settings (or set `googleClientId` in `js/config.js` for everyone). Scope is `drive.file`, so Griffin only sees files it created.
 
 ## Hosting
 

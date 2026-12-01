@@ -36,5 +36,16 @@
   };
   window.addEventListener('storage', e => { if (e.key === DKEY) notify(); });
 
-  window.GriffinStore = { get, set, del, clear, settings, saveSettings, db, uid: 'local', exportPlan: () => all(), importPlan: m => save(m || {}) };
+  // ---- cloud mode (js/cloud.js): same API, backed by the signed-in user's Firestore space ----
+  const G = {
+    get, del, clear, settings, db, uid: 'local', cloud: false,
+    idbGet: get, idbSet: set, localSettings: settings, localPlan: () => all(),
+    set: async (k, v) => { await set(k, v); if (G.cloud && k.startsWith('ds:') && window.GriffinCloud) { try { await window.GriffinCloud.putDs(G.uid, k.slice(3), v); } catch (e) { console.error('cloud save', e); } } },
+    saveSettings: patch => { const s = saveSettings(patch); if (G.cloud) { const c = { ...s }; delete c.ai; G.db.doc('data/users/' + G.uid + '/prefs_settings').set({ json: JSON.stringify(c) }).catch(e => console.error(e)); } return s; },
+    useCloud: (fs, uid) => { G.db = fs; G.uid = uid; G.cloud = true; },
+    exportPlan: () => G.cloud ? G._cloudPlan || {} : all(),
+    importPlan: m => { if (!G.cloud) return save(m || {}); const b = G.db.batch(); Object.entries(m || {}).forEach(([k, v]) => b.set(G.db.doc(k.replace(/^data\/users\/[^/]+\//, 'data/users/' + G.uid + '/')), v)); return b.commit(); }
+  };
+  G.ready = () => (window.GriffinCloud ? window.GriffinCloud.ready : Promise.resolve(null));
+  window.GriffinStore = G;
 })();

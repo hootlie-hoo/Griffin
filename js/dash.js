@@ -1,16 +1,16 @@
 // Small data layer: CSV files, per-viewer store rows and derived calcs, with change notifications.
 window.dash = (function () {
   const FILES = { runs: 'data/runs.csv', reps: 'data/reps.csv', daily: 'data/daily.csv', races: 'data/races.csv', blocks: 'data/blocks.csv', marathon_splits: 'data/splits.csv', activities: 'data/activities.csv', lifts: 'data/lifts.csv', lift_legs: 'data/lift_legs.csv' };
-  const STORE = { plan: { coll: 'plan/workouts' }, weeks: { coll: 'plan/weeks' }, paces: { doc: 'paces' }, liftlib: { doc: 'lift/library' }, lifttpl: { coll: 'lift/templates' }, runfav: { coll: 'run/favorites' } };
+  const STORE = { plan: { coll: 'plan/workouts' }, weeks: { coll: 'plan/weeks' }, paces: { doc: 'paces' }, liftlib: { doc: 'prefs_liftlib' }, lifttpl: { coll: 'lift/templates' }, runfav: { coll: 'run/favorites' } };
   const src = {}; const calcs = {}; const memo = {}; const subs = []; let ver = 0; let queued = false;
   Object.keys(FILES).forEach(k => { src[k] = { status: 'loading', data: [] }; });
   Object.keys(STORE).forEach(k => { src[k] = { status: 'loading', data: [] }; });
   const emit = () => { ver++; Object.keys(memo).forEach(k => delete memo[k]); if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; subs.forEach(fn => { try { fn(); } catch (e) { console.error(e); } }); }); };
   // Datasets live in the browser (IndexedDB), written by the importer. Reload them whenever an import finishes.
-  const loadAll = () => Promise.all(Object.keys(FILES).map(k => GriffinStore.get('ds:' + k).then(rows => { const r = Array.isArray(rows) ? rows : []; r.columns = r.length ? Object.keys(r[0]) : []; src[k] = { status: 'ok', data: r, columns: r.columns }; }).catch(() => { src[k] = { status: 'ok', data: [] }; }))).then(emit);
+  const loadAll = () => GriffinStore.ready().then(() => Promise.all(Object.keys(FILES).map(k => GriffinStore.get('ds:' + k).then(rows => { const r = Array.isArray(rows) ? rows : []; r.columns = r.length ? Object.keys(r[0]) : []; src[k] = { status: 'ok', data: r, columns: r.columns }; }).catch(() => { src[k] = { status: 'ok', data: [] }; })))).then(emit);
   loadAll(); window.addEventListener('griffin-data', loadAll); window.addEventListener('griffin-settings', () => emit());
   let uidP = null;
-  const ctx = () => { if (!uidP) uidP = Promise.resolve({ db: GriffinStore.db, uid: GriffinStore.uid }); return uidP; };
+  const ctx = () => { if (!uidP) uidP = GriffinStore.ready().then(() => ({ db: GriffinStore.db, uid: GriffinStore.uid })); return uidP; };
   ctx().then(c => {
     if (!c) { Object.keys(STORE).forEach(k => { src[k] = { status: 'ok', data: [], offline: true }; }); emit(); return; }
     Object.entries(STORE).forEach(([k, s]) => {
