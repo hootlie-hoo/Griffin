@@ -305,3 +305,5 @@
 .lr-wu,.lr-ss{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;padding:1px 5px;border-radius:4px;background:var(--color-panel)}
 .lr-ss{background:color-mix(in srgb,var(--c0) 16%,transparent)}
 :root{--lift-c:#7c5cff}
+.lbx-mode.added{color:var(--color-fg);font-weight:500}
+@media (max-width:900px){.lbx-lib{max-height:14rem}}
