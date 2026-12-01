@@ -1,0 +1,40 @@
+// Local-first storage. Everything a user loads stays in their own browser:
+//  - big datasets (runs, reps, daily, activities...) in IndexedDB
+//  - plan, weeks, paces in a small localStorage "db" that mimics the doc / collection API the hub was written against
+//  - settings (HR, races, AI provider + key) in localStorage
+(function () {
+  const DBN = 'griffin', ST = 'kv'; let dbp = null;
+  const idb = () => dbp || (dbp = new Promise((res, rej) => { const r = indexedDB.open(DBN, 1); r.onupgradeneeded = () => r.result.createObjectStore(ST); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }));
+  const tx = (mode, fn) => idb().then(db => new Promise((res, rej) => { const t = db.transaction(ST, mode); const s = t.objectStore(ST); const out = fn(s); t.oncomplete = () => res(out && out.result !== undefined ? out.result : out); t.onerror = () => rej(t.error); }));
+  const get = k => tx('readonly', s => s.get(k));
+  const set = (k, v) => tx('readwrite', s => { s.put(v, k); });
+  const del = k => tx('readwrite', s => { s.delete(k); });
+  const clear = () => tx('readwrite', s => { s.clear(); });
+
+  // ---- settings ----
+  const SKEY = 'griffin-settings';
+  const settings = () => { try { return JSON.parse(localStorage.getItem(SKEY) || '{}'); } catch (e) { return {}; } };
+  const saveSettings = patch => { const s = { ...settings(), ...patch }; localStorage.setItem(SKEY, JSON.stringify(s)); window.dispatchEvent(new Event('griffin-settings')); return s; };
+
+  // ---- tiny document db for the plan ----
+  const DKEY = 'griffin-db';
+  const all = () => { try { return JSON.parse(localStorage.getItem(DKEY) || '{}'); } catch (e) { return {}; } };
+  const subs = [];
+  const notify = () => subs.forEach(s => { try { s(); } catch (e) { console.error(e); } });
+  const save = m => { localStorage.setItem(DKEY, JSON.stringify(m)); setTimeout(notify, 0); };
+  const parent = p => p.slice(0, p.lastIndexOf('/'));
+  const db = {
+    doc: path => ({
+      set: async d => { const m = all(); m[path] = JSON.parse(JSON.stringify(d)); save(m); },
+      update: async d => { const m = all(); m[path] = { ...(m[path] || {}), ...JSON.parse(JSON.stringify(d)) }; save(m); },
+      delete: async () => { const m = all(); delete m[path]; save(m); },
+      onSnapshot: (next) => { const fire = () => { const v = all()[path]; next({ id: path.split('/').pop(), exists: !!v, data: () => v }); }; subs.push(fire); setTimeout(fire, 0); return () => subs.splice(subs.indexOf(fire), 1); }
+    }),
+    collection: path => ({
+      onSnapshot: (next) => { const fire = () => { const m = all(); next({ docs: Object.keys(m).filter(k => parent(k) === path).map(k => ({ id: k.split('/').pop(), data: () => m[k] })) }); }; subs.push(fire); setTimeout(fire, 0); return () => subs.splice(subs.indexOf(fire), 1); }
+    })
+  };
+  window.addEventListener('storage', e => { if (e.key === DKEY) notify(); });
+
+  window.GriffinStore = { get, set, del, clear, settings, saveSettings, db, uid: 'local', exportPlan: () => all(), importPlan: m => save(m || {}) };
+})();

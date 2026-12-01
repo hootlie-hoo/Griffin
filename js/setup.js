@@ -1,0 +1,159 @@
+// Onboarding and settings: load data, profile, races, AI key, backup.
+(function () {
+  const { h, fmtD } = window.RF; const $ = id => document.getElementById(id);
+  const S = () => GriffinStore.settings();
+  const tz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { return 'UTC'; } };
+  let worker = null, tab = 'data';
+  const wk = () => worker || (worker = new Worker('js/import-worker.js'));
+  function run(msg, onProgress) {
+    return new Promise((res, rej) => { const w = wk(); w.onmessage = e => { const m = e.data; if (m.type === 'progress') onProgress && onProgress(m); else if (m.type === 'done') { window.dispatchEvent(new Event('griffin-data')); res(m.result); } else if (m.type === 'error') rej(new Error(m.message)); }; w.postMessage(msg); });
+  }
+  const rebuild = () => run({ type: 'build', settings: S() });
+  const toSec = v => { const p = String(v || '').trim().split(':').map(Number); if (p.some(isNaN) || !p.length) return null; return p.reduce((a, x) => a * 60 + x, 0); };
+  const hmsS = s => { s = Math.round(+s || 0); const H = Math.floor(s / 3600), M = Math.floor(s % 3600 / 60), X = s % 60; return (H ? H + ':' + String(M).padStart(2, '0') : M) + ':' + String(X).padStart(2, '0'); };
+
+  // ---------- modal shell ----------
+  const modal = h('div', { class: 'gf-modal', id: 'gf-modal', hidden: true, onclick: e => { if (e.target === modal) close(); } });
+  const sheet = h('div', { class: 'gf-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Settings' });
+  modal.appendChild(sheet); document.body.appendChild(modal);
+  const TABS = [['data', 'Your data'], ['profile', 'Profile'], ['races', 'Races'], ['lifts', 'Lifting log'], ['ai', 'AI coach'], ['backup', 'Backup']];
+  function open(t) { tab = t || tab; render(); modal.hidden = false; }
+  function close() { modal.hidden = true; }
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !modal.hidden) close(); });
+  function render() {
+    sheet.replaceChildren(
+      h('div', { class: 'gf-head' }, h('div', null, h('p', { class: 'eyebrow', text: 'Griffin' }), h('h2', { text: 'Settings' })), h('button', { class: 'tb-btn', type: 'button', text: 'Close', onclick: close })),
+      h('div', { class: 'seg gf-tabs', role: 'tablist' }, ...TABS.map(([k, l]) => h('button', { type: 'button', 'aria-pressed': String(k === tab), text: l, onclick: () => { tab = k; render(); } }))),
+      ({ data: dataPane, profile: profilePane, races: racesPane, lifts: liftsPane, ai: aiPane, backup: backupPane })[tab]());
+  }
+  const field = (label, input, hint) => h('label', { class: 'gf-f' }, h('span', { text: label }), input, hint ? h('small', { text: hint }) : null);
+  const note = (t, cls) => h('p', { class: 'rf-note' + (cls ? ' ' + cls : ''), text: t });
+
+  // ---------- data ----------
+  function dataPane() {
+    const status = h('p', { class: 'rf-note', id: 'gf-status' });
+    const bar = h('div', { class: 'gf-bar' }, h('i'));
+    const inp = h('input', { type: 'file', accept: '.zip,.fit', multiple: true, hidden: true });
+    const drop = h('div', { class: 'gf-drop', tabindex: '0', onclick: () => inp.click(), onkeydown: e => { if (e.key === 'Enter') inp.click(); } },
+      h('b', { text: 'Drop your watch export here' }), h('span', { text: 'A COROS export .zip, a Garmin export, or any .fit files. Click to choose.' }));
+    const go = async files => {
+      files = [...files].filter(f => /\.(zip|fit)$/i.test(f.name)); if (!files.length) { status.textContent = 'Choose a .zip or .fit files.'; return; }
+      drop.classList.add('busy'); status.textContent = 'Reading files…';
+      try {
+        const r = await run({ type: 'import', files, tz: tz(), settings: S() }, m => { bar.firstChild.style.width = Math.round(m.done / Math.max(1, m.total) * 100) + '%'; status.textContent = m.phase === 'build' ? 'Classifying runs and building your history…' : 'Parsed ' + m.done + ' of ' + m.total + ' files'; });
+        status.textContent = 'Done. ' + r.added + ' new activities (' + r.activities + ' total, ' + r.runs + ' runs' + (r.from ? ', ' + fmtD(r.from) + ' to ' + fmtD(r.to) : '') + ').' + (r.skipped ? ' ' + r.skipped + ' files could not be read.' : '') + (S().races && S().races.length ? '' : ' Next, add a recent race so paces and run types are calibrated to you.');
+        GriffinStore.saveSettings({ last_import: new Date().toISOString() });
+      } catch (e) { status.textContent = 'Import failed: ' + e.message; }
+      drop.classList.remove('busy');
+    };
+    inp.addEventListener('change', () => go(inp.files));
+    drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
+    drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+    drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); go(e.dataTransfer.files); });
+    const A = dash.data('activities'); const n = (A.data || []).length;
+    return h('div', { class: 'gf-pane' },
+      note(n ? 'Loaded: ' + n + ' activities' + (S().last_import ? ', last import ' + fmtD(S().last_import.slice(0, 10)) : '') + '. Import a newer export any time; duplicates are skipped.' : 'Nothing loaded yet. Everything you add stays in this browser on this device. Nothing is uploaded to a server.'),
+      drop, inp, bar, status,
+      h('details', { class: 'gf-help' }, h('summary', { text: 'How to get your export' }),
+        h('p', { text: 'COROS: in the COROS app or Training Hub, request a bulk export of your activity data (Settings > Account / Privacy, "Export data"). You get an email with a .zip of .fit files.' }),
+        h('p', { text: 'Garmin: request your data export at Garmin Account Data Management. Inside the archive, the activity .fit files can be dropped here (zip and all).' }),
+        h('p', { text: 'Anything else that exports .fit files works too.' })));
+  }
+
+  // ---------- profile ----------
+  function profilePane() {
+    const s = S();
+    const name = h('input', { type: 'text', value: s.name || '', placeholder: 'Your first name' });
+    const rest = h('input', { type: 'number', min: '30', max: '100', value: s.rest_hr || '', placeholder: '50' });
+    const max = h('input', { type: 'number', min: '140', max: '230', value: s.max_hr || '', placeholder: 'from your data' });
+    const vd = h('input', { type: 'number', min: '25', max: '85', step: '0.1', value: s.vdot || '', placeholder: '45' });
+    const cn = h('textarea', { rows: 4, placeholder: 'e.g. Building to a half on 20 Mar, about 40 mi/wk, Wed and Sat quality, Mon / Fri lift.' }); cn.value = s.coach_notes || '';
+    const ln = h('textarea', { rows: 3, placeholder: 'e.g. 6-8 reps then add load, 3 working sets.' }); ln.value = s.lift_notes || '';
+    const msg = note('');
+    return h('div', { class: 'gf-pane' },
+      h('div', { class: 'gf-grid' }, field('Name', name), field('Resting HR', rest, 'Used for the load model'), field('Max HR', max, 'Blank = estimated from your data'), field('Fallback VDOT', vd, 'Only used until you add a race')),
+      field('Notes for the coach', cn, 'Goals, schedule, rules. The planner and coach read this.'), field('Lifting notes', ln),
+      h('div', { class: 'cal-acts' }, h('button', { class: 'tb-btn primary', type: 'button', text: 'Save', onclick: async () => { GriffinStore.saveSettings({ name: name.value.trim(), rest_hr: +rest.value || null, max_hr: +max.value || null, vdot: +vd.value || null, coach_notes: cn.value.trim(), lift_notes: ln.value.trim() }); msg.textContent = 'Saved. Rebuilding…'; await rebuild(); msg.textContent = 'Saved.'; } })), msg);
+  }
+
+  // ---------- races ----------
+  const PRESET = [['5K', 3.107], ['10K', 6.214], ['10 mi', 10], ['Half', 13.109], ['Marathon', 26.219]];
+  function racesPane() {
+    const list = (S().races || []).slice().sort((a, b) => a.date < b.date ? 1 : -1);
+    const date = h('input', { type: 'date' }), nm = h('input', { type: 'text', placeholder: 'Brooklyn Half 26' });
+    const dist = h('input', { type: 'number', step: '0.001', min: '0.5', placeholder: '13.109' });
+    const pre = h('select', { onchange: () => { if (pre.value) dist.value = pre.value; } }, h('option', { value: '', text: 'Distance…' }), ...PRESET.map(([l, v]) => h('option', { value: String(v), text: l })));
+    const time = h('input', { type: 'text', placeholder: '1:27:13' });
+    const fm = h('input', { type: 'checkbox', checked: true }), goal = h('input', { type: 'checkbox' });
+    const msg = note('');
+    const save = async races => { GriffinStore.saveSettings({ races }); msg.textContent = 'Rebuilding…'; await rebuild(); render(); };
+    return h('div', { class: 'gf-pane' },
+      note('Races calibrate everything: paces, run types (easy, threshold, intervals) and VDOT over time. Tick "all-out" for real efforts; goal races get a build-block breakdown.'),
+      h('div', { class: 'gf-grid' }, field('Date', date), field('Name', nm), field('Distance (mi)', h('div', { class: 'gf-row' }, pre, dist)), field('Time', time, 'h:mm:ss or mm:ss')),
+      h('div', { class: 'gf-row' }, h('label', { class: 'gf-chk' }, fm, ' All-out effort'), h('label', { class: 'gf-chk' }, goal, ' Goal race (show build block)'),
+        h('button', { class: 'tb-btn primary', type: 'button', text: 'Add race', onclick: () => { const t = toSec(time.value); if (!date.value || !(+dist.value > 0) || !t) { msg.textContent = 'Date, distance and time are required.'; return; } save([...(S().races || []), { date: date.value, race: nm.value.trim() || 'Race', distance_mi: +dist.value, time_s: t, fitness_marker: fm.checked ? 1 : 0, goal: goal.checked ? 1 : 0 }]); } })),
+      msg,
+      list.length ? h('div', { class: 'rf-tbl-wrap short' }, h('table', null, h('thead', null, h('tr', null, ...['Date', 'Race', 'Mi', 'Time', 'All-out', 'Goal', ''].map(t => h('th', { text: t })))),
+        h('tbody', null, ...list.map(r => h('tr', null, h('td', { text: r.date }), h('td', { text: r.race }), h('td', { text: String(r.distance_mi) }), h('td', { text: hmsS(r.time_s) }), h('td', { text: +r.fitness_marker ? 'Yes' : '' }), h('td', { text: +r.goal ? 'Yes' : '' }),
+          h('td', null, h('button', { class: 'tb-btn', type: 'button', text: 'Remove', onclick: () => save((S().races || []).filter(x => !(x.date === r.date && x.race === r.race))) }))))))) : note('No races yet.'));
+  }
+
+  // ---------- lifting log ----------
+  function liftsPane() {
+    const msg = note('');
+    const pick = (key, need) => { const i = h('input', { type: 'file', accept: '.csv', hidden: true }); i.addEventListener('change', async () => { const f = i.files[0]; if (!f) return; const rows = d3.csvParse(await f.text()); const miss = need.filter(c => !rows.columns.includes(c)); if (miss.length) { msg.textContent = 'Missing columns: ' + miss.join(', '); return; } await GriffinStore.set('ds:' + key, rows.map(r => ({ ...r }))); window.dispatchEvent(new Event('griffin-data')); msg.textContent = 'Loaded ' + rows.length + ' rows.'; }); return i; };
+    const li = pick('lifts', ['date', 'lift', 'series', 'total']), lg = pick('lift_legs', ['date', 'legs_trained']);
+    const tmpl = (name, text) => h('button', { class: 'tb-btn', type: 'button', text: 'Template: ' + name, onclick: () => { const a = h('a', { href: URL.createObjectURL(new Blob([text], { type: 'text/csv' })), download: name }); a.click(); } });
+    return h('div', { class: 'gf-pane' },
+      note('Strength sessions from your watch show up automatically. To track sets and progression, load a lifting log as CSV: one row per lift per session, with total reps across your working sets.'),
+      h('div', { class: 'cal-acts' }, h('button', { class: 'tb-btn primary', type: 'button', text: 'Load lifts CSV', onclick: () => li.click() }), h('button', { class: 'tb-btn', type: 'button', text: 'Load leg-work CSV', onclick: () => lg.click() }), li, lg),
+      h('div', { class: 'cal-acts' }, tmpl('lifts.csv', 'date,lift,series,total,weighted,detail,form_note\n2026-11-03,Pull-ups,Bodyweight,30,,"10,10,10",\n2026-11-03,Overhead press (SA),35lb,24,24,"8,8,8",\n'), tmpl('lift_legs.csv', 'date,legs_trained,leg_detail\n2026-11-03,1,"goblet squat 53, swings 72"\n')),
+      msg);
+  }
+
+  // ---------- AI ----------
+  function aiPane() {
+    const c = S().ai || {}; const P = GriffinAI.providers;
+    const prov = h('select', null, h('option', { value: '', text: 'Choose a provider…' }), ...Object.entries(P).map(([k, p]) => h('option', { value: k, text: p.label, selected: k === c.provider })));
+    const key = h('input', { type: 'password', value: c.key || '', placeholder: 'Paste your API key', autocomplete: 'off' });
+    const m = c.models || {};
+    const mq = h('input', { type: 'text', value: m.quick || '' }), md = h('input', { type: 'text', value: m.default || '' }), mc = h('input', { type: 'text', value: m.complex || '' });
+    const ph = () => { const d = (P[prov.value] || {}).models || {}; mq.placeholder = d.quick || 'model id'; md.placeholder = d.default || 'model id'; mc.placeholder = d.complex || 'model id'; };
+    prov.addEventListener('change', ph); ph();
+    const msg = note('');
+    return h('div', { class: 'gf-pane' },
+      note('The week planner and coach run on your own AI account. Your key is stored only in this browser and sent only to the provider you pick. Usage is billed to you by that provider.'),
+      h('div', { class: 'gf-grid' }, field('Provider', prov), field('API key', key)),
+      h('div', { class: 'gf-grid' }, field('Planner model (fast)', mq), field('Default model', md), field('Coach model (strongest)', mc)),
+      note('Leave a model blank to use the default shown (Anthropic only). For OpenAI, Google and OpenRouter, enter model ids from the provider\'s docs; OpenRouter ids look like "anthropic/claude-sonnet-5-5".'),
+      h('div', { class: 'cal-acts' },
+        h('button', { class: 'tb-btn', type: 'button', text: 'Test', onclick: async () => { save(); msg.textContent = 'Testing…'; try { const r = await GriffinAI.sample('Reply with the single word: ready', { modelTier: 'quick' }); msg.textContent = 'Provider replied: ' + (r.text || '').slice(0, 80); } catch (e) { msg.textContent = 'Failed: ' + (e.message || e.code || e); } } }),
+        h('button', { class: 'tb-btn danger', type: 'button', text: 'Remove key', onclick: () => { GriffinStore.saveSettings({ ai: {} }); render(); } }),
+        h('button', { class: 'tb-btn primary', type: 'button', text: 'Save', onclick: () => { save(); msg.textContent = 'Saved.'; } })), msg);
+    function save() { GriffinStore.saveSettings({ ai: { provider: prov.value, key: key.value.trim(), models: { quick: mq.value.trim(), default: md.value.trim(), complex: mc.value.trim() } } }); }
+  }
+
+  // ---------- backup ----------
+  function backupPane() {
+    const msg = note('');
+    const inp = h('input', { type: 'file', accept: '.json', hidden: true });
+    inp.addEventListener('change', async () => { try { const j = JSON.parse(await inp.files[0].text()); if (j.settings) { const keep = S().ai; localStorage.setItem('griffin-settings', JSON.stringify({ ...j.settings, ai: keep || {} })); } if (j.plan) GriffinStore.importPlan(j.plan); for (const k of ['lifts', 'lift_legs']) if (j[k]) await GriffinStore.set('ds:' + k, j[k]); await rebuild(); msg.textContent = 'Restored. Re-import your watch export if this is a new device.'; } catch (e) { msg.textContent = 'Could not read that file.'; } });
+    return h('div', { class: 'gf-pane' },
+      note('Your data lives in this browser only. Back up your plan, races, profile and lifting log to move devices or keep a copy. Your watch history is re-imported from the export; your API key is never included.'),
+      h('div', { class: 'cal-acts' },
+        h('button', { class: 'tb-btn primary', type: 'button', text: 'Download backup', onclick: async () => { const s = { ...S() }; delete s.ai; const out = { app: 'griffin', version: 1, saved: new Date().toISOString(), settings: s, plan: GriffinStore.exportPlan(), lifts: await GriffinStore.get('ds:lifts'), lift_legs: await GriffinStore.get('ds:lift_legs') }; const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(out)], { type: 'application/json' })), download: 'griffin-backup-' + new Date().toISOString().slice(0, 10) + '.json' }); a.click(); } }),
+        h('button', { class: 'tb-btn', type: 'button', text: 'Restore backup', onclick: () => inp.click() }), inp),
+      h('div', { class: 'cal-acts' }, h('button', { class: 'tb-btn danger', type: 'button', text: 'Delete all data in this browser', onclick: async e => { if (e.target.dataset.armed !== '1') { e.target.dataset.armed = '1'; e.target.textContent = 'Click again to delete everything'; return; } await GriffinStore.clear(); localStorage.removeItem('griffin-db'); localStorage.removeItem('griffin-settings'); location.reload(); } })), msg);
+  }
+
+  // ---------- header button + empty state ----------
+  const btn = h('button', { class: 'tb-btn gf-gear', type: 'button', text: 'Settings', onclick: () => open() });
+  const top = document.querySelector('.hx'); if (top) top.appendChild(btn);
+  const empty = h('div', { class: 'gf-empty', hidden: true },
+    h('div', null, h('p', { class: 'eyebrow', text: 'Welcome to Griffin' }), h('h2', { text: 'Load your training history to get started' }),
+      h('p', { class: 'rf-note', text: 'Drop in a watch export (COROS, Garmin or any .fit files), add a recent race, and Griffin builds your calendar, fitness curve, race history and lifting progress. It all runs in your browser; nothing is uploaded.' })),
+    h('div', { class: 'cal-acts' }, h('button', { class: 'tb-btn primary', type: 'button', text: 'Load my data', onclick: () => open('data') }), h('button', { class: 'tb-btn', type: 'button', text: 'Add a race', onclick: () => open('races') })));
+  const nav = document.querySelector('.rf-nav'); if (nav) nav.parentNode.insertBefore(empty, nav);
+  dash.onData(() => { const A = dash.data('activities'); empty.hidden = !(A.status === 'ok' && !(A.data || []).length); });
+  window.GriffinSetup = { open, rebuild };
+})();

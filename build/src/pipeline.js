@@ -1,0 +1,171 @@
+// Griffin data pipeline: FIT files in, the hub's datasets out. Runs in a Web Worker (or Node for tests).
+// Port of the Python pipeline used for the original hub (VDOT-relative lap classification, Daniels points).
+import { Decoder, Stream } from '@garmin/fitsdk';
+
+const MI = 1609.344;
+export const vo2 = v => -4.60 + 0.182258 * v + 0.000104 * v * v;
+const pctMax = t => 0.8 + 0.1894393 * Math.exp(-0.012778 * t) + 0.2989558 * Math.exp(-0.1932605 * t);
+export const vdotFor = (meters, seconds) => vo2(meters / (seconds / 60)) / pctMax(seconds / 60);
+const velFor = x => (-0.182258 + Math.sqrt(0.182258 ** 2 - 4 * 0.000104 * (-4.60 - x))) / (2 * 0.000104);
+export const fp = s => { s = Math.round(s); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+export const hms = s => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return h ? h + ':' + String(m).padStart(2, '0') + ':' + String(x).padStart(2, '0') : m + ':' + String(x).padStart(2, '0'); };
+const raceTime = (V, meters) => { let lo = 3, hi = 600; for (let i = 0; i < 80; i++) { const m = (lo + hi) / 2; if (vdotFor(meters, m * 60) > V) lo = m; else hi = m; } return lo * 60; };
+const r2 = v => Math.round(v * 100) / 100;
+const isoDay = d => d.toISOString().slice(0, 10);
+const addDays = (s, n) => isoDay(new Date(Date.parse(s + 'T00:00:00Z') + n * 864e5));
+
+const LBL = { running: 'Run', training: 'Strength', cycling: 'Ride', walking: 'Walk', hiking: 'Hike', swimming: 'Swim', alpine_skiing: 'Ski', fitness_equipment: 'Elliptical', rowing: 'Row', floor_climbing: 'Stair climb', stand_up_paddleboarding: 'Paddleboard', generic: 'Other' };
+const title = s => String(s || 'other').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+
+// Local date / time of an activity: prefer the watch's own local timestamp, else the given IANA zone.
+function localParts(start, offsetSec, tz) {
+  if (offsetSec != null && Math.abs(offsetSec) <= 14 * 3600) { const d = new Date(start.getTime() + offsetSec * 1000); return { date: isoDay(d), time: d.toISOString().slice(11, 16) }; }
+  const f = new Intl.DateTimeFormat('en-CA', { timeZone: tz || 'UTC', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+  const p = Object.fromEntries(f.formatToParts(start).map(x => [x.type, x.value]));
+  return { date: p.year + '-' + p.month + '-' + p.day, time: (p.hour === '24' ? '00' : p.hour) + ':' + p.minute };
+}
+
+// Parse one FIT file into an activity row and, for runs, the compact lap / record summary the classifier needs.
+export function parseFit(bytes, id, tz) {
+  let messages;
+  try {
+    const stream = Stream.fromByteArray(bytes);
+    if (!Decoder.isFIT(stream)) return null;
+    ({ messages } = new Decoder(stream).read({ convertDateTimesToDates: true, includeUnknownData: false, applyScaleAndOffset: true, expandSubFields: true, expandComponents: true, convertTypesToStrings: true }));
+  } catch (e) { return null; }
+  const sess = (messages.sessionMesgs || [])[0]; if (!sess || !sess.startTime) return null;
+  const act = (messages.activityMesgs || [])[0];
+  let off = null; if (act && act.localTimestamp != null && act.timestamp) { const lt = act.localTimestamp instanceof Date ? act.localTimestamp.getTime() / 1000 : +act.localTimestamp + 631065600; off = Math.round((lt - act.timestamp.getTime() / 1000) / 900) * 900; }
+  const { date, time } = localParts(sess.startTime, off, tz);
+  const sport = String(sess.sport || 'generic'), sub = String(sess.subSport || '');
+  let lab = LBL[sport] || title(sport);
+  if (sport === 'running' && ['indoor_running', 'treadmill'].includes(sub)) lab = 'Treadmill run';
+  if (sport === 'running' && sub === 'track') lab = 'Track run';
+  if (sport === 'running' && sub === 'trail') lab = 'Trail run';
+  if (sport === 'cycling' && sub === 'indoor_cycling') lab = 'Indoor ride';
+  const meters = sess.totalDistance || 0, t = sess.totalTimerTime || 0, mi = meters / MI;
+  const row = { id, date, start: time, sport, activity: lab, miles: r2(mi), duration_s: Math.round(t), pace_s: sport === 'running' && mi > 0.2 ? Math.round(t / mi) : '', avg_hr: sess.avgHeartRate || '', max_hr: sess.maxHeartRate || '', calories: sess.totalCalories || '', ascent_m: sess.totalAscent || '' };
+  if (sport !== 'running') return { act: row };
+  const laps = (messages.lapMesgs || []).map(l => ({ d: l.totalDistance || 0, t: l.totalTimerTime || 0, hr: l.avgHeartRate || 0, temp: l.avgTemperature == null ? null : l.avgTemperature }));
+  const recs = (messages.recordMesgs || []).filter(r => r.timestamp).map(r => [r.timestamp.getTime() / 1000, r.distance == null ? null : r.distance, r.heartRate || 0, r.enhancedSpeed || r.speed || 0]);
+  // Easy-run figures: steady running after the first 10 minutes.
+  let easy = null;
+  if (recs.length) {
+    const r0 = recs[0][0]; let dsum = 0, tsum = 0, hsum = 0, prev = null;
+    for (const [ts, dist, h, sp] of recs) { if (prev && ts - r0 >= 600 && dist != null && prev[1] != null) { const dt = ts - prev[0]; if (dt > 0 && dt <= 10 && sp > 1.4 && h) { dsum += dist - prev[1]; tsum += dt; hsum += h * dt; } } prev = [ts, dist]; }
+    if (dsum > 1000 && tsum > 0) easy = { d: dsum, t: tsum, h: hsum };
+  }
+  // 5K splits for anything marathon length.
+  let splits = null;
+  if (meters >= 41000 && recs.length) {
+    const rs = recs.filter(x => x[1] != null); splits = [];
+    for (let i = 0; i < 9; i++) { const lo = 5000 * i, hi = i === 8 ? 1e9 : 5000 * (i + 1); const seg = rs.filter(x => x[1] >= lo && x[1] < hi); if (seg.length < 2) continue; const dd = (seg[seg.length - 1][1] - seg[0][1]) / MI, tt = seg[seg.length - 1][0] - seg[0][0]; const hs = seg.map(x => x[2]).filter(Boolean); splits.push({ i, pace: tt / dd, hr: hs.length ? hs.reduce((a, b) => a + b, 0) / hs.length : null }); }
+  }
+  return { act: row, run: { id, date, meters, t, hr: sess.avgHeartRate || 0, tread: ['indoor_running', 'treadmill'].includes(sub) ? 1 : 0, laps, easy, splits } };
+}
+
+// Enrich user-entered races: VDOT, equivalents.
+export function enrichRaces(list) {
+  return (list || []).filter(r => r.date && +r.distance_mi > 0 && +r.time_s > 0).map(r => {
+    const m = +r.distance_mi * MI, V = vdotFor(m, +r.time_s); const tp = MI / velFor(V * 0.88) * 60; const me = raceTime(V, 42195);
+    return { date: r.date, race: r.race || 'Race', distance_mi: r2(+r.distance_mi), time_s: Math.round(+r.time_s), time: hms(+r.time_s), vdot: Math.round(V * 10) / 10, avg_hr: r.avg_hr || '', fitness_marker: +r.fitness_marker ? 1 : 0, goal: +r.goal ? 1 : 0, t_equiv_s: Math.round(tp * 10) / 10, t_equiv: fp(tp), hm_equiv: hms(raceTime(V, 21097.5)), marathon_equiv: hms(me), marathon_equiv_s: Math.round(me) };
+  }).sort((a, b) => a.date < b.date ? -1 : 1);
+}
+
+const P0 = { E: 0.75, MMAX: 0.82, M: 0.84, T: 0.92, I: 1.03 };
+const PF = { E: .2, M: .4, T: .6, I: 1.0, R: 1.5 };
+const raceRate = mi => mi < 4 ? 1 : mi < 8 ? .8 : mi < 12 ? .7 : mi < 20 ? .6 : .4;
+const emptyDay = d => ({ date: d, miles: 0, m_mi: 0, t_mi: 0, i_mi: 0, r_mi: 0, lifts: 0, pts: 0, q_pts: 0, race_pts: 0, beats: 0, meters: 0 });
+const SPLIT_NAMES = ['0-5K', '5-10K', '10-15K', '15-20K', '20-25K', '25-30K', '30-35K', '35-40K', '40K-finish'];
+
+// Build every dataset the hub reads.
+export function buildAll({ acts, runsRaw, races: raceInput, settings }) {
+  const S = settings || {}; const P = { ...P0, ...(S.bands || {}) };
+  const races = enrichRaces(raceInput);
+  let anch = races.filter(r => r.fitness_marker && r.distance_mi <= 10.5).map(r => [r.date, r.vdot]);
+  if (!anch.length) anch = races.filter(r => r.fitness_marker).map(r => [r.date, r.vdot]);
+  const fallbackV = +S.vdot || 45;
+  const vdotOn = d => {
+    if (!anch.length) return fallbackV; if (d <= anch[0][0]) return anch[0][1]; if (d >= anch[anch.length - 1][0]) return anch[anch.length - 1][1];
+    for (let i = 0; i < anch.length - 1; i++) { const [a, va] = anch[i], [b, vb] = anch[i + 1]; if (a <= d && d <= b) { const span = Math.max(1, (Date.parse(b) - Date.parse(a)) / 864e5); return va + (vb - va) * ((Date.parse(d) - Date.parse(a)) / 864e5) / span; } }
+    return fallbackV;
+  };
+  const band = p => p < P.E ? 'E' : p < P.M ? 'M' : p < P.T ? 'T' : p < P.I ? 'I' : 'R';
+  const raceBy = new Map(races.map(r => [r.date, r]));
+  const raceFor = d => raceBy.get(d) || raceBy.get(addDays(d, 1));
+  const items = runsRaw.slice().sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+  const best = new Map();
+  items.forEach(v => { const rr = raceFor(v.date); if (!rr) return; const diff = Math.abs(v.meters / MI - rr.distance_mi); const b = best.get(rr.date); if (!b || diff < b[0]) best.set(rr.date, [diff, v.id]); });
+  const runs = [], reps = [], daily = new Map(), splits = [];
+  const day = d => { if (!daily.has(d)) daily.set(d, emptyDay(d)); return daily.get(d); };
+  for (const v of items) {
+    let d = v.date; const mi = v.meters / MI, t = v.t; if (mi < 0.3 || t < 120) continue;
+    const V = vdotOn(d), hr = v.hr || 0, tread = v.tread;
+    const laps = [];
+    for (const l of v.laps) { const ld = l.d / MI, lt = l.t; if (lt < 30 || ld < 0.03) continue; const pace = lt / ld, pct = vo2(MI / pace * 60) / V; laps.push({ d: ld, t: lt, pace, pct, b: band(pct), hr: l.hr || 0, temp: l.temp }); }
+    const rr = raceFor(d); let isRace = false;
+    if (rr && (best.get(rr.date) || [])[1] === v.id && Math.abs(mi - rr.distance_mi) < Math.max(0.6, 0.2 * rr.distance_mi)) { isRace = true; d = rr.date; }
+    const re = x => { x.pace = x.t / x.d; x.pct = vo2(MI / x.pace * 60) / V; };
+    let segs = [];
+    for (const l of laps) {
+      const m = segs[segs.length - 1];
+      if (m && l.b === m.b && ['T', 'M', 'E'].includes(l.b)) { const tt = m.t + l.t; m.hr = tt ? (m.hr * m.t + l.hr * l.t) / tt : 0; m.d += l.d; m.t = tt; re(m); if (l.temp != null) m.temp = m.temp == null ? l.temp : (m.temp + l.temp) / 2; }
+      else segs.push({ ...l });
+    }
+    segs.forEach(x => { x.slow = 0; });
+    const joined = [];
+    for (let i = 0; i < segs.length;) {
+      let x = segs[i];
+      if (x.b === 'M' && x.pct <= P.MMAX && i + 2 < segs.length && segs[i + 1].b === 'E' && segs[i + 1].t < 240 && segs[i + 2].b === 'M' && x.d >= 3 && segs[i + 2].d >= 3) {
+        const y = segs[i + 2], tt = x.t + y.t; x = { ...x, hr: (x.hr * x.t + y.hr * y.t) / tt, d: x.d + y.d, t: tt }; re(x); joined.push(x, segs[i + 1]); i += 3; continue;
+      }
+      joined.push(x); i++;
+    }
+    segs = joined;
+    const hasWork = segs.some(x => ['T', 'I', 'R'].includes(x.b));
+    segs.forEach(x => { if (x.b !== 'M') return; if (x.d >= 4 && mi >= 8 && x.pct <= P.MMAX) return; if (hasWork || x.pct > P.MMAX) { x.b = 'T'; x.slow = 1; } else x.b = 'E'; });
+    const mins = {}, pts = {}; 'MTIR'.split('').forEach(b => { mins[b] = segs.filter(x => x.b === b).reduce((a, x) => a + x.t, 0) / 60; pts[b] = mins[b] * PF[b]; });
+    const ok = { T: mins.T >= 12, I: mins.I >= 8, R: mins.R >= 4, M: mins.M > 0 };
+    const cand = 'MTIR'.split('').filter(b => ok[b]);
+    const typ = isRace ? 'Race' : cand.length ? cand.reduce((m, b) => pts[b] > pts[m] ? b : m, cand[0]) : 'E';
+    const work = [];
+    if (typ === 'Race') work.push(rr.race + ', ' + rr.time);
+    else if (typ !== 'E') 'MTIR'.split('').forEach(b => { const xs = segs.filter(x => x.b === b); if (!xs.length) return; const dd = xs.reduce((a, x) => a + x.d, 0), tt = xs.reduce((a, x) => a + x.t, 0); work.push(b + ' ' + xs.length + 'x' + (dd / xs.length).toFixed(2) + ' mi @ ' + fp(tt / dd)); });
+    if (typ !== 'E' && typ !== 'Race') {
+      const cnt = {};
+      segs.forEach(x => { if (x.b === 'E') return; cnt[x.b] = (cnt[x.b] || 0) + 1; const n = cnt[x.b]; reps.push({ rep_id: v.id + '_' + reps.length, run_id: v.id, date: d, session: typ, band: x.b, rep_no: n, dist_mi: r2(x.d), pace: fp(x.pace), pace_s: Math.round(x.pace * 10) / 10, hr: x.hr ? Math.round(x.hr) : '', mpb: x.hr ? Math.round((MI / x.pace * 60) / x.hr * 1000) / 1000 : '', temp: x.temp != null ? Math.round(x.temp * 10) / 10 : '', first: n === 1 ? 1 : 0, slow_t: x.slow, slow: x.slow ? 'yes' : '', treadmill: tread }); });
+    }
+    let ep = '', eps = '', eh = '', em = '';
+    if (typ === 'E' && !tread && mi >= 4 && v.easy) { const pace = v.easy.t / (v.easy.d / MI), hh = v.easy.h / v.easy.t; ep = fp(pace); eps = Math.round(pace); eh = Math.round(hh); em = Math.round((v.easy.d / v.easy.t * 60) / hh * 1000) / 1000; }
+    runs.push({ id: v.id, date: d, type: typ, miles: mi.toFixed(2), avg_pace: fp(t / mi), avg_pace_s: Math.round(t / mi), avg_hr: hr || '', easy_pace: ep, easy_pace_s: eps, easy_hr: eh, easy_mpb: em, work: work.join('; '), treadmill: tread });
+    const o = day(d); o.miles += mi; o.meters += mi * MI; o.beats += hr * t / 60;
+    if (typ === 'Race') { const rp = t / 60 * raceRate(mi); o.race_pts += rp; o.pts += rp; }
+    else { let wmin = 0, q = 0; if (typ !== 'E') 'MTIR'.split('').forEach(b => { o[b.toLowerCase() + '_mi'] += segs.filter(x => x.b === b).reduce((a, x) => a + x.d, 0); wmin += mins[b]; q += pts[b]; }); o.q_pts += q; o.pts += q + Math.max(0, t / 60 - wmin) * 0.2; }
+    if (typ === 'Race' && v.splits && mi > 25) v.splits.forEach(s => splits.push({ race: rr.race, split: SPLIT_NAMES[s.i], split_idx: s.i, pace_s: Math.round(s.pace * 10) / 10, pace: fp(s.pace), hr: s.hr ? Math.round(s.hr * 10) / 10 : '' }));
+  }
+  const start = runs.length ? runs.reduce((m, r) => r.date < m ? r.date : m, runs[0].date) : null;
+  acts.forEach(a => { if (a.sport === 'training' && (!start || a.date >= start)) day(a.date).lifts += 1; });
+  if (daily.size) { const keys = [...daily.keys()].sort(); for (let d = keys[0]; d <= keys[keys.length - 1]; d = addDays(d, 1)) day(d); }
+  const D = [...daily.values()].sort((a, b) => a.date < b.date ? -1 : 1).map(r => { const o = { ...r }; Object.keys(o).forEach(k => { if (k !== 'date' && k !== 'lifts') o[k] = r2(o[k]); }); return o; });
+  runs.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+  const activities = acts.slice().sort((a, b) => (a.date + a.start) < (b.date + b.start) ? -1 : 1);
+  return { runs, reps, daily: D, marathon_splits: splits, activities, races, blocks: buildBlocks(races, runs, reps, D) };
+}
+
+// 16-week build blocks into each goal race (races marked goal, else every marathon).
+function buildBlocks(races, runs, reps, daily) {
+  let goals = races.filter(r => r.goal); if (!goals.length) goals = races.filter(r => r.distance_mi > 25);
+  const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+  const wmean = (xs, v, w) => { const W = xs.reduce((a, x) => a + w(x), 0); return W ? xs.reduce((a, x) => a + v(x) * w(x), 0) / W : null; };
+  return goals.map(g => {
+    const a = addDays(g.date, -112), z = addDays(g.date, -1);
+    const D = daily.filter(r => r.date >= a && r.date <= z); const R = runs.filter(r => r.date >= a && r.date <= z); const T = reps.filter(r => r.date >= a && r.date <= z && r.band === 'T' && !r.treadmill);
+    if (!D.length) return null;
+    const tot = D.reduce((s, r) => s + r.miles, 0); const wk = new Map(); D.forEach(r => { const t = Date.parse(r.date + 'T00:00:00Z'); const k = (new Date(t).getUTCDay() + 6) % 7; const m = isoDay(new Date(t - k * 864e5)); wk.set(m, (wk.get(m) || 0) + r.miles); });
+    const sum = k => r2(D.reduce((s, r) => s + r[k], 0)); const q = sum('m_mi') + sum('t_mi') + sum('i_mi') + sum('r_mi');
+    const tp = wmean(T, x => x.pace_s, x => x.dist_mi), th = wmean(T.filter(x => x.hr), x => +x.hr, x => x.dist_mi), tm = wmean(T.filter(x => x.mpb), x => +x.mpb, x => x.dist_mi);
+    const L = R.filter(r => +r.miles >= 14 && r.type !== 'Race'); const E = R.filter(r => r.easy_pace_s);
+    const ep = mean(E.map(r => +r.easy_pace_s));
+    return { block: g.race, window: a + ' to ' + z, avg_weekly_mi: Math.round(tot / 16 * 10) / 10, peak_week_mi: Math.round(Math.max(0, ...wk.values())), t_sessions: R.filter(r => r.type === 'T').length, i_sessions: R.filter(r => r.type === 'I').length, r_sessions: R.filter(r => r.type === 'R').length, m_sessions: R.filter(r => r.type === 'M').length, t_pace: tp ? fp(tp) : '', t_pace_s: tp ? Math.round(tp * 10) / 10 : '', t_hr: th ? Math.round(th) : '', t_mpb: tm ? Math.round(tm * 1000) / 1000 : '', m_miles: sum('m_mi'), t_miles: sum('t_mi'), i_miles: sum('i_mi'), r_miles: sum('r_mi'), quality_share: tot ? Math.round(q / tot * 1000) / 1000 : 0, quality_pct: tot ? Math.round(q / tot * 100) + '%' : '0%', runs_16plus: R.filter(r => +r.miles >= 16).length, long_pace: L.length ? fp(mean(L.map(r => +r.avg_pace_s))) : '', long_hr: L.filter(r => r.avg_hr).length ? Math.round(mean(L.filter(r => r.avg_hr).map(r => +r.avg_hr))) : '', easy_pace: ep ? fp(ep) : '', easy_hr: E.filter(r => r.easy_hr).length ? Math.round(mean(E.map(r => +r.easy_hr).filter(Boolean))) : '', easy_mpb: E.length ? Math.round(mean(E.map(r => +r.easy_mpb).filter(Boolean)) * 1000) / 1000 : '', lifts_per_wk: Math.round(D.reduce((s, r) => s + r.lifts, 0) / 16 * 10) / 10 };
+  }).filter(Boolean);
+}

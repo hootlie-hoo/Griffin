@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Griffin</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Spectral:wght@400;500&display=swap">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="calendar.css">
+<link rel="stylesheet" href="griffin.css">
+</head>
+<body>
+<div id="dash-root">
+<div class="rf">
+  <header class="hx" id="top">
+    <div>
+      <p class="eyebrow">Griffin</p>
+      <h1 data-sport-show="run">Running, start to finish line</h1>
+      <h1 data-sport-show="lift" hidden>Strength, rep by rep</h1>
+      <p class="hx-lede dash-skeleton" data-hero="lede.value" data-sport-show="run">&mdash;</p>
+      <p class="hx-lede" id="lx-lede" data-sport-show="lift" hidden>&mdash;</p>
+    </div>
+    <div class="hx-tiles" data-sport-show="run">
+      <div class="st"><span class="lab">Miles this year</span><span class="val"><span class="dash-skeleton" data-hero="ytd.value">&mdash;</span><small>mi</small></span><span class="det dash-skeleton" data-hero="ytd.detail">&mdash;</span></div>
+      <div class="st"><span class="lab">Last 4 weeks</span><span class="val"><span class="dash-skeleton" data-hero="l4w.value">&mdash;</span><small>mi/wk</small></span><span class="det dash-skeleton" data-hero="l4w.detail">&mdash;</span></div>
+      <div class="st"><span class="lab">Fitness</span><span class="val"><span class="dash-skeleton" data-hero="ctl.value">&mdash;</span></span><span class="det dash-skeleton" data-hero="ctl.detail">&mdash;</span></div>
+      <div class="st"><span class="lab">Latest race VDOT</span><span class="val"><span class="dash-skeleton" data-hero="vdot.value">&mdash;</span></span><span class="det dash-skeleton" data-hero="vdot.detail">&mdash;</span></div>
+    </div>
+    <div class="hx-tiles" id="lx-hero" data-sport-show="lift" hidden></div>
+  </header>
+
+  <nav class="rf-nav" aria-label="Sections">
+    <div class="rf-sport" role="tablist" aria-label="Sport">
+      <button role="tab" type="button" data-sport="run" aria-selected="true">Run</button>
+      <button role="tab" type="button" data-sport="lift" aria-selected="false">Lift</button>
+    </div>
+    <div class="rf-tabs" data-sport="run" role="tablist" aria-label="Run sections">
+      <button role="tab" type="button" data-pane="calendar">Calendar</button>
+      <button role="tab" type="button" data-pane="fitness">Fitness</button>
+      <button role="tab" type="button" data-pane="races">Races &amp; blocks</button>
+      <button role="tab" type="button" data-pane="recap">Recap</button>
+      <button role="tab" type="button" data-pane="log">Log</button>
+    </div>
+    <div class="rf-tabs" data-sport="lift" role="tablist" aria-label="Lift sections" hidden>
+      <button role="tab" type="button" data-pane="calendar">Calendar</button>
+      <button role="tab" type="button" data-pane="lift-progress">Progress</button>
+      <button role="tab" type="button" data-pane="lift-sessions">Sessions</button>
+      <button role="tab" type="button" data-pane="recap">Recap</button>
+    </div>
+  </nav>
+
+  <div class="cal-modal" id="cal-modal" hidden><div class="cal-sheet" id="cal-sheet" role="dialog" aria-modal="true" aria-label="Workout details"></div></div>
+
+  <section class="rf-pane" id="calendar">
+    <div class="rf-card">
+      <div class="cal-bar">
+        <div class="cal-nav">
+          <button class="tb-btn" id="cal-prev" type="button" aria-label="Previous">&#8249;</button>
+          <button class="tb-btn" id="cal-today" type="button">Today</button>
+          <button class="tb-btn" id="cal-next" type="button" aria-label="Next">&#8250;</button>
+          <h3 id="cal-label">&mdash;</h3>
+        </div>
+        <div class="cal-nav">
+          <div class="cal-seg" role="group" aria-label="Calendar view"><button id="cal-v-month" type="button" aria-pressed="true">Month</button><button id="cal-v-week" type="button" aria-pressed="false">Week</button></div>
+          <button class="tb-btn" id="cal-paces-btn" type="button">Paces</button>
+        </div>
+      </div>
+      <p class="rf-note" id="cal-asof">Loading your training log&hellip;</p>
+      <p class="rf-note cal-warn cal-unsaved" hidden>That wasn't saved. Check that you're signed in and try again.</p>
+      <div class="cal-wrap dash-skeleton" id="cal-grid"></div>
+    </div>
+  </section>
+
+  <section class="rf-pane" id="fitness" hidden>
+    <div class="rf-kpis">
+      <div class="rf-kpi"><span class="lab">Fitness, 42-day load</span><span class="val dash-skeleton" id="fx-ctl">&mdash;</span><span class="det" id="fx-ctl-d"></span></div>
+      <div class="rf-kpi"><span class="lab">Fatigue, 7-day load</span><span class="val dash-skeleton" id="fx-atl">&mdash;</span><span class="det" id="fx-atl-d"></span></div>
+      <div class="rf-kpi"><span class="lab">Form</span><span class="val dash-skeleton" id="fx-tsb">&mdash;</span><span class="det" id="fx-tsb-d"></span></div>
+      <div class="rf-kpi"><span class="lab">Projected form, end of plan</span><span class="val dash-skeleton" id="fx-proj">&mdash;</span><span class="det" id="fx-proj-d"></span></div>
+    </div>
+    <div class="rf-card">
+      <div class="rf-card-h"><div><p class="eyebrow">Load model</p><h3>Fitness, fatigue and form</h3></div><label class="rf-tools">Range <select id="fx-range"><option value="90">Last 3 months</option><option value="182" selected>Last 6 months</option><option value="365">Last 12 months</option><option value="0">All data</option></select></label></div>
+      <p class="rf-note">Load is heart-rate based and counts every activity with HR, strength and cross-training included. The model's constants were tuned against COROS's short- and long-term load; set your resting and max HR in Settings so it fits you. Fitness is the 42-day weighted average, fatigue the 7-day one, and form is fitness minus fatigue. Positive form means fresh, not fitter; a rising fitness line is what shows gains. After the log ends, dashed lines use planned workouts only.</p>
+      <div class="rf-legend" id="fx-legend"></div>
+      <div class="rf-chart dash-skeleton" id="fx-chart" style="min-height:360px"></div>
+    </div>
+    <div class="rf-card" id="trends">
+      <div class="rf-card-h"><div><p class="eyebrow">Trend builder</p><h3>Any metric, any window</h3></div></div>
+      <p class="rf-note">Pick series on the left. Rolling series each take their own lookback. Paces plot faster-up. Click two points on the chart to compare a range.</p>
+      <div class="tb-layout">
+        <div class="tb-side">
+          <div class="tb-group"><h4>Date range</h4><select id="tb-preset" aria-label="Date range preset"></select><div class="tb-row"><input type="date" id="tb-from" aria-label="From"><input type="date" id="tb-to" aria-label="To"></div></div>
+          <div class="tb-group" id="tb-series"></div>
+          <div class="tb-group">
+            <h4>Rep filters</h4>
+            <label for="tb-minlen">Min T rep length</label>
+            <select id="tb-minlen"><option value="0">Any length</option><option value="0.5">0.5 mi and up</option><option value="0.75" selected>0.75 mi and up</option><option value="1">1 mi and up</option><option value="1.4">1.4 mi and up</option></select>
+            <label for="tb-minlen-i">Min I rep length</label>
+            <select id="tb-minlen-i"><option value="0">Any length</option><option value="0.3">0.3 mi and up</option><option value="0.5">0.5 mi and up</option><option value="0.6">1K and up</option></select>
+            <label><input type="checkbox" id="tb-nofirst"> Drop first rep of each session</label>
+            <label><input type="checkbox" id="tb-slow"> Keep slow T reps</label>
+            <label><input type="checkbox" id="tb-kast"> Count 1K-type I reps as threshold</label>
+            <label><input type="checkbox" id="tb-tread" checked> Exclude treadmill sessions</label>
+          </div>
+          <div class="tb-group">
+            <h4>Display</h4>
+            <label for="tb-layout">Layout</label>
+            <select id="tb-layout"><option value="grouped">Separate panels, rolling miles together</option><option value="stack">Every series separate</option><option value="overlay">One chart, own scales</option></select>
+            <label for="tb-smooth">Smoothing</label>
+            <select id="tb-smooth"><option value="0">None</option><option value="3">Rolling 3 sessions</option><option value="5">Rolling 5 sessions</option><option value="8">Rolling 8 sessions</option></select>
+            <label><input type="checkbox" id="tb-blocks" checked> Shade build blocks</label>
+            <label><input type="checkbox" id="tb-races" checked> Mark marathons</label>
+          </div>
+          <div class="tb-row"><button class="tb-btn" id="tb-save" type="button">Save view</button><button class="tb-btn" id="tb-reset" type="button">Reset</button></div>
+          <span class="rf-note" id="tb-saved" hidden>Saved. This view opens by default in this browser.</span>
+        </div>
+        <div class="tb-main">
+          <div class="rf-legend" id="tb-legend"></div>
+          <div class="tb-chart dash-skeleton" id="tb-chart"></div>
+          <div id="tb-stats" hidden><p class="rf-note tb-stats-head"></p><div class="rf-tbl-wrap short"><table><thead><tr><th>Series</th><th class="num">Points</th><th class="num">Average</th><th class="num">Median</th><th class="num">Best</th><th class="num">Worst</th><th class="num">First</th><th class="num">Last</th></tr></thead><tbody></tbody></table></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="rf-pane" id="recap" hidden>
+    <div class="rx-head"><div><p class="eyebrow">Annual recap</p><h2 id="rx-title">&mdash;</h2></div><div class="rx-ctl"><div class="seg" id="rx-mode" role="group" aria-label="Activity"><button type="button" data-m="run" aria-pressed="true">Run</button><button type="button" data-m="lift" aria-pressed="false">Lift</button></div><div class="chips" id="rx-years" role="group" aria-label="Year"></div></div></div>
+    <p class="rf-note" id="rx-cov"></p>
+    <div id="rx-run">
+    <div class="rx-hero">
+      <div class="rx-big"><span class="eyebrow">Total miles</span><span class="rx-num dash-skeleton" id="rx-miles">&mdash;</span><span class="det" id="rx-miles-d"></span></div>
+      <div class="rx-tiles" id="rx-tiles"></div>
+    </div>
+    <div class="rf-grid">
+      <div class="rf-card"><div class="rf-card-h"><div><p class="eyebrow">Volume</p><h3>Miles by month</h3></div><div class="rf-legend" id="rx-month-lg"></div></div><div class="rf-chart dash-skeleton" id="rx-month" style="min-height:260px"></div></div>
+      <div class="rf-card"><div class="rf-card-h"><div><p class="eyebrow">Mix</p><h3>Runs by type</h3></div></div><div id="rx-mix" style="display:flex;flex-direction:column;gap:16px"></div><div class="rf-card-h" style="margin-top:8px"><div><p class="eyebrow">Racing</p><h3>Races this year</h3></div></div><div class="rx-races" id="rx-races"></div></div>
+    </div>
+    <div class="rf-card"><div class="rf-card-h"><div><p class="eyebrow">Consistency</p><h3>Every day of the year</h3></div><span class="rf-note">Darker means more miles. Outlined days are races.</span></div><div class="rf-chart dash-skeleton" id="rx-heat" style="min-height:150px;overflow-x:auto"></div></div>
+    </div>
+    <div id="rx-lift" hidden>
+      <div class="rx-hero">
+        <div class="rx-big"><span class="eyebrow">Strength sessions</span><span class="rx-num" id="lr-n">&mdash;</span><span class="det" id="lr-n-d"></span></div>
+        <div class="rx-tiles" id="lr-tiles"></div>
+      </div>
+      <div class="rf-grid">
+        <div class="rf-card"><div class="rf-card-h"><div><p class="eyebrow">Frequency</p><h3>Sessions by month</h3></div><div class="rf-legend" id="lr-month-lg"></div></div><div class="rf-chart" id="lr-month" style="min-height:260px"></div></div>
+        <div class="rf-card"><div class="rf-card-h"><div><p class="eyebrow">Progress</p><h3>Best set of three, start vs end of year</h3></div></div><div class="lr-prog" id="lr-prog"></div></div>
+      </div>
+      <div class="rf-card"><div class="rf-card-h"><div><p class="eyebrow">Consistency</p><h3>Every strength day</h3></div><span class="rf-note">Darker means a longer session. Outlined days had leg work.</span></div><div class="rf-chart" id="lr-heat" style="min-height:150px;overflow-x:auto"></div></div>
+    </div>
+  </section>
+
+  <section class="rf-pane" id="races" hidden>
+    <div class="rf-card">
+      <div class="rf-card-h"><div><p class="eyebrow">Race fitness</p><h3>VDOT over time</h3></div><div class="rf-legend" id="r-legend"></div></div>
+      <div class="rf-chart dash-skeleton" id="r-chart" style="min-height:280px"></div>
+      <p class="rf-note">Click any race for its full breakdown and the 16 weeks that led into it.</p>
+    </div>
+    <div class="rf-card">
+      <div class="rf-card-h"><div><p class="eyebrow">Results</p><h3>Every race</h3></div>
+        <div class="chips" id="rb-filter" role="group" aria-label="Race distance"><button class="chip" type="button" data-k="all" aria-pressed="true">All</button><button class="chip" type="button" data-k="mar" aria-pressed="false">Marathon</button><button class="chip" type="button" data-k="half" aria-pressed="false">Half</button><button class="chip" type="button" data-k="mid" aria-pressed="false">10K to 10 mi</button><button class="chip" type="button" data-k="short" aria-pressed="false">5K and shorter</button></div>
+      </div>
+      <div class="rc-grid dash-skeleton" id="rb-races" style="min-height:160px"></div>
+    </div>
+    <div class="dt-panel" id="rb-race-detail" hidden></div>
+    <div class="rf-card">
+      <div class="rf-card-h"><div><p class="eyebrow">Training</p><h3>Build blocks</h3></div><span class="rf-note">The 16 weeks into each goal race. Click a block to see it week by week.</span></div>
+      <div class="rc-grid dash-skeleton" id="rb-blocks" style="min-height:160px"></div>
+    </div>
+    <div class="dt-panel" id="rb-block-detail" hidden></div>
+    <div class="rf-card">
+      <div class="rf-card-h"><div><p class="eyebrow">Marathons compared</p><h3>Pace and heart rate per 5K</h3></div><div class="rf-legend" id="mar-legend"></div></div>
+      <div class="rf-grid">
+        <div><p class="rf-note">Pace, faster is up</p><div class="rf-chart dash-skeleton" id="mp-chart"></div></div>
+        <div><p class="rf-note">Heart rate. A climb at flat or slowing pace is cardiac drift.</p><div class="rf-chart dash-skeleton" id="mh-chart"></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="rf-pane" id="log" hidden>
+    <div class="rf-card">
+      <div class="rf-card-h"><div><p class="eyebrow">Everything you logged</p><h3>Activity log</h3></div><span class="lg-sum" id="lg-sum"></span></div>
+      <div class="lg-bar">
+        <div class="chips" id="lg-kinds" role="group" aria-label="Activity type"><button class="chip" type="button" data-k="all" aria-pressed="true">All</button><button class="chip" type="button" data-k="runs" aria-pressed="false">Runs</button><button class="chip" type="button" data-k="quality" aria-pressed="false">Quality</button><button class="chip" type="button" data-k="easy" aria-pressed="false">Easy</button><button class="chip" type="button" data-k="long" aria-pressed="false">10+ mi</button><button class="chip" type="button" data-k="race" aria-pressed="false">Races</button><button class="chip" type="button" data-k="strength" aria-pressed="false">Strength</button><button class="chip" type="button" data-k="other" aria-pressed="false">Other sports</button></div>
+        <div class="rf-tools"><input id="lg-search" type="search" placeholder="Search date, type or workout" aria-label="Search activities"><select id="lg-year" aria-label="Year"></select></div>
+      </div>
+      <div class="rf-tbl-wrap dash-skeleton" id="lg-wrap" style="min-height:200px">
+        <table id="lg-table"><thead><tr><th>Date</th><th>Activity</th><th class="num">Distance</th><th class="num">Time</th><th class="num">Pace</th><th class="num">HR</th><th>Details</th></tr></thead><tbody></tbody></table>
+      </div>
+      <button class="tb-btn lg-more" id="lg-more" type="button" hidden>Show more</button>
+      <p class="rf-note">Every run carries a session type and work summary, classified lap by lap against your race fitness on the day (add races in Settings). Other sports come straight from your watch export.</p>
+    </div>
+  </section>
+  <section class="rf-pane" id="lift-progress" hidden>
+    <div class="rf-card">
+      <div class="rf-card-h"><div><p class="eyebrow">Progression</p><h3>Total reps across three working sets</h3></div><div class="chips" id="lp-range" role="group" aria-label="Range"><button class="chip" type="button" data-r="90" aria-pressed="false">3M</button><button class="chip" type="button" data-r="182" aria-pressed="true">6M</button><button class="chip" type="button" data-r="ytd" aria-pressed="false">This year</button><button class="chip" type="button" data-r="0" aria-pressed="false">All</button></div></div>
+      <p class="rf-note">Each line is one variation or load. A new line starting lower usually means a harder variation or more weight, not lost strength. Click a lift for its full history.</p>
+      <div class="lp-grid" id="lp-grid"></div>
+    </div>
+    <div class="dt-panel" id="lp-detail" hidden></div>
+  </section>
+
+  <section class="rf-pane" id="lift-sessions" hidden>
+    <div class="rf-kpis" id="ls-kpis"></div>
+    <div class="rf-card">
+      <div class="rf-card-h"><div><p class="eyebrow">Frequency</p><h3>Strength sessions per week</h3></div><div class="rf-legend" id="ls-lg"></div></div>
+      <div class="rf-chart" id="ls-chart" style="min-height:220px"></div>
+    </div>
+    <div class="rf-card">
+      <div class="rf-card-h"><div><p class="eyebrow">Every session</p><h3>Strength log</h3></div><span class="lg-sum" id="ls-sum"></span></div>
+      <div class="rf-tbl-wrap"><table id="ls-table"><thead><tr><th>Date</th><th class="num">Time</th><th class="num">HR</th><th>Upper body</th><th>Legs</th></tr></thead><tbody></tbody></table></div>
+      <button class="tb-btn lg-more" id="ls-more" type="button" hidden>Show more</button>
+      <p class="rf-note">Duration and HR come from strength activities on your watch. Sets and leg work come from your lifting log (Settings, Lifting log).</p>
+    </div>
+  </section>
+</div>
+</div>
+
+<button class="co-fab" id="co-fab" type="button" aria-label="Open the planner and coach">Plan &middot; Coach</button>
+<div class="co" id="co" hidden role="dialog" aria-label="Planner and coach">
+  <div class="co-h"><div class="seg" id="co-mode" role="group" aria-label="Mode"><button type="button" data-m="plan" aria-pressed="true">Week planner</button><button type="button" data-m="coach" aria-pressed="false">Coach</button></div><div style="display:flex;gap:6px"><button class="tb-btn" id="co-clear" type="button">New chat</button><button class="tb-btn" id="co-x" type="button" aria-label="Close">Close</button></div></div>
+  <p class="co-sub" id="co-sub"></p>
+  <div class="co-log" id="co-log" aria-live="polite"></div>
+  <div class="co-sugg" data-for="plan"><button class="chip" type="button" data-co="Lay out next week, about the same volume as my last four weeks.">Plan next week</button><button class="chip" type="button" data-co="Make Wednesday 2x2 mi T on 2 min jog plus 6x200 R, 9 miles total.">Edit Wednesday</button><button class="chip" type="button" data-co="Send this week's quality sessions to my watch.">Send to watch</button></div>
+  <div class="co-sugg" data-for="coach" hidden><button class="chip" type="button" data-co="How is my current training going versus my past blocks, and what should I change next?">Block check</button><button class="chip" type="button" data-co="Based on my recent load and form, am I ready for a hard session tomorrow?">Readiness</button><button class="chip" type="button" data-co="What half marathon time is realistic for me right now, and what would a build need to improve it?">Race target</button><button class="chip" type="button" data-co="Review my lifting progression and tell me which lifts to load up next.">Lifting review</button></div>
+  <form class="co-f" id="co-form"><textarea id="co-in" rows="1" placeholder="Plan or change a session&hellip;" aria-label="Message"></textarea><button class="tb-btn primary" type="submit">Send</button></form>
+</div>
+
+<script src="js/d3.min.js"></script>
+<script src="js/config.js"></script>
+<script src="js/store.js"></script>
+<script src="js/ai.js"></script>
+<script src="js/dash.js"></script>
+<script src="js/core.js"></script>
+<script src="js/calcs.js"></script>
+<script src="js/calendar.js"></script>
+<script src="js/trends.js"></script>
+<script src="js/recap.js"></script>
+<script src="js/races.js"></script>
+<script src="js/log.js"></script>
+<script src="js/lift.js"></script>
+<script src="js/setup.js"></script>
+<script src="js/coach.js"></script>
+</body>
+</html>

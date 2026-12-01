@@ -1,0 +1,88 @@
+.cal-bar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:var(--cds-gap-sm)}
+.cal-nav{display:flex;flex-wrap:wrap;align-items:center;gap:var(--cds-gap-xs)}
+.cal-nav h3{margin:0 0 0 var(--cds-gap-sm);font-family:var(--font-anthropic-serif);font-weight:500;font-size:1.35rem}
+.cal-seg{display:inline-flex;border:1px solid var(--color-border-line);border-radius:10px;overflow:hidden}
+.cal-seg button{all:unset;cursor:pointer;padding:7px 13px;font-size:var(--cds-font-size-caption);color:var(--color-fg-muted)}
+.cal-seg button[aria-pressed=true]{background:var(--color-fg);color:var(--color-bg)}
+.cal-seg button:focus-visible{outline:2px solid var(--color-fg);outline-offset:-2px}
+.cal-wrap{display:flex;flex-direction:column;gap:var(--cds-gap-md);min-height:320px}
+.cal-g{display:grid;grid-template-columns:repeat(7,minmax(0,1fr)) minmax(7rem,8.5rem);border-top:1px solid var(--color-border-line);border-left:1px solid var(--color-border-line);border-radius:10px;overflow:hidden}
+.cal-g.week{grid-template-columns:repeat(7,minmax(0,1fr))}
+.cal-h{padding:7px 8px;font-size:12px;color:var(--color-fg-muted);background:var(--color-panel);border-right:1px solid var(--color-border-line);border-bottom:1px solid var(--color-border-line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cal-day{min-width:0;min-height:7.5rem;padding:4px 5px 6px;display:flex;flex-direction:column;gap:3px;border-right:1px solid var(--color-border-line);border-bottom:1px solid var(--color-border-line);cursor:pointer;background:var(--color-bg)}
+.cal-g.week .cal-day{min-height:16rem}
+.cal-day.out{background:var(--color-panel)}
+.cal-day.out .cal-dn{opacity:.55}
+.cal-day:focus-visible{outline:2px solid var(--color-fg);outline-offset:-2px}
+.cal-day.over{outline:2px dashed var(--color-fg);outline-offset:-3px}
+.cal-dh{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--color-fg-muted);font-variant-numeric:tabular-nums}
+.cal-day.today .cal-dn{background:var(--color-fg);color:var(--color-bg);border-radius:999px;padding:0 7px}
+.cal-add{all:unset;cursor:pointer;opacity:0;padding:0 6px;border-radius:4px;color:var(--color-fg)}
+.cal-day:hover .cal-add,.cal-add:focus-visible{opacity:1}
+.cal-add:focus-visible{outline:2px solid var(--color-fg)}
+.cal-chip{display:flex;flex-direction:column;min-width:0;font-size:12px;line-height:1.3;padding:3px 6px;border-radius:5px;border-left:3px solid var(--z);background:color-mix(in srgb,var(--z) 14%,var(--color-bg));cursor:pointer}
+.cal-chip b{font-weight:var(--cds-font-weight-medium);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cal-chip .s{color:var(--color-fg-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cal-chip .s.w{white-space:normal}
+.cal-chip.plan{background:var(--color-bg);border:1px dashed var(--z);border-left:3px solid var(--z);cursor:grab}
+.cal-chip.plan.met{background:color-mix(in srgb,var(--z) 8%,var(--color-bg))}
+.cal-chip.plan.missed{opacity:.6}
+.cal-chip.lift{--z:var(--color-fg-muted)}
+.cal-wk{display:flex;flex-direction:column;gap:3px;padding:6px 8px;font-size:12px;color:var(--color-fg-muted);background:var(--color-panel);border-right:1px solid var(--color-border-line);border-bottom:1px solid var(--color-border-line);min-width:0}
+.cal-wk b{color:var(--color-fg);font-weight:var(--cds-font-weight-medium);font-variant-numeric:tabular-nums}
+.cal-wk .tb-btn{margin-top:auto;align-self:flex-start;padding:3px 8px}
+.cal-wk.wide{flex-direction:row;flex-wrap:wrap;align-items:center;gap:var(--cds-gap-md);border:1px solid var(--color-border-line);border-radius:10px;padding:10px 12px}
+.cal-wk.wide .tb-btn{margin:0 0 0 auto}
+.cal-wk-focus{color:var(--color-fg);white-space:normal}
+.cal-warn{color:var(--color-bad)}
+.cal-modal{position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.4);display:flex;justify-content:center;align-items:flex-start;padding:5vh 12px;overflow:auto}
+.cal-modal[hidden]{display:none}
+.cal-sheet{width:min(48rem,100%);background:var(--color-bg);color:var(--color-fg);border:1px solid var(--color-border-line);border-radius:14px;box-shadow:var(--cds-shadow-popover);padding:var(--cds-pad-lg);display:flex;flex-direction:column;gap:var(--cds-gap-md);font-size:var(--cds-font-size-body)}
+.cal-sheet h3{margin:0;font-size:var(--cds-font-size-heading);font-weight:var(--cds-font-weight-medium)}
+.cal-sh-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:var(--cds-gap-sm)}
+.cal-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:var(--cds-gap-sm)}
+.cal-form .wide{grid-column:span 2}
+.cal-sheet label,.cal-fl{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--color-fg-muted)}
+.cal-sheet input,.cal-sheet select,.cal-sheet textarea{font:inherit;font-size:14px;padding:7px 9px;border:1px solid var(--color-border-line);border-radius:9px;background:var(--color-bg);color:var(--color-fg);min-width:0}
+.cal-sheet textarea{min-height:4.5rem;resize:vertical}
+.cal-steps-ed{display:flex;flex-direction:column;gap:var(--cds-gap-sm)}
+.cal-step{display:flex;flex-wrap:wrap;align-items:flex-end;gap:6px;padding:8px;border:1px solid var(--color-border-line);border-left:3px solid var(--z);border-radius:9px}
+.cal-step label{gap:2px}
+.cal-step-x{display:flex;gap:4px;margin-left:auto}
+.cal-step-x .tb-btn{padding:4px 8px}
+.cal-step-txt{flex-basis:100%;font-size:12px;color:var(--color-fg-muted)}
+.cal-sum{font-size:12px;color:var(--color-fg-muted);line-height:1.5;font-variant-numeric:tabular-nums}
+.cal-acts{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+.cal-acts.left{justify-content:flex-start}
+.cal-copy{display:flex;flex-wrap:wrap;align-items:flex-end;gap:var(--cds-gap-sm)}
+.cal-wklist{margin:0;padding-left:1.1rem;font-size:12px;line-height:1.6}
+.cal-dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:0;font-size:13px}
+.cal-dl dt{color:var(--color-fg-muted)}
+.cal-dl dd{margin:0;font-variant-numeric:tabular-nums}
+@media (max-width:760px){.cal-g{grid-template-columns:repeat(7,minmax(0,1fr))}.cal-wk{grid-column:1/-1;flex-direction:row;flex-wrap:wrap;gap:10px}.cal-day{min-height:4.5rem;padding:3px}.cal-chip .s{display:none}.cal-chip{padding:2px 3px}.cal-g.week{grid-template-columns:1fr}.cal-g.week .cal-day{min-height:5rem}.cal-g.week .cal-h{display:none}.cal-g.week .cal-chip .s{display:block}.cal-form .wide{grid-column:auto}}
+.cal-pct{font-weight:600;font-variant-numeric:tabular-nums}
+.cal-pct.met{color:var(--color-ok)}
+.cal-pct.partial{color:var(--color-warn)}
+.cal-pct.missed{color:var(--color-bad)}
+.cal-chip.plan.partial{background:color-mix(in srgb,var(--color-warn) 8%,var(--color-bg))}
+.cal-chip.plan.met{border-style:solid}
+
+/* merged plan + actual */
+.cal-ct{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0}
+.cal-ct b{min-width:0}
+.cal-chip.merged .cal-pct{flex:0 0 auto;font-size:10.5px;padding:1px 6px;border-radius:999px;line-height:1.4}
+.cal-chip .cal-pct.met{background:color-mix(in srgb,var(--color-ok) 16%,transparent)}
+.cal-chip .cal-pct.partial{background:color-mix(in srgb,var(--color-warn) 18%,transparent)}
+.cal-chip .cal-pct.missed{background:color-mix(in srgb,var(--color-bad) 14%,transparent);font-size:10.5px;padding:1px 6px;border-radius:999px}
+.cal-chip .s.pl{font-size:11px;opacity:.85}
+.cal-chip .s.pl::before{content:"Plan  ";font-weight:600;letter-spacing:.02em}
+.cal-chip.plan.missed{opacity:.65;border-color:var(--color-bad);border-left-color:var(--color-bad)}
+.cal-chip{transition:transform .12s,box-shadow .12s}
+.cal-chip:hover{transform:translateY(-1px);box-shadow:0 4px 12px -8px rgba(0,0,0,.45)}
+.cal-planbox{display:flex;flex-direction:column;gap:3px;padding:12px 14px;margin:6px 0 12px;border-radius:10px;border:1px solid var(--color-border-line);background:color-mix(in srgb,var(--color-fg) 4%,transparent);font-size:13px}
+.cal-planbox .s{color:var(--color-fg-muted)}
+.cal-pct.big{font-size:12px;padding:2px 8px;border-radius:999px}
+.cal-pct.big.met{background:color-mix(in srgb,var(--color-ok) 16%,transparent)}
+.cal-pct.big.partial{background:color-mix(in srgb,var(--color-warn) 18%,transparent)}
+.cal-pct.big.missed{background:color-mix(in srgb,var(--color-bad) 14%,transparent)}
+@media (max-width:760px){.cal-chip.merged .cal-pct{font-size:9px;padding:0 3px}.cal-chip .s.pl{display:none}}
