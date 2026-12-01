@@ -5,8 +5,8 @@
 // coros: COROS sync / watch push needs a server and a COROS developer app; see README.
 window.GriffinConfig = {
   firebase: {
-    apiKey: '',            // from Firebase console > Project settings > Your apps (web app). Sign-in stays off until this is set.
-    appId: '',             // same place, looks like 1:557861384544:web:...
+    apiKey: 'AIzaSyCASzIxiQdPsqZ0GiCu9OUsFwvgt7m86Ww',
+    appId: '1:557861384544:web:b933b0b09f23586fd92e05',
     authDomain: 'griffin-c9695.firebaseapp.com',
     projectId: 'griffin-c9695',
     messagingSenderId: '557861384544'
