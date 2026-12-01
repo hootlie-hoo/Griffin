@@ -23,7 +23,7 @@
   ].map(([title, spec, labels]) => ({ title, blocks: spec.split(';').map((b, i) => ({ label: labels[i] || '', items: b.split(',').map(id => ({ ex: id, sets: 3, reps: i === 0 && labels[0] === WU ? '5' : '', load: '', note: '' })) })) }));
 
   // ---------- builder state ----------
-  let B = blank(); let F = { q: '', m: 0, e: 0 }; let swap = null; // swap = {bi, ii} when replacing an exercise
+  let B = blank(); let F = { q: '', m: 0, e: 0 }; let swap = null; let lastAdd = ''; // swap = {bi, ii} when replacing an exercise
   function blank(date) { return { id: null, date: date || I.today(), title: '', notes: '', order: null, done: 0, extra: {}, tpl: null, blocks: [], active: null }; }
   const working = () => B.blocks.flatMap(b => b.label === WU ? [] : b.items);
   function autoName() { const m = LP.muscleSets(working()); const G = I.GROUPS; const hit = g => G.find(x => x[0] === g)[1].some(k => (m.get(k) || 0) >= 2); if (hit('Push') && hit('Pull') && hit('Legs')) return 'Full body'; const top = [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k]) => MNAME[k]); return top.length ? top.join(' + ') : 'Lift'; }
@@ -38,7 +38,8 @@
     const target = bi != null ? bi : B.active;
     if (target != null && B.blocks[target]) { const b = B.blocks[target]; it.sets = (b.items[0] && b.items[0].sets) || 3; b.items.push(it); }
     else { B.blocks.push({ label: '', items: [it] }); }
-    render(); flashLast(target != null ? target : B.blocks.length - 1);
+    const bi2 = target != null ? target : B.blocks.length - 1; lastAdd = 'Added ' + ex(id).name + ' to ' + blockName(bi2) + ' · ' + B.blocks.length + (B.blocks.length > 1 ? ' blocks' : ' block');
+    render(); flashLast(bi2);
   }
   function flashLast(bi) { requestAnimationFrame(() => { const el = $('lbx-canvas') && $('lbx-canvas').querySelectorAll('.lbx-block')[bi]; if (el) { el.classList.add('pulse'); setTimeout(() => el.classList.remove('pulse'), 600); } }); }
 
@@ -58,7 +59,7 @@
     const head = $('lbx-libh');
     head.replaceChildren(swap ? h('div', { class: 'lbx-mode swap' }, h('span', { text: 'Replacing ' + ex(B.blocks[swap.bi].items[swap.ii].ex).name + ': tap the new exercise' }), h('button', { class: 'tb-btn', type: 'button', text: 'Cancel', onclick: () => { swap = null; render(); } }))
       : B.active != null && B.blocks[B.active] ? h('div', { class: 'lbx-mode' }, h('span', { text: 'Adding to ' + blockName(B.active) + '. Tap exercises to superset them.' }), h('button', { class: 'tb-btn', type: 'button', text: 'Done', onclick: () => { B.active = null; render(); } }))
-      : h('div', { class: 'lbx-mode idle', text: 'Tap an exercise to add it as a new block, or drag it onto a block to superset.' }));
+      : h('div', { class: 'lbx-mode idle' + (lastAdd ? ' added' : ''), text: lastAdd || 'Tap an exercise to add it as a new block, or drag it onto a block to superset.' }));
     const R = results(); const u = I.uses();
     el.replaceChildren(...(R.length ? R.map(x => { const b = h('button', { type: 'button', class: 'lbx-ex', draggable: true, onclick: () => addEx(x.id) },
       h('b', { text: x.name }), h('small', { text: [I.EQN[x.eq] || x.eq, x.pri.map(m => MNAME[m]).join(', ')].filter(Boolean).join(' · ') + (u.get(x.id) ? ' · done ' + u.get(x.id) + '×' : '') }));
@@ -323,7 +324,7 @@
     if (visible('lift-plan')) { wire(); renderLib(); renderTpl(); if (!$('lbx-canvas').children.length || !B.blocks.length) renderCanvas(); }
     if (visible('lift-log')) { wireLog(); if (!G) renderGuided(); }
   }
-  dash.onData(() => { if (visible('lift-plan')) { renderTpl(); renderLib(); } if (visible('lift-log') && !G) renderGuided(); });
-  window.addEventListener('rf-tab', draw);
+  dash.onData(() => { if (visible('lift-plan')) { wire(); renderTpl(); renderLib(); if (!B.blocks.length) renderCanvas(); } if (visible('lift-log')) { wireLog(); if (!G) renderGuided(); } });
+  window.addEventListener('rf-tab', draw); setTimeout(draw, 0); window.addEventListener('hashchange', () => setTimeout(draw, 0));
   LP.edit = editIn; LP.repeat = repeat; LP.log = logIn; LP.build = () => B; LP.guided = () => G;
 })();
