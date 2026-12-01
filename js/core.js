@@ -27,29 +27,45 @@
   const pill = t => h('span', { class: 'pill', style: '--z:' + zc(t), text: t === 'E' ? 'Easy' : t });
   window.RF = { fp, pd, cleanAxis, grid, measure, fail, tipFor, showTip, esc, legend, h, fmtD, hms, zc, pill };
 
-  // Two-level nav: sport (Run / Lift) then a sub-nav per sport. Calendar and Recap are shared panes.
-  const LIFT_ONLY = ['lift-log', 'lift-plan', 'lift-muscles', 'lift-progress', 'lift-sessions'], RUN_ONLY = ['run-plan', 'fitness', 'races', 'log'];
-  const state = { sport: 'run', pane: 'calendar', last: { run: 'calendar', lift: 'lift-log' } };
-  const sportBtns = [...document.querySelectorAll('.rf-sport button')];
-  const navs = [...document.querySelectorAll('.rf-tabs')];
+  // Nav: Calendar | Run | Lift | Wellness. Run and Lift each have Overview / Plan / (Log) / Statistics; Statistics has its own row of views.
+  const STATS = { run: ['fitness', 'races', 'recap', 'log'], lift: ['lift-progress', 'lift-muscles', 'lift-sessions', 'recap'] };
+  const OWN = { run: ['run-home', 'run-plan', 'fitness', 'races', 'log'], lift: ['lift-home', 'lift-plan', 'lift-log', 'lift-progress', 'lift-muscles', 'lift-sessions'] };
+  const HOME = { run: 'run-home', lift: 'lift-home' };
+  const state = { top: 'calendar', sport: 'run', pane: 'calendar', last: { run: 'run-home', lift: 'lift-home' }, lastStats: { run: 'fitness', lift: 'lift-progress' } };
+  const mainBtns = [...document.querySelectorAll('.rf-main button')];
+  const navs = [...document.querySelectorAll('.rf-tabs')], statRows = [...document.querySelectorAll('.rf-stats')];
   const apply = () => {
-    sportBtns.forEach(b => b.setAttribute('aria-selected', String(b.dataset.sport === state.sport)));
-    navs.forEach(n => { n.hidden = n.dataset.sport !== state.sport; n.querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.pane === state.pane))); });
-    document.querySelectorAll('[data-sport-show]').forEach(el => { el.hidden = el.dataset.sportShow !== state.sport; });
+    const inSport = state.top === 'run' || state.top === 'lift';
+    const isStats = inSport && STATS[state.sport].includes(state.pane);
+    mainBtns.forEach(b => b.setAttribute('aria-selected', String(b.dataset.top === state.top)));
+    navs.forEach(n => { n.hidden = !inSport || n.dataset.sport !== state.sport; n.querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.pane === 'stats' ? isStats : b.dataset.pane === state.pane))); });
+    statRows.forEach(r => { r.hidden = !isStats || r.dataset.stats !== state.sport; r.querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.pane === state.pane))); });
     document.querySelectorAll('.rf-pane').forEach(p => { p.hidden = p.id !== state.pane; });
-    document.documentElement.dataset.sport = state.sport;
+    document.documentElement.dataset.sport = state.sport; document.documentElement.dataset.top = state.top;
     window.dispatchEvent(new Event('rf-tab'));
   };
   const show = (id, sport) => {
-    if (!sport) sport = LIFT_ONLY.includes(id) ? 'lift' : RUN_ONLY.includes(id) ? 'run' : state.sport;
-    state.sport = sport; state.pane = id; state.last[sport] = id; apply();
+    if (id === 'calendar' || id === 'wellness') { state.top = id; state.pane = id; apply(); return; }
+    if (id === 'run' || id === 'lift') { sport = id; id = state.last[id] || HOME[id]; }
+    if (!sport) sport = OWN.lift.includes(id) ? 'lift' : OWN.run.includes(id) ? 'run' : state.sport;
+    if (!document.getElementById(id)) id = HOME[sport];
+    state.top = sport; state.sport = sport; state.pane = id; state.last[sport] = id; if (STATS[sport].includes(id)) state.lastStats[sport] = id; apply();
   };
-  const link = () => dash.setLink(state.sport + '/' + state.pane);
-  sportBtns.forEach(b => b.addEventListener('click', () => { show(state.last[b.dataset.sport], b.dataset.sport); link(); }));
-  navs.forEach(n => n.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { show(b.dataset.pane, n.dataset.sport); link(); })));
-  const fromHash = () => { const [a, b] = location.hash.slice(1).split('/'); if (b && document.getElementById(b)) show(b, a === 'lift' ? 'lift' : 'run'); else if (a && document.getElementById(a) && document.getElementById(a).classList.contains('rf-pane')) show(a); else apply(); };
+  const link = () => dash.setLink(state.top === 'calendar' || state.top === 'wellness' ? state.top : state.sport + '/' + state.pane);
+  mainBtns.forEach(b => b.addEventListener('click', () => { show(b.dataset.top); link(); }));
+  navs.forEach(n => n.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { const sp = n.dataset.sport; show(b.dataset.pane === 'stats' ? state.lastStats[sp] : b.dataset.pane, sp); link(); })));
+  statRows.forEach(r => r.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { show(b.dataset.pane, r.dataset.stats); link(); })));
+  document.addEventListener('click', e => { const g = e.target.closest && e.target.closest('[data-go]'); if (!g) return; const sp = g.closest('#lift-home') ? 'lift' : g.closest('#run-home') ? 'run' : undefined; show(g.dataset.go, sp); link(); const nav = document.querySelector('.rf-nav'); if (nav) nav.scrollIntoView({ block: 'nearest' }); });
+  const fromHash = () => {
+    const [a, b] = location.hash.slice(1).split('/');
+    if ((a === 'run' || a === 'lift') && b && document.getElementById(b)) show(b, a);
+    else if (a === 'run' || a === 'lift') show(a);
+    else if (a && document.getElementById(a) && document.getElementById(a).classList.contains('rf-pane')) show(a);
+    else apply();
+  };
   fromHash(); window.addEventListener('hashchange', fromHash);
   window.RF.sport = () => state.sport;
+  window.RF.top = () => state.top;
   window.RF.show = (id, sport) => { show(id, sport); link(); const nav = document.querySelector('.rf-nav'); if (nav) nav.scrollIntoView({ block: 'nearest' }); };
   let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => dash.touch(), 150); });
 

@@ -13,59 +13,98 @@
 <title>Griffin</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Spectral:wght@400;500&display=swap">
-<link rel="stylesheet" href="tokens.css?v=1796160869">
-<link rel="stylesheet" href="app.css?v=1796160869">
-<link rel="stylesheet" href="calendar.css?v=1796160869">
-<link rel="stylesheet" href="liftplan.css?v=1796160869">
-<link rel="stylesheet" href="griffin.css?v=1796160869">
+<link rel="stylesheet" href="tokens.css?v=1796161325">
+<link rel="stylesheet" href="app.css?v=1796161325">
+<link rel="stylesheet" href="calendar.css?v=1796161325">
+<link rel="stylesheet" href="liftplan.css?v=1796161325">
+<link rel="stylesheet" href="griffin.css?v=1796161325">
 </head>
 <body>
 <div id="dash-root">
 <div class="rf">
   <header class="hx" id="top">
-    <div>
-      <p class="eyebrow">Griffin</p>
-      <h1 data-sport-show="run">Running, start to finish line</h1>
-      <h1 data-sport-show="lift" hidden>Strength, rep by rep</h1>
-      <p class="hx-lede dash-skeleton" data-hero="lede.value" data-sport-show="run">&mdash;</p>
-      <p class="hx-lede" id="lx-lede" data-sport-show="lift" hidden>&mdash;</p>
+    <div class="hx-head">
+      <div>
+        <p class="eyebrow">Griffin · <span id="wk-range">this week</span></p>
+        <h1>This week</h1>
+        <p class="hx-lede" id="wk-lede">&mdash;</p>
+      </div>
     </div>
-    <div class="hx-tiles" data-sport-show="run">
-      <div class="st"><span class="lab">Miles this year</span><span class="val"><span class="dash-skeleton" data-hero="ytd.value">&mdash;</span><small>mi</small></span><span class="det dash-skeleton" data-hero="ytd.detail">&mdash;</span></div>
-      <div class="st"><span class="lab">Last 4 weeks</span><span class="val"><span class="dash-skeleton" data-hero="l4w.value">&mdash;</span><small>mi/wk</small></span><span class="det dash-skeleton" data-hero="l4w.detail">&mdash;</span></div>
-      <div class="st"><span class="lab">Fitness</span><span class="val"><span class="dash-skeleton" data-hero="ctl.value">&mdash;</span></span><span class="det dash-skeleton" data-hero="ctl.detail">&mdash;</span></div>
-      <div class="st"><span class="lab">Latest race VDOT</span><span class="val"><span class="dash-skeleton" data-hero="vdot.value">&mdash;</span></span><span class="det dash-skeleton" data-hero="vdot.detail">&mdash;</span></div>
-    </div>
-    <div class="hx-tiles" id="lx-hero" data-sport-show="lift" hidden></div>
+    <div class="hx-tiles wk-tiles" id="wk-tiles"></div>
   </header>
 
   <nav class="rf-nav" aria-label="Sections">
-    <div class="rf-sport" role="tablist" aria-label="Sport">
-      <button role="tab" type="button" data-sport="run" aria-selected="true">Run</button>
-      <button role="tab" type="button" data-sport="lift" aria-selected="false">Lift</button>
+    <div class="rf-main" role="tablist" aria-label="Main">
+      <button role="tab" type="button" data-top="calendar">Calendar</button>
+      <button role="tab" type="button" data-top="run">Run</button>
+      <button role="tab" type="button" data-top="lift">Lift</button>
+      <button role="tab" type="button" data-top="wellness">Wellness</button>
     </div>
-    <div class="rf-tabs" data-sport="run" role="tablist" aria-label="Run sections">
-      <button role="tab" type="button" data-pane="calendar">Calendar</button>
+    <div class="rf-tabs" data-sport="run" role="tablist" aria-label="Run sections" hidden>
+      <button role="tab" type="button" data-pane="run-home">Overview</button>
       <button role="tab" type="button" data-pane="run-plan">Plan</button>
-      <button role="tab" type="button" data-pane="fitness">Fitness</button>
-      <button role="tab" type="button" data-pane="wellness">Wellness</button>
-      <button role="tab" type="button" data-pane="races">Races &amp; blocks</button>
-      <button role="tab" type="button" data-pane="recap">Recap</button>
-      <button role="tab" type="button" data-pane="log">Log</button>
+      <button role="tab" type="button" data-pane="stats">Statistics</button>
     </div>
     <div class="rf-tabs" data-sport="lift" role="tablist" aria-label="Lift sections" hidden>
-      <button role="tab" type="button" data-pane="lift-log">Log</button>
+      <button role="tab" type="button" data-pane="lift-home">Overview</button>
       <button role="tab" type="button" data-pane="lift-plan">Plan</button>
-      <button role="tab" type="button" data-pane="calendar">Calendar</button>
-      <button role="tab" type="button" data-pane="lift-muscles">Muscles</button>
-      <button role="tab" type="button" data-pane="lift-progress">Progress</button>
-      <button role="tab" type="button" data-pane="lift-sessions">Sessions</button>
-      <button role="tab" type="button" data-pane="wellness">Wellness</button>
-      <button role="tab" type="button" data-pane="recap">Recap</button>
+      <button role="tab" type="button" data-pane="lift-log">Log</button>
+      <button role="tab" type="button" data-pane="stats">Statistics</button>
     </div>
   </nav>
+  <div class="rf-stats" data-stats="run" role="tablist" aria-label="Run statistics" hidden>
+    <button role="tab" type="button" data-pane="fitness">Fitness</button>
+    <button role="tab" type="button" data-pane="races">Races &amp; blocks</button>
+    <button role="tab" type="button" data-pane="recap">Recap</button>
+    <button role="tab" type="button" data-pane="log">Activity log</button>
+  </div>
+  <div class="rf-stats" data-stats="lift" role="tablist" aria-label="Lift statistics" hidden>
+    <button role="tab" type="button" data-pane="lift-progress">Progress</button>
+    <button role="tab" type="button" data-pane="lift-muscles">Muscles</button>
+    <button role="tab" type="button" data-pane="lift-sessions">Sessions</button>
+    <button role="tab" type="button" data-pane="recap">Recap</button>
+  </div>
 
   <div class="cal-modal" id="cal-modal" hidden><div class="cal-sheet" id="cal-sheet" role="dialog" aria-modal="true" aria-label="Workout details"></div></div>
+
+  <section class="rf-pane" id="run-home" hidden>
+    <div class="hm-acts">
+      <button type="button" class="hm-act" data-go="run-plan"><span class="hm-k">Plan</span><span class="hm-t">Plan a run</span><span class="hm-d">Build a session step by step, save it to a day, and it goes to your watch.</span></button>
+      <button type="button" class="hm-act" data-go="fitness"><span class="hm-k">Statistics</span><span class="hm-t">View results and trends</span><span class="hm-d">Fitness and form, races and blocks, recap, every activity.</span></button>
+      <button type="button" class="hm-act" data-go="calendar"><span class="hm-k">Calendar</span><span class="hm-t">See the week</span><span class="hm-d">Everything planned and done, runs and lifts together.</span></button>
+    </div>
+    <div class="rf-card">
+      <div class="rf-card-h"><div><p class="eyebrow">Running</p><h3>At a glance</h3></div></div>
+      <p class="hx-lede dash-skeleton" data-hero="lede.value">&mdash;</p>
+      <div class="hx-tiles">
+        <div class="st"><span class="lab">Miles this year</span><span class="val"><span class="dash-skeleton" data-hero="ytd.value">&mdash;</span><small>mi</small></span><span class="det dash-skeleton" data-hero="ytd.detail">&mdash;</span></div>
+        <div class="st"><span class="lab">Last 4 weeks</span><span class="val"><span class="dash-skeleton" data-hero="l4w.value">&mdash;</span><small>mi/wk</small></span><span class="det dash-skeleton" data-hero="l4w.detail">&mdash;</span></div>
+        <div class="st"><span class="lab">Fitness</span><span class="val"><span class="dash-skeleton" data-hero="ctl.value">&mdash;</span></span><span class="det dash-skeleton" data-hero="ctl.detail">&mdash;</span></div>
+        <div class="st"><span class="lab">Latest race VDOT</span><span class="val"><span class="dash-skeleton" data-hero="vdot.value">&mdash;</span></span><span class="det dash-skeleton" data-hero="vdot.detail">&mdash;</span></div>
+      </div>
+    </div>
+    <div class="hm-cols">
+      <div class="rf-card"><div class="rf-card-h"><div><p class="eyebrow">Next 7 days</p><h3>Coming up</h3></div></div><div class="hm-list" id="rh-next"></div></div>
+      <div class="rf-card"><div class="rf-card-h"><div><p class="eyebrow">Latest</p><h3>Recent runs</h3></div></div><div class="hm-list" id="rh-recent"></div></div>
+    </div>
+  </section>
+
+  <section class="rf-pane" id="lift-home" hidden>
+    <div class="hm-acts">
+      <button type="button" class="hm-act" data-go="lift-plan"><span class="hm-k">Plan</span><span class="hm-t">Plan a session</span><span class="hm-d">Tap exercises to build it, superset them, save to a day or as a template.</span></button>
+      <button type="button" class="hm-act" data-go="lift-log"><span class="hm-k">Log</span><span class="hm-t">Log a session</span><span class="hm-d">Open today's workout and it walks you round by round.</span></button>
+      <button type="button" class="hm-act" data-go="lift-progress"><span class="hm-k">Statistics</span><span class="hm-t">View trends</span><span class="hm-d">Progress by lift, sets by muscle, every session.</span></button>
+    </div>
+    <div class="rf-card">
+      <div class="rf-card-h"><div><p class="eyebrow">Strength</p><h3>At a glance</h3></div></div>
+      <p class="hx-lede" id="lx-lede">&mdash;</p>
+      <div class="hx-tiles" id="lx-hero"></div>
+    </div>
+    <div class="hm-cols">
+      <div class="rf-card"><div class="rf-card-h"><div><p class="eyebrow">Next 7 days</p><h3>Coming up</h3></div></div><div class="hm-list" id="lh-next"></div></div>
+      <div class="rf-card"><div class="rf-card-h"><div><p class="eyebrow">Latest</p><h3>Recent sessions</h3></div></div><div class="hm-list" id="lh-recent"></div></div>
+    </div>
+  </section>
 
   <section class="rf-pane" id="calendar">
     <div class="rf-card">
@@ -356,25 +395,26 @@
   <form class="co-f" id="co-form"><textarea id="co-in" rows="1" placeholder="Plan or change a session&hellip;" aria-label="Message"></textarea><button class="tb-btn primary" type="submit">Send</button></form>
 </div>
 
-<script src="js/d3.min.js?v=1796160869"></script>
-<script src="js/config.js?v=1796160869"></script>
-<script src="js/store.js?v=1796160869"></script>
-<script src="js/cloud.js?v=1796160869"></script>
-<script src="js/ai.js?v=1796160869"></script>
-<script src="js/dash.js?v=1796160869"></script>
-<script src="js/core.js?v=1796160869"></script>
-<script src="js/calcs.js?v=1796160869"></script>
-<script src="js/calendar.js?v=1796160869"></script>
-<script src="js/trends.js?v=1796160869"></script>
-<script src="js/recap.js?v=1796160869"></script>
-<script src="js/races.js?v=1796160869"></script>
-<script src="js/log.js?v=1796160869"></script>
-<script src="js/lift.js?v=1796160869"></script>
-<script src="js/exlib.js?v=1796160869"></script>
-<script src="js/liftplan.js?v=1796160869"></script><script src="js/liftflow.js?v=1796160869"></script><script src="js/wellness.js?v=1796160869"></script><script src="js/coros.js?v=1796160869"></script>
-<script src="js/runplan.js?v=1796160869"></script>
-<script src="js/backup.js?v=1796160869"></script>
-<script src="js/setup.js?v=1796160869"></script>
-<script src="js/coach.js?v=1796160869"></script>
+<script src="js/d3.min.js?v=1796161325"></script>
+<script src="js/config.js?v=1796161325"></script>
+<script src="js/store.js?v=1796161325"></script>
+<script src="js/cloud.js?v=1796161325"></script>
+<script src="js/ai.js?v=1796161325"></script>
+<script src="js/dash.js?v=1796161325"></script>
+<script src="js/core.js?v=1796161325"></script>
+<script src="js/calcs.js?v=1796161325"></script>
+<script src="js/calendar.js?v=1796161325"></script>
+<script src="js/trends.js?v=1796161325"></script>
+<script src="js/recap.js?v=1796161325"></script>
+<script src="js/races.js?v=1796161325"></script>
+<script src="js/log.js?v=1796161325"></script>
+<script src="js/lift.js?v=1796161325"></script>
+<script src="js/exlib.js?v=1796161325"></script>
+<script src="js/liftplan.js?v=1796161325"></script><script src="js/liftflow.js?v=1796161325"></script><script src="js/wellness.js?v=1796161325"></script><script src="js/coros.js?v=1796161325"></script>
+<script src="js/runplan.js?v=1796161325"></script>
+<script src="js/backup.js?v=1796161325"></script>
+<script src="js/setup.js?v=1796161325"></script>
+<script src="js/home.js?v=1796161325"></script>
+<script src="js/coach.js?v=1796161325"></script>
 </body>
 </html>
