@@ -81,7 +81,7 @@
   // ---- header + sign-in gate ----
   document.addEventListener('DOMContentLoaded', () => {});
   ready.then(user => {
-    const top = document.querySelector('.hx'); const { h } = window.RF || {}; if (!top || !h) return;
+    const top = document.getElementById('hx-actions') || document.querySelector('.hx'); const { h } = window.RF || {}; if (!top || !h) return;
     if (!state.enabled) return;
     const box = h('div', { class: 'gc-acct' });
     if (user) box.append(h('span', { class: 'gc-who', text: user.email || user.displayName || 'Signed in' }), h('button', { class: 'tb-btn', type: 'button', text: 'Sign out', onclick: signOut }));

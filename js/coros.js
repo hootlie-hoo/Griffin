@@ -73,7 +73,7 @@
   }
   async function rpc(method, params, notify) {
     const tok = await access(); const id = notify ? undefined : rid++;
-    const headers = { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', Authorization: 'Bearer ' + tok, 'MCP-Protocol-Version': '2025-06-18' };
+    const headers = { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', Authorization: 'Bearer ' + tok, 'MCP-Protocol-Version': '2025-06-18', 'Accept-Language': 'en-US,en;q=0.9' };
     if (session) headers['Mcp-Session-Id'] = session;
     const r = await fetch(MCP, { method: 'POST', headers, body: JSON.stringify({ jsonrpc: '2.0', method, ...(params ? { params } : {}), ...(notify ? {} : { id }) }) });
     const sid = r.headers.get('mcp-session-id'); if (sid) session = sid;
@@ -204,7 +204,7 @@
   // ---- header: Connect / Refresh ----
   let msgEl = null; const flash = t => { if (msgEl) msgEl.textContent = t; };
   function paintHeader() {
-    const top = document.querySelector('.hx'); if (!top) return;
+    const top = document.getElementById('hx-actions') || document.querySelector('.hx'); if (!top) return;
     let box = document.getElementById('cx'); if (!box) { box = h('div', { class: 'cx', id: 'cx' }); top.appendChild(box); }
     msgEl = h('span', { class: 'cx-msg', 'aria-live': 'polite' });
     if (load()) {

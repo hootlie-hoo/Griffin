@@ -151,7 +151,7 @@
 
   // ---------- header button + empty state ----------
   const btn = h('button', { class: 'tb-btn gf-gear', type: 'button', text: 'Settings', onclick: () => open() });
-  const top = document.querySelector('.hx'); if (top) top.appendChild(btn);
+  const top = document.getElementById('hx-actions') || document.querySelector('.hx'); if (top) top.appendChild(btn);
   const empty = h('div', { class: 'gf-empty', hidden: true },
     h('div', null, h('p', { class: 'eyebrow', text: 'Welcome to Griffin' }), h('h2', { text: 'Load your training history to get started' }),
       h('p', { class: 'rf-note', text: 'Drop in a watch export (COROS, Garmin or any .fit files), add a recent race, and Griffin builds your calendar, fitness curve, race history and lifting progress. It all runs in your browser; nothing is uploaded.' })),
