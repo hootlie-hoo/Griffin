@@ -38,8 +38,11 @@
   const TAB_OF = { calendar: 'calendar', plan: 'plan-home', 'plan-home': 'plan-home', trends: 'trends-home', 'trends-home': 'trends-home', wellness: 'wellness', run: 'trends-home', lift: 'trends-home', 'run-home': 'trends-home', 'lift-home': 'trends-home' };
   const SPORT_OF = { run: 'run', 'run-home': 'run', 'run-plan': 'run', fitness: 'run', races: 'run', log: 'run', lift: 'lift', 'lift-home': 'lift', 'lift-plan': 'lift', 'lift-log': 'lift', 'lift-progress': 'lift', 'lift-muscles': 'lift', 'lift-sessions': 'lift' };
   const TITLE = { 'run-plan': 'Plan a run', 'lift-plan': 'Plan a lift', 'lift-log': 'Log a lift', fitness: 'Fitness and form', races: 'Races and blocks', recap: 'Recap', log: 'Activity log', 'lift-progress': 'Progress by lift', 'lift-muscles': 'Muscles', 'lift-sessions': 'Sessions', session: 'Session', integrations: 'Integrations' };
+  const SUBS = { run: ['overview', 'fitness', 'races', 'recap', 'log'], lift: ['overview', 'lift-progress', 'lift-muscles', 'lift-sessions', 'recap'] };
+  const isSub = (id, sp) => id !== 'overview' && SUBS[sp].includes(id);
   const HASH = { calendar: 'calendar', 'plan-home': 'plan', 'trends-home': 'trends', wellness: 'wellness' };
-  const state = { tab: 'calendar', sport: 'run', stack: [] };
+  const state = { tab: 'calendar', sport: 'run', stack: [], sub: { run: 'overview', lift: 'overview' } };
+  const trView = document.getElementById('tr-view');
   const mainBtns = [...document.querySelectorAll('.rf-main button')];
   const gs = document.getElementById('gs'), gsBody = document.getElementById('gs-body'), gsTitle = document.getElementById('gs-title'), gsPrev = document.getElementById('gs-prev');
   const homes = new Map(); // pane id -> placeholder comment where it lives in the page
@@ -47,12 +50,17 @@
   const park = id => { const el = pane(id); if (!el || homes.has(id)) return; const mark = document.createComment('home:' + id); el.parentNode.insertBefore(mark, el); homes.set(id, mark); };
   const unpark = id => { const el = pane(id), mark = homes.get(id); if (el && mark && el.parentNode !== mark.parentNode) mark.parentNode.insertBefore(el, mark.nextSibling); if (el) el.hidden = true; };
   const sheetId = () => state.stack[state.stack.length - 1] || null;
-  const link = () => { const sh = sheetId(); dash.setLink(HASH[state.tab] + (state.tab === 'trends-home' ? '/' + state.sport : '') + (sh ? '/' + sh : '')); };
+  const link = () => { const sh = sheetId(); const sb = state.tab === 'trends-home' && state.sub[state.sport] !== 'overview' ? '/' + state.sub[state.sport] : ''; dash.setLink(HASH[state.tab] + (state.tab === 'trends-home' ? '/' + state.sport + sb : '') + (sh ? '/' + sh : '')); };
   const apply = () => {
     mainBtns.forEach(b => b.setAttribute('aria-selected', String(TAB_OF[b.dataset.top] === state.tab)));
-    document.querySelectorAll('.rf-pane').forEach(p => { if (!state.stack.includes(p.id)) p.hidden = p.id !== state.tab; });
+    // Trends: the chosen sub view lives inline under the fixed Run / Lift bar
+    const cur = state.tab === 'trends-home' ? state.sub[state.sport] : 'overview';
+    [...new Set([...SUBS.run, ...SUBS.lift])].filter(id => id !== 'overview' && id !== cur && !state.stack.includes(id)).forEach(id => { const el = pane(id); if (el && trView && el.parentNode === trView) unpark(id); });
+    if (cur !== 'overview' && trView && pane(cur) && !state.stack.includes(cur)) { park(cur); if (pane(cur).parentNode !== trView) trView.appendChild(pane(cur)); }
+    document.querySelectorAll('.rf-pane').forEach(p => { if (!state.stack.includes(p.id)) p.hidden = p.id !== state.tab && !(p.id === cur && cur !== 'overview'); });
+    document.querySelectorAll('.tr-sub').forEach(row => { row.hidden = row.dataset.subSport !== state.sport; row.querySelectorAll('[data-sub]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.sub === state.sub[state.sport]))); });
     document.querySelectorAll('[data-sport-pick]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.sportPick === state.sport)));
-    const rh = pane('run-home'), lh = pane('lift-home'); if (rh) rh.hidden = state.sport !== 'run'; if (lh) lh.hidden = state.sport !== 'lift';
+    const rh = pane('run-home'), lh = pane('lift-home'); if (rh) rh.hidden = state.sport !== 'run' || cur !== 'overview'; if (lh) lh.hidden = state.sport !== 'lift' || cur !== 'overview';
     const sh = sheetId();
     if (gs) {
       gs.hidden = !sh; document.body.classList.toggle('gs-on', !!sh);
@@ -74,6 +82,7 @@
     if (!id) return;
     if (sport === 'run' || sport === 'lift') state.sport = sport; else if (SPORT_OF[id]) state.sport = SPORT_OF[id];
     if (TAB_OF[id]) { if (state.stack.length) closeAll(); state.tab = TAB_OF[id]; apply(); return; }
+    if (isSub(id, state.sport) || (sport == null && !SPORT_OF[id] && isSub(id, state.sport === 'run' ? 'lift' : 'run') && (state.sport = state.sport === 'run' ? 'lift' : 'run'))) { if (state.stack.length) closeAll(); state.tab = 'trends-home'; state.sub[state.sport] = id; apply(); (document.scrollingElement && (document.scrollingElement.scrollTop = 0)); return; }
     if (pane(id)) openSheet(id);
   };
   // history: the phone's Back closes the top sheet
@@ -82,16 +91,17 @@
   const back = () => { if (state.stack.length) history.back(); };
   if (gs) { document.getElementById('gs-x').addEventListener('click', () => { const n = state.stack.length; if (!n) return; skip += 1; closeAll(); link(); history.go(-n); }); document.getElementById('gs-scrim').addEventListener('click', back); gsPrev.addEventListener('click', back); }
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && state.stack.length && !document.querySelector('.cal-modal:not([hidden]), .gf-modal:not([hidden])')) back(); });
-  mainBtns.forEach(b => b.addEventListener('click', () => { const n = state.stack.length; if (n) { skip += 1; closeAll(); history.go(-n); } show(b.dataset.top); link(); scrollTo(0, 0); }));
+  mainBtns.forEach(b => b.addEventListener('click', () => { const n = state.stack.length; if (n) { skip += 1; closeAll(); history.go(-n); } show(b.dataset.top); link(); (document.scrollingElement && (document.scrollingElement.scrollTop = 0)); }));
   document.addEventListener('click', e => {
     const sp = e.target.closest && e.target.closest('[data-sport-pick]'); if (sp) { state.sport = sp.dataset.sportPick; apply(); link(); return; }
+    const sb = e.target.closest && e.target.closest('[data-sub]'); if (sb) { state.sub[state.sport] = sb.dataset.sub; apply(); link(); const bar = document.querySelector('.tr-bar'); if (bar && bar.getBoundingClientRect().top <= 1) bar.scrollIntoView({ block: 'start' }); return; }
     const g = e.target.closest && e.target.closest('[data-go]'); if (!g) return; show(g.dataset.go, g.dataset.sp); link();
   });
   const fromHash = () => {
     const [a, b, c] = location.hash.slice(1).split('/');
     if ((a === 'run' || a === 'lift') && b && TAB_OF[b] && b !== 'run-home' && b !== 'lift-home') { state.sport = a; state.tab = TAB_OF[b]; apply(); return; }
-    if (a === 'run' || a === 'lift') { state.sport = a; state.tab = 'trends-home'; if (b && pane(b) && !TAB_OF[b]) { apply(); openSheet(b, false); return; } apply(); return; } // older links
-    if (TAB_OF[a]) { state.tab = TAB_OF[a]; if (b === 'run' || b === 'lift') state.sport = b; const sh = (b === 'run' || b === 'lift') ? c : b; apply(); if (sh && pane(sh) && !TAB_OF[sh] && sh !== 'session') openSheet(sh, false); return; }
+    if (a === 'run' || a === 'lift') { state.sport = a; state.tab = 'trends-home'; if (b && isSub(b, a)) { state.sub[a] = b; apply(); return; } if (b && pane(b) && !TAB_OF[b]) { apply(); openSheet(b, false); return; } apply(); return; } // older links
+    if (TAB_OF[a]) { state.tab = TAB_OF[a]; if (b === 'run' || b === 'lift') state.sport = b; let sh = (b === 'run' || b === 'lift') ? c : b; if (state.tab === 'trends-home' && sh && isSub(sh, state.sport)) { state.sub[state.sport] = sh; sh = location.hash.slice(1).split('/')[3]; } apply(); if (sh && pane(sh) && !TAB_OF[sh] && sh !== 'session') openSheet(sh, false); return; }
     if (a && pane(a)) { show(a); return; }
     apply();
   };
