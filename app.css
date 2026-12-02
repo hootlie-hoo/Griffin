@@ -570,3 +570,7 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;font-f
 .cal-nav h3,.gf-head h2,.gf-empty h2,.dt-head h2,.rx-head h2,.hm-t,.co-h b,.lr-row b,.rx-race .t{font-weight:650;letter-spacing:-.02em}
 .st .val,.rf-kpi .val,.rc .tm,.bc .tm,.lp-v span,.rx-num,.sd-kv{font-weight:650;letter-spacing:-.025em;font-variant-numeric:tabular-nums}
 .hx h1:not(.hx-wk-t){font-weight:650;letter-spacing:-.025em}
+.sd-typerow{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:0 0 var(--cds-gap-sm)}
+.sd-typerow label{display:flex;align-items:center;gap:8px;font-weight:600}
+.sd-type{font:inherit;padding:6px 10px;border-radius:8px;border:1px solid var(--color-border);background:var(--color-panel,inherit);color:inherit;min-height:36px}
+.sd-typerow .rf-note{margin:0}

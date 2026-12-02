@@ -179,26 +179,86 @@
       return { id: label, date, start, sport, activity: act, miles: mi.toFixed(2), duration_s: String(dur), pace_s: mi > 0.1 && sport === 'running' ? String(Math.round(dur / mi)) : '', avg_hr: g(/Avg HR:\s*(\d+)/) || '', max_hr: '', calories: g(/Calories:\s*(\d+)/) || '', ascent_m: '', _st: st };
     }).filter(Boolean);
   }
+  // Runs are classified from their laps with the same rules as a watch-file import (VDOT bands, Daniels points),
+  // so an interval day reads as intervals even though warm-up, jogs and cool-down pull the average pace down.
+  const PROV = 'Provisional';
+  let wk = null;
+  const classify = items => new Promise((res, rej) => {
+    wk = wk || new Worker('js/import-worker.js'); const w = wk;
+    const done = e => { const m = e.data; if (m.type === 'done') { w.removeEventListener('message', done); res(m.result); } else if (m.type === 'error') { w.removeEventListener('message', done); rej(new Error(m.message)); } };
+    w.addEventListener('message', done); w.postMessage({ type: 'classify', items, settings: GriffinStore.settings() });
+  });
+  const pj = t => { try { return JSON.parse(t); } catch (e) { const i = String(t).indexOf('{'); try { return i >= 0 ? JSON.parse(String(t).slice(i)) : null; } catch (e2) { return null; } } };
+  async function rawRun(rec) {
+    const j = pj(txt(await call('queryActivityLapData', { labelId: String(rec.id), sportType: rec._st })));
+    const G = t => ((j && j.lapGroups) || []).find(g => g.type === t);
+    let g = G(2); if (!g || g.laps.length < 2) g = G(10) || g; if (!g || !g.laps || !g.laps.length) throw new Error('no laps');
+    const laps = g.laps.map(l => ({ d: (+l.distance || 0) / 100, t: +l.time || 0, hr: +l.avgHr || 0 }));
+    const tot = ((G(-1) || {}).laps || [])[0];
+    const meters = tot && +tot.distance ? tot.distance / 100 : laps.reduce((x, l) => x + l.d, 0), t = tot && +tot.time ? +tot.time : laps.reduce((x, l) => x + l.t, 0);
+    // Easy-run figures from whole mile splits after the first (stands in for the watch file's "after 10 minutes").
+    let easy = null; const sp = G(10);
+    if (sp && sp.laps.length > 2) { const xs = sp.laps.slice(1).filter(l => +l.distance >= 150000 && +l.avgHr); const d = xs.reduce((x, l) => x + l.distance / 100, 0), tt = xs.reduce((x, l) => x + +l.time, 0); if (d > 1000) easy = { d, t: tt, h: xs.reduce((x, l) => x + l.avgHr * l.time, 0) }; }
+    return { id: String(rec.id), date: rec.date, meters, t, hr: +rec.avg_hr || (tot && +tot.avgHr) || 0, tread: rec._st === 101 ? 1 : 0, laps, easy };
+  }
+  // No laps available: fall back to the plan for that day, then to average pace. Marked provisional so the next refresh retries.
+  function guess(a) {
+    const pc = P().paces(), D = dash.data('plan'); const pl = ((D && D.data) || []).filter(p => p.date === a.date && (p.kind === 'run' || p.kind === 'race'));
+    for (const p of pl) { let dom = ''; try { dom = P().totals(P().parseSteps(p.steps), p.kind, pc).dom; } catch (e) {} if (dom && dom !== 'E') return [dom, 'from your plan']; }
+    const p = +a.pace_s; return [p && p <= pc.T * 1.03 ? 'T' : p && p <= pc.M * 1.02 ? 'M' : 'E', 'from average pace'];
+  }
   async function refresh() {
-    const A = dash.data('activities'); const acts = A && A.status === 'ok' ? A.data.slice() : [];
+    await GriffinStore.ready(); const acts = ((await GriffinStore.get('ds:activities')) || []).slice();
     const today = P().todayISO(); const lastD = acts.reduce((m, a) => a.date > m ? a.date : m, '') || new Date(Date.parse(today + 'T00:00:00Z') - 60 * 864e5).toISOString().slice(0, 10);
-    const from = new Date(Date.parse(lastD + 'T00:00:00Z') - 864e5).toISOString().slice(0, 10);
-    let recs; try { recs = parseRecords(txt(await call('querySportRecords', { startDate: ymd(from), endDate: ymd(today), limit: 50 }))); } catch (e) { return { ok: false, message: err(e) }; }
+    const runs = (await GriffinStore.get('ds:runs')) || [], reps = (await GriffinStore.get('ds:reps')) || [], daily = (await GriffinStore.get('ds:daily')) || [];
+    const isProv = r => /^(From COROS refresh, provisional|Provisional)/.test(r.work || '') && !+r.type_manual;
+    const prov = runs.filter(isProv);
+    const fromD = [lastD, ...prov.map(r => r.date)].reduce((m, d) => d < m ? d : m);
+    const from = new Date(Date.parse(fromD + 'T00:00:00Z') - 864e5).toISOString().slice(0, 10);
+    let recs; try { recs = parseRecords(txt(await call('querySportRecords', { startDate: ymd(from), endDate: ymd(today), limit: 100 }))); } catch (e) { return { ok: false, message: err(e) }; }
     const have = new Set(acts.map(a => String(a.id).split('_')[0]));
-    const fresh = recs.filter(r => !have.has(r.id)); if (!fresh.length) return { ok: true, message: 'Up to date. Nothing new on COROS since ' + fmtD(lastD, '%-d %b') + '.' };
-    const runs = (await GriffinStore.get('ds:runs')) || [], daily = (await GriffinStore.get('ds:daily')) || [], pc = P().paces();
+    const fresh = recs.filter(r => !have.has(r.id));
+    const recBy = new Map(recs.map(r => [r.id, r]));
+    const redo = prov.map(r => recBy.get(String(r.id).split('_')[0])).filter(Boolean);
+    if (!fresh.length && !redo.length) return { ok: true, message: 'Up to date. Nothing new on COROS since ' + fmtD(lastD, '%-d %b') + '.' };
     const blankRun = runs[0] ? Object.fromEntries(Object.keys(runs[0]).map(k => [k, ''])) : {};
     const blankAct = acts[0] ? Object.fromEntries(Object.keys(acts[0]).map(k => [k, ''])) : {};
-    const blankDay = daily[0] ? Object.fromEntries(Object.keys(daily[0]).map(k => [k, /date/.test(k) ? '' : '0'])) : {};
+    const DK = ['miles', 'meters', 'beats', 'm_mi', 't_mi', 'i_mi', 'r_mi', 'pts', 'q_pts', 'race_pts', 'lifts'];
+    const blankDay = Object.fromEntries([...(daily[0] ? Object.keys(daily[0]) : []), ...DK].map(k => [k, k === 'date' ? '' : '0']));
     const dd = new Map(daily.map(d => [d.date, d]));
-    fresh.forEach(r => {
-      const { _st, ...a } = r; acts.push({ ...blankAct, ...a });
-      if (a.sport === 'running' && +a.miles > 0) { const p = +a.pace_s; const type = p && p <= pc.T * 1.03 ? 'T' : p && p <= pc.M * 1.02 ? 'M' : 'E'; runs.push({ ...blankRun, id: a.id, date: a.date, type, miles: a.miles, avg_pace: p ? Math.floor(p / 60) + ':' + String(Math.round(p % 60)).padStart(2, '0') : '', avg_pace_s: a.pace_s, avg_hr: a.avg_hr, work: 'From COROS refresh, provisional type (no lap split)', treadmill: _st === 101 ? '1' : '0' }); }
-      const d = dd.get(a.date) || { ...blankDay, date: a.date }; if (a.sport === 'running') { d.miles = String(+(+(d.miles || 0) + +a.miles).toFixed(2)); if ('meters' in d) d.meters = String(Math.round(+(d.meters || 0) + +a.miles * 1609.344)); } if (a.sport === 'training' && 'lifts' in d) d.lifts = String(+(d.lifts || 0) + 1); dd.set(a.date, d);
+    const dayOf = d => { if (!dd.has(d)) dd.set(d, { ...blankDay, date: d }); return dd.get(d); };
+    const bump = (d, k, v) => { const o = dayOf(d); o[k] = String(Math.round(((+o[k] || 0) + v) * 100) / 100); };
+    fresh.forEach(r => { const { _st, ...a } = r; acts.push({ ...blankAct, ...a }); if (a.sport === 'training') bump(a.date, 'lifts', 1); });
+    const todo = [...fresh.filter(r => r.sport === 'running' && +r.miles > 0), ...redo];
+    const raws = await Promise.all(todo.map(r => rawRun(r).catch(e => { console.warn('laps', r.id, e); return null; })));
+    let out = []; const okRaw = raws.filter(Boolean);
+    if (okRaw.length) { try { out = await classify(okRaw); } catch (e) { console.warn('classify', e); } }
+    const byId = new Map(); okRaw.forEach((v, i) => { if (out[i]) byId.set(v.id, out[i]); });
+    let firm = 0, soft = 0; const names = [];
+    todo.forEach(r => {
+      const id = String(r.id), old = runs.findIndex(x => String(x.id).split('_')[0] === id), was = old >= 0 ? runs[old] : null;
+      const x = byId.get(id);
+      if (was) { runs.splice(old, 1); for (let i = reps.length - 1; i >= 0; i--) if (String(reps[i].run_id).split('_')[0] === id) reps.splice(i, 1); }
+      if (x) {
+        const row = { ...blankRun }; for (const k in x.run) row[k] = x.run[k] == null ? '' : String(x.run[k]); row.id = was ? was.id : id; runs.push(row);
+        x.reps.forEach(p => { const o = {}; for (const k in p) o[k] = p[k] == null ? '' : String(p[k]); reps.push(o); });
+        // A provisional row already counted its miles and meters; add the rest.
+        for (const k in x.add) if (!(was && (k === 'miles' || k === 'meters'))) bump(x.date, k, x.add[k]);
+        firm++; names.push((x.run.type === 'E' ? 'Easy' : x.run.type) + ' ' + fmtD(x.date, '%-d %b'));
+      } else if (!was) {
+        const [type, why] = guess(r), p = +r.pace_s;
+        runs.push({ ...blankRun, id, date: r.date, type, miles: r.miles, avg_pace: p ? Math.floor(p / 60) + ':' + String(Math.round(p % 60)).padStart(2, '0') : '', avg_pace_s: r.pace_s, avg_hr: r.avg_hr, work: PROV + ' type ' + why + '; laps not available yet', treadmill: r._st === 101 ? '1' : '0' });
+        bump(r.date, 'miles', +r.miles); bump(r.date, 'meters', +r.miles * 1609.344); soft++;
+      } else { const [type, why] = guess(r); runs.push({ ...was, type, work: PROV + ' type ' + why + '; laps not available yet' }); soft++; }
     });
-    await GriffinStore.set('ds:activities', acts); await GriffinStore.set('ds:runs', runs); await GriffinStore.set('ds:daily', [...dd.values()].sort((x, y) => x.date.localeCompare(y.date)));
+    runs.sort((x, y) => x.date.localeCompare(y.date));
+    await GriffinStore.set('ds:activities', acts); await GriffinStore.set('ds:runs', runs); await GriffinStore.set('ds:reps', reps); await GriffinStore.set('ds:daily', [...dd.values()].sort((x, y) => x.date.localeCompare(y.date)));
     window.dispatchEvent(new Event('griffin-data'));
-    return { ok: true, message: 'Added ' + fresh.length + ' new activit' + (fresh.length === 1 ? 'y' : 'ies') + ' from COROS (' + fresh.map(a => a.activity + ' ' + fmtD(a.date, '%-d %b')).join(', ') + ').' };
+    const parts = [];
+    if (fresh.length) parts.push('Added ' + fresh.length + ' new activit' + (fresh.length === 1 ? 'y' : 'ies') + ' from COROS');
+    if (firm) parts.push('classified from laps: ' + names.join(', '));
+    if (soft) parts.push(soft + ' run' + (soft === 1 ? '' : 's') + ' still provisional (laps not ready), will retry');
+    return { ok: true, message: parts.join('. ') + '.' };
   }
 
   // ---- auto-sync: planned runs from today to 90 days out go to COROS on their own ----
@@ -225,7 +285,18 @@
   document.addEventListener('visibilitychange', async () => {
     if (document.visibilityState === 'hidden') { if (load() && pending().length) { clearTimeout(syncT); sync(); } return; }
     const had = !!load(); await adopt(); if (!!load() !== had) paintHeader(); else scheduleSync(500);
+    autoPull();
   });
+  // Pull new activities on open and on return to the app, at most every 10 minutes.
+  let pulling = false;
+  async function autoPull() {
+    if (pulling || !load() || document.visibilityState === 'hidden') return;
+    let last = 0; try { last = +localStorage.getItem('griffin-coros-pull') || 0; } catch (e) {}
+    if (Date.now() - last < 6e5) return;
+    pulling = true; try { localStorage.setItem('griffin-coros-pull', String(Date.now())); } catch (e) {}
+    try { const r = await refresh(); if (r && r.ok && !/^Up to date/.test(r.message) && window.RF && RF.toast) RF.toast(r.message); } catch (e) { console.warn('auto pull', e); } finally { pulling = false; }
+  }
+  setTimeout(autoPull, 4000);
 
   // ---- UI: Refresh bar under the nav; Connect / Disconnect on the Integrations page ----
   let msgEl = null; const flash = t => { document.querySelectorAll('.cx-msg').forEach(m => { m.textContent = t || ''; }); };
