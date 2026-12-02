@@ -117,14 +117,45 @@
       return { id, load, top: m ? (m[2] === 'p' ? +m[1] * 35.27 : loadNum(load)) : 0, only: /only/.test(t) };
     }).filter(Boolean);
   }
+  // Old pull-up log mixes loads in one line ("9@12, 4@35/5bw"). Split it into reps per load so each load gets its own line.
+  function splitHybrid(series, detail) {
+    const S = String(series || ''), D0 = String(detail || '');
+    const finish = /bw finish/i.test(S); const base = (S.match(/\+\s*(\d+)/) || [])[1];
+    let D = D0.replace(/\((pull day|after swings)\)/gi, '').replace(/\bwide\b/gi, '');
+    const out = new Map(); const add = (l, r) => { if (!(r > 0)) return; const k = l || 0; if (!out.has(k)) out.set(k, []); out.get(k).push(r); };
+    D = D.replace(/\(after \d+(?:\.\d+)?\s*bw\)/i, ''); // a separate warm-up set, not part of the working sets
+    const glob = (D.match(/@\s*(\d+)\s*(?:\+|$|\s)/) && !/\d@/.test(D.replace(/\s@/g, ''))) ? +D.match(/@\s*(\d+)/)[1] : null;
+    const bwTo = D.match(/bw to (\d+(?:\.\d+)?)/i); if (bwTo) D = D.replace(/\+?\s*bw to \d+(?:\.\d+)?/i, '');
+    if (glob != null) D = D.replace(/\s@\s*\d+/, '');
+    let toks = D.split(',').map(t => t.trim()).filter(Boolean);
+    toks = toks.flatMap(t => { const m = t.match(/^(.*?)\s*x\s*(\d+)$/i); return m ? Array(+m[2]).fill(m[1]) : [t]; });
+    const dflt = glob != null ? glob : (base && !/mixed/i.test(S) ? +base : 0);
+    toks.forEach(t => {
+      const parts = t.split('/').map(x => x.trim());
+      parts.forEach((p, i) => {
+        const m = p.match(/^(\d+(?:\.\d+)?)\s*(?:@\s*(\d+)|(bw))?/i); if (!m) return;
+        const r = +m[1]; const l = m[2] != null ? +m[2] : i > 0 ? -1 : m[3] ? 0 : dflt; // -1 = bodyweight reps finished after the weighted ones in the same set
+        add(l, r);
+      });
+      if (bwTo && parts.length === 1) { const r = parseFloat(parts[0]); add(-1, +bwTo[1] - r); }
+    });
+    return [...out.entries()].map(([load, sets]) => ({ load, sets }));
+  }
   function facts(plan, lifts, legs) {
     const out = [];
+    const hyb = new Map((lifts || []).filter(r => r.lift === 'Pull-ups' && /mixed|bw finish|@|\//i.test(String(r.series) + ' ' + String(r.detail))).map(r => [r.date, r])); const hybDone = new Set();
+    const pushHyb = r => splitHybrid(r.series, r.detail).forEach(g => { const xid = g.load > 0 ? 'weighted-pull-ups' : 'pullups';
+      out.push({ form: r.form_note || '', date: r.date, ex: xid, name: ex(xid).name, variant: g.load > 0 ? '+' + g.load + ' lb' : g.load < 0 ? 'BW finish' : 'Bodyweight', sets: g.sets.length, reps: g.sets.reduce((a, b) => a + b, 0), per: g.sets.join(','), load: g.load > 0 ? '+' + g.load + ' lb' : '', top_lb: Math.max(0, g.load), warmup: 0, assumed: 0, src: 'csv', session: '' }); });
     // Count any session with logged sets, finished or not, so a workout left on the last screen still lands in stats.
     (plan || []).filter(p => p.kind === 'lift').forEach(p => {
       const L = parseLift(p); if (!L) return;
       const hasLog = L.blocks.some(b => b.items.some(it => Array.isArray(it.log) && it.log.some(s => +s.r > 0)));
       if (!+p.lift_done && !hasLog) return;
       L.blocks.forEach(b => b.items.forEach(it => {
+        const PU = it.ex === 'pullups' || it.ex === 'weighted-pull-ups';
+        // Sessions imported from the old log: the old log line is the source of truth for mixed-load pull-ups.
+        if (PU && String(p.id || '').startsWith('h') && hyb.has(p.date)) { if (!hybDone.has(p.date)) { hybDone.add(p.date); pushHyb(hyb.get(p.date)); } return; }
+        if (PU) it = { ...it, variant: '' }; // pull-up lines come from the load on each set
         const log = Array.isArray(it.log) ? it.log.filter(s => +s.r > 0) : [];
         const x = ex(it.ex);
         if (!log.length) { if (+it.assumed && +it.sets) out.push({ date: p.date, ex: it.ex, name: x.name, variant: it.variant || '', sets: +it.sets, reps: 0, per: '', load: it.load || '', top_lb: loadNum(it.load), warmup: 0, assumed: 1, src: 'logged', session: p.id }); return; }
@@ -135,6 +166,7 @@
     (lifts || []).forEach(r => {
       if (!r.date || loggedDates.has(r.date)) return;
       const id = legacyId(r.lift, r.series) || (best(r.lift) || {}).id; if (!id) return;
+      if (hyb.get(r.date) === r) { pushHyb(r); return; }
       const per = String(r.detail || '').split(/[,;]/).map(v => parseInt(v, 10)).filter(v => v > 0);
       const sets = per.length || 3, reps = +r.total || per.reduce((a, b) => a + b, 0);
       const wl = String(r.series || '').match(/\+\s*(\d+)\s*lb/i);
