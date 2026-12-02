@@ -46,7 +46,7 @@
     mainBtns.forEach(b => b.setAttribute('aria-selected', String(b.dataset.top === state.top)));
     navs.forEach(n => { n.hidden = !inSport || n.dataset.sport !== state.sport; n.querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.pane === 'stats' ? isStats : b.dataset.pane === state.pane))); });
     statRows.forEach(r => { r.hidden = !isStats || r.dataset.stats !== state.sport; r.querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.pane === state.pane))); });
-    const bk = document.getElementById('rf-back'); if (bk) { bk.hidden = !inSport || state.pane === HOME[state.sport]; bk.querySelector('span').textContent = (state.sport === 'run' ? 'Run' : 'Lift') + ' summary'; }
+    const bk = document.getElementById('rf-back'); if (bk) { bk.hidden = !inSport || state.pane === HOME[state.sport] || state.pane === 'session'; bk.querySelector('span').textContent = (state.sport === 'run' ? 'Run' : 'Lift') + ' summary'; }
     document.querySelectorAll('.rf-pane').forEach(p => { p.hidden = p.id !== state.pane; });
     document.documentElement.dataset.sport = state.sport; document.documentElement.dataset.top = state.top;
     window.dispatchEvent(new Event('rf-tab'));

@@ -75,6 +75,12 @@
   let curBlocks = null; // letters skip warm-up blocks: warm-up, then A, B, C…
   const L_ = (bi, blocks) => { const B = blocks || curBlocks || []; let n = 0; for (let i = 0; i < bi; i++) if (B[i] && B[i].label !== 'Warm-up') n++; return letter(n); };
   const repNum = r => { const m = String(r || '').match(/\d+/); return m ? +m[0] : 0; };
+  // Weights and reps are plain numbers. Load is lb; on bodyweight moves the number is weight added (stored "+35 lb"), blank is bodyweight.
+  const isBW = id => { const x = ex(id); return !x || ['body only', 'rings', 'other'].includes(x.eq) || /pull-?up|push-?up|dip|ring|chin/.test(String(id)); };
+  const lbOf = v => { const t = String(v == null ? '' : v); if (/pood/i.test(t)) { const p = parseFloat(t); return p ? Math.round(p * 36.11) : ''; } const m = t.match(/(\d+(?:\.\d+)?)\s*(kg)?/i); return m ? Math.round(+m[1] * (m[2] ? 2.2046 : 1) * 2) / 2 : ''; };
+  const toLoad = (id, n) => (n === '' || n == null || !(+n > 0)) ? (isBW(id) ? 'BW' : '') : (isBW(id) ? '+' : '') + (+n) + ' lb';
+  const numIn = (o) => { const i = h('input', { type: 'number', inputmode: o.dec ? 'decimal' : 'numeric', min: '0', step: o.dec ? '0.5' : '1', pattern: o.dec ? null : '[0-9]*', value: o.value === '' || o.value == null ? '' : String(o.value), placeholder: o.ph || '', class: o.cls || '', 'aria-label': o.label || '', style: o.w ? 'width:' + o.w : null });
+    i.addEventListener('keydown', e => { if (['e', 'E', '+', '-', ','].includes(e.key) || (!o.dec && e.key === '.')) e.preventDefault(); }); if (o.on) i.addEventListener('input', () => o.on(i.value)); return i; };
   const loadNum = l => { const m = String(l || '').match(/(\d+(?:\.\d+)?)\s*(kg)?/i); return m ? +m[1] * (m[2] ? 2.2046 : 1) : 0; };
   function estMin(L) { return Math.round(L.blocks.reduce((a, b) => a + (Math.max(...b.items.map(i => +i.sets || 0), 0)) * (b.items.length * 0.75 + (b.label === 'Warm-up' ? 0.5 : 1.25)), 0)); }
   function muscleSets(items) { // items: [{ex, sets}] -> Map muscle -> sets
@@ -330,8 +336,8 @@
         const x = ex(it.ex);
         const sets = h('div', { class: 'lb-sets' });
         const draw = () => { sets.replaceChildren(...it.log.map((s, si) => h('div', { class: 'lb-set' }, h('span', { text: 'Set ' + (si + 1) }),
-          h('input', { type: 'text', inputmode: 'numeric', value: String(s.r), 'aria-label': 'Reps, set ' + (si + 1), placeholder: 'reps', oninput: e => { s.r = e.target.value === '' ? '' : +e.target.value || 0; } }),
-          h('input', { type: 'text', value: s.l || '', 'aria-label': 'Load, set ' + (si + 1), placeholder: 'load', oninput: e => { s.l = e.target.value; } }))),
+          numIn({ value: s.r, label: 'Reps, set ' + (si + 1), ph: 'reps', on: v => { s.r = v === '' ? '' : Math.round(+v) || 0; } }),
+          numIn({ dec: true, value: lbOf(s.l), label: (isBW(it.ex) ? 'Added lb' : 'Lb') + ', set ' + (si + 1), ph: isBW(it.ex) ? '+ lb' : 'lb', on: v => { s.l = toLoad(it.ex, v); } }))),
           h('button', { class: 'tb-btn', type: 'button', text: '+ set', onclick: () => { const last = it.log[it.log.length - 1] || { r: '', l: it.load }; it.log.push({ ...last }); draw(); } })); };
         draw();
         box.append(h('div', { class: 'lb-litem' }, h('div', { class: 'lb-exn' }, h('b', { text: (b.items.length > 1 ? L_(bi, blocks) + (ii + 1) + '  ' : '') + x.name }), h('small', { text: 'Plan ' + itemLine(it).replace(' ' + x.name, '') })), sets));
@@ -745,6 +751,6 @@
 
   // Calendar hooks: lift plans open here; day summaries for the activity popup.
   function daySummary(date) { return sessions().filter(p => p.date === date && p.L.blocks.length).map(p => ({ title: p.title, lines: p.L.blocks.map((b, bi) => (b.label || L_(bi, p.L.blocks)) + ': ' + b.items.map(it => { const x = ex(it.ex); const lg = +p.lift_done && it.log && it.log.length ? it.log.map(s => s.r).join('/') : (it.sets + '×' + (it.reps || '?')); return x.name + ' ' + lg + (it.load ? ' @ ' + it.load : ''); }).join(' + ')), done: !!+p.lift_done })); }
-  window.RFLiftPlan = { parseLogLine, parseRunning, dateLine, edit, log: logSession, parse, search, ex, daySummary, asText, muscleSets, MNAME, flat, parseLift,
+  window.RFLiftPlan = { isBW, lbOf, toLoad, numIn, parseLogLine, parseRunning, dateLine, edit, log: logSession, parse, search, ex, daySummary, asText, muscleSets, MNAME, flat, parseLift,
     _: { parseRunning, reviewLog: (text, date) => { logState = { date: date || today(), sid: '', text: String(text || '') }; saveRunning(); }, ex, MNAME, legacyId, legItems, best, EX, GROUPS, EQN, MUS, today, addDays, n1, newId, wPath, write, sessions, templates, clean, estMin, repNum, loadNum, lastFor, lastTxt, chipsFor, syncUserLib, letter, L_, ownForm, modal, sheet, open, close, renderPlan, renderLog: () => renderLog(), uses: () => useCount, setUses: m => { useCount = m; }, facts: () => { const D = dash.data('lift_sets'); return D && D.status === 'ok' ? D.data : []; }, commitRunning: (S, st) => commitRunning(S, st) } };
 })();

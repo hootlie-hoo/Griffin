@@ -67,7 +67,7 @@
     const key = 'fd:' + String(a.id).split('_')[0];
     if (!force) { const c = await GriffinStore.get(key); if (c && c.v === 2) return c; }
     const C = window.GriffinCoros; if (!C || !C.connected()) return null;
-    note('Finding it on COROS…'); const ref = await resolveRef(a); if (!ref) throw new Error('COROS has no activity on ' + a.date + ' at ' + (a.start || 'that time'));
+    note('Finding it on COROS…'); const ref = await resolveRef(a); if (!ref) return { none: true };
     const out = { v: 2, ref, at: Date.now() };
     note('Getting laps…');
     try { out.laps = parseJSON(C.text(await C.call('queryActivityLapData', ref))); } catch (e) { out.lapErr = String(e.message || e); }
@@ -129,44 +129,46 @@
     return (det.laps && Array.isArray(det.laps) ? det.laps : []).map((l, k) => ({ i: k + 1, d: l.d || 0, t: l.t || 0, start: l.start, pace: l.d > 50 ? l.t / (l.d / MI) : null, hr: l.hr, maxHr: l.maxHr, power: l.power, cad: l.cad && l.cad < 120 ? l.cad * 2 : l.cad, up: l.asc }));
   }
 
-  // ---------- overlay ----------
-  let root = null, cur = null, opened = false;
-  function shell() {
-    if (root) return root;
-    root = h('div', { class: 'ss', id: 'ss', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Session detail', hidden: true });
-    document.body.appendChild(root);
-    window.addEventListener('popstate', () => { if (!root.hidden) hide(); });
-    document.addEventListener('keydown', e => { if (e.key === 'Escape' && root && !root.hidden) close(); });
-    return root;
+  // ---------- page (a normal Griffin page under the Run or Lift tab) ----------
+  let cur = null, prev = null, pushed = false;
+  const pane = () => $('session');
+  function show(sport) {
+    const vis = document.querySelector('.rf-pane:not([hidden])');
+    const fresh = !vis || vis.id !== 'session'; if (fresh) prev = vis ? { id: vis.id, sport: window.RF.sport() } : null;
+    window.RF.show('session', sport); scrollTo(0, 0);
+    if (fresh) { history.pushState({ sd: 1 }, '', location.href); pushed = true; }
   }
-  function show() { shell(); root.hidden = false; document.body.classList.add('ss-on'); if (!opened) { history.pushState({ ss: 1 }, ''); opened = true; } root.scrollTop = 0; }
-  function hide() { if (!root) return; root.hidden = true; document.body.classList.remove('ss-on'); opened = false; cur = null; }
-  function close() { if (opened) history.back(); else hide(); }
-
-  const kpi = (lab, val, unit, det) => h('div', { class: 'ss-k' }, h('span', { class: 'ss-kl', text: lab }), h('span', { class: 'ss-kv' }, val, unit ? h('small', { text: ' ' + unit }) : null), det ? h('span', { class: 'ss-kd', text: det }) : null);
-  const card = (title, eyebrow, ...kids) => h('section', { class: 'rf-card ss-card' }, h('div', { class: 'rf-card-h' }, h('div', null, eyebrow ? h('p', { class: 'eyebrow', text: eyebrow }) : null, h('h3', { text: title }))), ...kids);
+  const leave = () => { const sp = (prev && prev.sport) || window.RF.sport(); pushed = false; window.RF.show(prev && prev.id !== 'session' ? prev.id : sp, sp); };
+  function close() { if (pushed) history.back(); else leave(); }
+  window.addEventListener('popstate', () => { const p = pane(); if (p && !p.hidden) leave(); });
+  window.addEventListener('rf-tab', () => { const p = pane(); if (p && p.hidden) { cur = null; pushed = false; } });
+  // a reload on #run/session has nothing to show: go to that sport's summary
+  setTimeout(() => { const p = pane(); if (p && !p.hidden && !cur) window.RF.show(window.RF.sport()); }, 0);
+  const kpi = (lab, val, unit, det) => h('div', { class: 'sd-k' }, h('span', { class: 'sd-kl', text: lab }), h('span', { class: 'sd-kv' }, val, unit ? h('small', { text: ' ' + unit }) : null), det ? h('span', { class: 'sd-kd', text: det }) : null);
+  const card = (title, eyebrow, ...kids) => h('section', { class: 'rf-card sd-card' }, h('div', { class: 'rf-card-h' }, h('div', null, eyebrow ? h('p', { class: 'eyebrow', text: eyebrow }) : null, h('h3', { text: title }))), ...kids);
 
   async function open(id, opt) {
-    opt = opt || {}; const a = actFor(id); show();
-    if (!a) { root.replaceChildren(head('Session', ''), h('div', { class: 'ss-body' }, h('p', { class: 'rf-note', text: 'This activity isn\'t in your data yet. Refresh from COROS and try again.' }))); return; }
+    opt = opt || {}; const a = actFor(id); show(opt.lift || (a && a.sport === 'training') ? 'lift' : 'run');
+    if (!a) { cur = { a: { date: '', id: '' } }; pane().replaceChildren(head('Session', ''), h('p', { class: 'rf-note', text: 'This activity isn\'t in your data yet. Refresh from COROS and try again.' })); return; }
     cur = { a, r: runFor(a.id), lift: opt.lift || null };
     paint(null, 'Loading…');
     try {
       const det = await fetchDetail(a, opt.force, t => { if (cur && cur.a === a) paint(null, t); });
       if (!cur || cur.a !== a) return;
+      if (det && det.none) return paint(null, 'COROS has no watch recording for this session, so there\'s no heart rate or laps.');
       paint(det, det ? '' : (window.GriffinCoros && GriffinCoros.connected() ? '' : 'Connect COROS on the Integrations tab to load heart rate, pace and laps for this session.'));
     } catch (e) { if (cur && cur.a === a) paint(null, 'Couldn\'t load the detail: ' + (e.message || e) + '.'); }
   }
   function openLift(date, plan) {
     const a = D('activities').filter(x => x.date === date && x.sport === 'training').sort((x, y) => (+y.duration_s || 0) - (+x.duration_s || 0))[0];
     if (a) return open(a.id, { lift: plan || { date } });
-    show(); cur = { a: { date, sport: 'training', activity: 'Strength', id: '' }, lift: plan || { date } }; paint(null, 'No watch activity on this day, so there\'s no heart rate. Sets are from your log.');
+    show('lift'); cur = { a: { date, sport: 'training', activity: 'Strength', id: '' }, lift: plan || { date } }; paint(null, 'No watch activity on this day, so there\'s no heart rate. Sets are from your log.');
   }
 
   function head(title, sub, a) {
-    const back = h('button', { class: 'tb-btn ss-back', type: 'button', text: '← Back', onclick: close });
+    const back = h('button', { class: 'rf-back', type: 'button', onclick: close }, '← ', h('span', { text: prev && /home$/.test(prev.id) ? (window.RF.sport() === 'lift' ? 'Lift summary' : 'Run summary') : 'Back' }));
     const re = a && a.id && window.GriffinCoros && GriffinCoros.connected() ? h('button', { class: 'tb-btn', type: 'button', text: 'Reload from COROS', onclick: () => open(a.id, { force: true, lift: cur && cur.lift }) }) : null;
-    return h('header', { class: 'ss-head' }, back, h('div', { class: 'ss-ti' }, h('h2', { text: title }), h('p', { text: sub })), re);
+    return h('div', { class: 'sd-headwrap' }, back, h('div', { class: 'rf-card sd-hero' }, h('div', { class: 'rf-card-h' }, h('div', null, h('p', { class: 'eyebrow', text: sub }), h('h3', { text: title })), re)));
   }
   const TY = { E: 'Easy run', T: 'Threshold run', M: 'Marathon pace run', I: 'Intervals', R: 'Reps', L: 'Long run', Race: 'Race' };
 
@@ -174,8 +176,8 @@
     const { a, r } = cur; const isRun = a.sport === 'running'; const isLift = a.sport === 'training' || !!cur.lift;
     const title = isRun ? (r && TY[r.type]) || a.activity || 'Run' : isLift ? (cur.lift && cur.lift.title) || 'Strength' : a.activity || 'Activity';
     const sub = [fmtD(a.date, '%a %-d %b %Y'), a.start, isRun ? a.activity : ''].filter(Boolean).join(' · ');
-    const body = h('div', { class: 'ss-body' });
-    if (msg) body.appendChild(h('p', { class: 'ss-msg', role: 'status', text: msg }));
+    const body = h('div', { class: 'sd-body' });
+    if (msg) body.appendChild(h('p', { class: 'sd-msg', role: 'status', text: msg }));
     const st = det && det.streams ? prep(det) : null;
     if (det && det.fitErr && !st) body.appendChild(h('p', { class: 'rf-note', text: 'Heart rate and pace streams didn\'t load (' + det.fitErr + '). Laps below are from COROS.' }));
     body.appendChild(kpis(a, r, det, st, isRun));
@@ -186,7 +188,7 @@
       if (st && st.n > 10) { body.appendChild(zonesCard(st, isRun)); if (isRun) body.appendChild(bestCard(st)); body.appendChild(metricsCard(st, det, isRun)); if (st.lat && st.lon) body.appendChild(mapCard(st)); }
       else if (r && !det) body.appendChild(repsFallback(r));
     }
-    root.replaceChildren(head(title, sub, a), body);
+    const hd = head(title, sub, a); const hero = hd.querySelector('.sd-hero'); const k = body.querySelector('.sd-kpis'); if (k && hero) hero.appendChild(k); pane().replaceChildren(hd, body);
   }
 
   function kpis(a, r, det, st, isRun) {
@@ -205,15 +207,15 @@
     if (co['Aerobic TE'] || se.te) k.push(kpi('Training effect', co['Aerobic TE'] || n1(se.te), 'aerobic', (co['Anaerobic TE'] || (se.ate ? n1(se.ate) : '')) ? (co['Anaerobic TE'] || n1(se.ate)) + ' anaerobic' + (co['Training Focus'] ? ' · ' + co['Training Focus'] : '') : ''));
     if (r && +r.easy_mpb) k.push(kpi('Efficiency', (+r.easy_mpb).toFixed(2), 'm/beat', 'easy portion'));
     const kc = +a.calories || se.kcal; if (kc) k.push(kpi('Calories', n0(kc), 'kcal'));
-    return h('div', { class: 'ss-kpis' }, ...k);
+    return h('div', { class: 'sd-kpis' }, ...k);
   }
 
   // ---------- stacked charts with a shared crosshair ----------
   function charts(st, det, isRun) {
-    const box = h('div', { class: 'ss-charts' }); const read = h('div', { class: 'ss-read', 'aria-live': 'off' });
+    const box = h('div', { class: 'sd-charts' }); const read = h('div', { class: 'sd-read', 'aria-live': 'off' });
     const V = { x: isRun && st.dist ? 'dist' : 'time', sm: isRun ? 15 : 5, zoom: null, on: { pace: isRun, hr: true, alt: isRun, cad: false, power: false, temp: false } };
     const SER = [['pace', 'Pace', st.pace, v => fpace(v) + '/mi', true], ['hr', 'Heart rate', st.hr, v => n0(v) + ' bpm'], ['alt', 'Elevation', st.alt ? st.alt.map(v => v == null ? null : v * 3.28084) : null, v => n0(v) + ' ft'], ['cad', 'Cadence', st.cad, v => n0(v) + ' spm'], ['power', 'Power', st.power, v => n0(v) + ' W'], ['temp', 'Temperature', st.temp, v => n0(v * 9 / 5 + 32) + '°F']].filter(s => s[2] && s[2].some(v => v != null));
-    const chips = h('div', { class: 'chips ss-chips' }, ...SER.map(([k, lab]) => { const b = h('button', { class: 'chip', type: 'button', 'aria-pressed': String(!!V.on[k]), text: lab, style: '--sc:' + COL[k], onclick: () => { V.on[k] = !V.on[k]; b.setAttribute('aria-pressed', String(V.on[k])); draw(); } }); return b; }));
+    const chips = h('div', { class: 'chips sd-chips' }, ...SER.map(([k, lab]) => { const b = h('button', { class: 'chip', type: 'button', 'aria-pressed': String(!!V.on[k]), text: lab, style: '--sc:' + COL[k], onclick: () => { V.on[k] = !V.on[k]; b.setAttribute('aria-pressed', String(V.on[k])); draw(); } }); return b; }));
     const xsel = st.dist ? h('select', { 'aria-label': 'X axis', onchange: e => { V.x = e.target.value; V.zoom = null; draw(); } }, h('option', { value: 'dist', text: 'By distance', selected: V.x === 'dist' }), h('option', { value: 'time', text: 'By time', selected: V.x === 'time' })) : null;
     const ssel = h('select', { 'aria-label': 'Smoothing', onchange: e => { V.sm = +e.target.value; draw(); } }, ...[[1, 'No smoothing'], [5, '5 s'], [15, '15 s'], [30, '30 s'], [60, '60 s']].map(([v, l]) => h('option', { value: v, text: l, selected: V.sm === v })));
     const reset = h('button', { class: 'tb-btn', type: 'button', text: 'Reset zoom', hidden: true, onclick: () => { V.zoom = null; draw(); } });
@@ -227,7 +229,7 @@
       const xfmt = v => V.x === 'dist' ? n1(v) + ' mi' : hms(Math.round(v * 60));
       const panels = SER.filter(s => V.on[s[0]]); if (!panels.length) { box.appendChild(h('p', { class: 'rf-note', text: 'Pick a series to plot.' })); return; }
       const PH = innerWidth < 640 ? 96 : 120; const ns = 'http://www.w3.org/2000/svg';
-      const svg = d3.select(box).append('svg').attr('width', '100%').attr('viewBox', '0 0 ' + W + ' ' + (panels.length * (PH + 8) + 24)).attr('class', 'ss-svg');
+      const svg = d3.select(box).append('svg').attr('width', '100%').attr('viewBox', '0 0 ' + W + ' ' + (panels.length * (PH + 8) + 24)).attr('class', 'sd-svg');
       const ys = [];
       panels.forEach(([k, lab, arr0, fmt, inv], pi) => {
         const arr = smooth(arr0, st.t, V.sm); const top = pi * (PH + 8) + 4; const g = svg.append('g').attr('transform', 'translate(' + ml + ',' + top + ')');
@@ -241,15 +243,15 @@
         if (laps.length > 1 && V.x === 'time') lapEnds.forEach((e, li) => { if (li % 2) return; const s0 = li ? lapEnds[li - 1] / 60 : 0; const x0 = Math.max(0, xs(s0)), x1 = Math.min(w, xs(e / 60)); if (x1 > x0) g.append('rect').attr('x', x0).attr('y', 0).attr('width', x1 - x0).attr('height', PH).attr('fill', 'var(--color-fg)').attr('opacity', 0.035); });
         // HR zone shading
         if (k === 'hr') { const Z = hrZones(); [Z.rest].concat(Z.edges).forEach((e, zi) => { const e2 = zi < 4 ? Z.edges[zi] : Z.max; const ya = y(Math.max(e, lo)), yb = y(Math.min(e2, hi)); if (ya > yb && zi > 0) g.append('rect').attr('x', 0).attr('width', w).attr('y', yb).attr('height', ya - yb).attr('fill', ZC[zi]).attr('opacity', 0.07); }); }
-        y.ticks(3).forEach(tv => { g.append('line').attr('x1', 0).attr('x2', w).attr('y1', y(tv)).attr('y2', y(tv)).attr('stroke', 'var(--color-border-line)').attr('stroke-width', 0.6); g.append('text').attr('x', -6).attr('y', y(tv) + 3).attr('text-anchor', 'end').attr('class', 'ss-ax').text(k === 'pace' ? fpace(tv) : n0(k === 'temp' ? tv * 9 / 5 + 32 : tv)); });
+        y.ticks(3).forEach(tv => { g.append('line').attr('x1', 0).attr('x2', w).attr('y1', y(tv)).attr('y2', y(tv)).attr('stroke', 'var(--color-border-line)').attr('stroke-width', 0.6); g.append('text').attr('x', -6).attr('y', y(tv) + 3).attr('text-anchor', 'end').attr('class', 'sd-ax').text(k === 'pace' ? fpace(tv) : n0(k === 'temp' ? tv * 9 / 5 + 32 : tv)); });
         const line = d3.line().defined((d, i) => d != null && X[i + i0] != null).x((d, i) => xs(X[i + i0])).y(d => y(Math.max(Math.min(d, Math.max(lo, hi)), Math.min(lo, hi))));
         const seg = arr.slice(i0, i1 + 1);
         if (k === 'alt') { const area = d3.area().defined((d, i) => d != null && X[i + i0] != null).x((d, i) => xs(X[i + i0])).y0(PH).y1(d => y(d)); g.append('path').attr('d', area(seg)).attr('fill', COL.alt).attr('opacity', 0.25); }
         g.append('path').attr('d', line(seg)).attr('fill', 'none').attr('stroke', COL[k]).attr('stroke-width', 1.4);
-        g.append('text').attr('x', 4).attr('y', 11).attr('class', 'ss-pl').attr('fill', COL[k]).text(lab);
+        g.append('text').attr('x', 4).attr('y', 11).attr('class', 'sd-pl').attr('fill', COL[k]).text(lab);
       });
       const bottom = panels.length * (PH + 8) + 4; const ax = svg.append('g').attr('transform', 'translate(' + ml + ',' + bottom + ')');
-      xs.ticks(innerWidth < 640 ? 4 : 7).forEach(tv => ax.append('text').attr('x', xs(tv)).attr('y', 12).attr('text-anchor', 'middle').attr('class', 'ss-ax').text(V.x === 'dist' ? n1(tv) : hms(Math.round(tv * 60))));
+      xs.ticks(innerWidth < 640 ? 4 : 7).forEach(tv => ax.append('text').attr('x', xs(tv)).attr('y', 12).attr('text-anchor', 'middle').attr('class', 'sd-ax').text(V.x === 'dist' ? n1(tv) : hms(Math.round(tv * 60))));
       // crosshair + drag to zoom
       const cross = svg.append('line').attr('y1', 0).attr('y2', bottom).attr('stroke', 'var(--color-fg)').attr('stroke-width', 0.8).attr('opacity', 0);
       const sel = svg.append('rect').attr('y', 0).attr('height', bottom).attr('fill', 'var(--color-fg)').attr('opacity', 0.08).attr('width', 0);
@@ -269,7 +271,7 @@
         .on('pointerup', e => { if (down == null) return; const a = Math.min(down, pt(e)), b = Math.max(down, pt(e)); down = null; sel.attr('width', 0); if (b - a > 12) { V.zoom = [idxAt(a), idxAt(b)]; draw(); } });
     }
     cur.zoomTo = (s0, s1) => { const i = st.t.findIndex(t => t >= s0), j = st.t.findIndex(t => t >= s1); V.x = 'time'; if (xsel) xsel.value = 'time'; V.zoom = [Math.max(0, i), j < 0 ? st.n - 1 : j]; draw(); box.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
-    const c = card('Streams', 'Hover or drag across a chart to read values' + (matchMedia('(hover:hover)').matches ? '; drag to zoom' : ''), h('div', { class: 'ss-tools' }, chips, h('div', { class: 'ss-sel' }, xsel, ssel, reset)), read, box);
+    const c = card('Streams', 'Hover or drag across a chart to read values' + (matchMedia('(hover:hover)').matches ? '; drag to zoom' : ''), h('div', { class: 'sd-tools' }, chips, h('div', { class: 'sd-sel' }, xsel, ssel, reset)), read, box);
     requestAnimationFrame(draw); let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (box.isConnected) draw(); }, 150); });
     return c;
   }
@@ -280,7 +282,7 @@
     const groups = []; const L2 = corosLaps(det, 2), L10 = corosLaps(det, 10), LF = fitLaps(det);
     if (L2 && L2.length) groups.push(['Laps', L2]); if (L10 && L10.length > 1) groups.push(['Mile splits', L10]); if (!groups.length && LF.length) groups.push(['Laps', LF]);
     if (!groups.length) return null;
-    let gi = 0; const tbl = h('div', { class: 'rf-tbl-wrap ss-tw' }); const bars = h('div', { class: 'ss-bars' });
+    let gi = 0; const tbl = h('div', { class: 'rf-tbl-wrap sd-tw' }); const bars = h('div', { class: 'sd-bars' });
     const Z = hrZones(), PZ = paceZones();
     function draw() {
       const laps = groups[gi][1].filter(l => l.t > 0); const has = k => laps.some(l => l[k]);
@@ -291,8 +293,8 @@
       laps.forEach((l, k) => { const bw = l.t / tot * W; const bh = sp[k] / mx * (H - 14); const z = l.hr ? zoneOf(l.hr, Z.edges) : 0; svg.append('rect').attr('x', x + 0.5).attr('y', H - bh).attr('width', Math.max(1, bw - 1)).attr('height', bh).attr('fill', ZC[z]).attr('opacity', 0.85).append('title').text('Lap ' + l.i + ': ' + (l.pace ? fpace(l.pace) + '/mi' : hms(l.t)) + (l.hr ? ' · ' + l.hr + ' bpm' : '')); x += bw; });
       const cols = [['#', l => String(l.i)], ['Distance', l => l.d > 20 ? (l.d / MI).toFixed(2) + ' mi' : ''], ['Time', l => hms(Math.round(l.t))], ['Pace', l => l.pace ? fpace(l.pace) : '', 'pace'], ['GAP', l => l.gap ? fpace(l.gap) : '', 'gap'], ['HR', l => l.hr ? String(l.hr) : '', 'hr'], ['Max HR', l => l.maxHr ? String(l.maxHr) : '', 'maxHr'], ['Power', l => l.power ? l.power + ' W' : '', 'power'], ['Cadence', l => l.cad ? String(l.cad) : '', 'cad'], ['Stride', l => l.stride ? l.stride.toFixed(2) + ' m' : '', 'stride'], ['GCT', l => l.gct ? l.gct + ' ms' : '', 'gct'], ['Climb', l => l.up != null && l.up > 0 ? n0(l.up * 3.28084) + ' ft' : '', 'up']].filter(c => !c[2] || has(c[2]));
       const fast = laps.filter(l => l.pace).map(l => l.pace); const fmin = Math.min(...fast), fmax = Math.max(...fast);
-      tbl.replaceChildren(h('table', { class: 'ss-tbl' }, h('thead', null, h('tr', null, ...cols.map(c => h('th', { text: c[0], class: c[0] === '#' ? '' : 'num' })))),
-        h('tbody', null, ...laps.map(l => { const pz = PZ && l.pace ? paceZoneOf(l.pace, PZ) : null; const tr = h('tr', { class: st ? 'ss-click' : '', title: st ? 'Zoom the charts to this lap' : '' }, ...cols.map(c => { const td = h('td', { class: c[0] === '#' ? '' : 'num', text: c[1](l) }); if (c[0] === 'Pace' && l.pace && fast.length > 1) td.style.background = 'color-mix(in srgb, ' + COL.pace + ' ' + Math.round((1 - (l.pace - fmin) / Math.max(1, fmax - fmin)) * 28) + '%, transparent)'; if (c[0] === 'Pace' && pz != null) td.title = PZ.names[pz]; return td; }));
+      tbl.replaceChildren(h('table', { class: 'sd-tbl' }, h('thead', null, h('tr', null, ...cols.map(c => h('th', { text: c[0], class: c[0] === '#' ? '' : 'num' })))),
+        h('tbody', null, ...laps.map(l => { const pz = PZ && l.pace ? paceZoneOf(l.pace, PZ) : null; const tr = h('tr', { class: st ? 'sd-click' : '', title: st ? 'Zoom the charts to this lap' : '' }, ...cols.map(c => { const td = h('td', { class: c[0] === '#' ? '' : 'num', text: c[1](l) }); if (c[0] === 'Pace' && l.pace && fast.length > 1) td.style.background = 'color-mix(in srgb, ' + COL.pace + ' ' + Math.round((1 - (l.pace - fmin) / Math.max(1, fmax - fmin)) * 28) + '%, transparent)'; if (c[0] === 'Pace' && pz != null) td.title = PZ.names[pz]; return td; }));
           if (st && cur.zoomTo) tr.onclick = () => { const end = l.end || null; const start = l.start != null ? l.start : end != null ? end - l.t : null; if (start != null) cur.zoomTo(start, start + l.t); }; return tr; }))));
     }
     const seg = groups.length > 1 ? h('div', { class: 'seg' }, ...groups.map(([lab], k) => { const b = h('button', { type: 'button', text: lab, 'aria-pressed': String(k === gi), onclick: () => { gi = k; seg.querySelectorAll('button').forEach((x, j) => x.setAttribute('aria-pressed', String(j === gi))); draw(); } }); return b; })) : null;
@@ -303,11 +305,11 @@
   // ---------- zones ----------
   function zonesCard(st, isRun) {
     const Z = hrZones(); const kids = [];
-    const bars = (title, secs, names, colors, ranges) => { const tot = secs.reduce((a, b) => a + b, 0) || 1; return h('div', { class: 'ss-zone' }, h('p', { class: 'ss-zt', text: title }), ...secs.map((s, i) => h('div', { class: 'ss-zr' }, h('span', { class: 'ss-zn', text: names[i] }), h('span', { class: 'ss-zb' }, h('i', { style: 'width:' + (s / tot * 100).toFixed(1) + '%;background:' + colors[i] })), h('span', { class: 'ss-zv', text: hms(Math.round(s)) + ' · ' + Math.round(s / tot * 100) + '%' }), h('span', { class: 'ss-zx', text: ranges[i] })))); };
+    const bars = (title, secs, names, colors, ranges) => { const tot = secs.reduce((a, b) => a + b, 0) || 1; return h('div', { class: 'sd-zone' }, h('p', { class: 'sd-zt', text: title }), ...secs.map((s, i) => h('div', { class: 'sd-zr' }, h('span', { class: 'sd-zn', text: names[i] }), h('span', { class: 'sd-zb' }, h('i', { style: 'width:' + (s / tot * 100).toFixed(1) + '%;background:' + colors[i] })), h('span', { class: 'sd-zv', text: hms(Math.round(s)) + ' · ' + Math.round(s / tot * 100) + '%' }), h('span', { class: 'sd-zx', text: ranges[i] })))); };
     if (st.hr) { const e = Z.edges; kids.push(bars('Heart rate', timeIn(st.hr, st.t, e, v => zoneOf(v, e)), Z.names, ZC, ['< ' + e[0], e[0] + '–' + (e[1] - 1), e[1] + '–' + (e[2] - 1), e[2] + '–' + (e[3] - 1), e[3] + '+'])); }
     const PZ = paceZones();
     if (isRun && st.pace && PZ) { const e = PZ.edges; const sec = timeIn(st.pace, st.t, e, v => paceZoneOf(v, PZ)); kids.push(bars('Pace (from your training paces)', sec, PZ.names, ['#9ca3af', '#22c55e', '#f59e0b', '#ef4444', '#7c3aed'], ['> ' + fpace(e[0]), fpace(e[0]) + '–' + fpace(e[1]), fpace(e[1]) + '–' + fpace(e[2]), fpace(e[2]) + '–' + fpace(e[3]), '< ' + fpace(e[3])])); }
-    return card('Time in zones', 'HR zones are % of heart-rate reserve (rest ' + Z.rest + ', max ' + Z.max + '; change in Settings)', h('div', { class: 'ss-zones' }, ...kids));
+    return card('Time in zones', 'HR zones are % of heart-rate reserve (rest ' + Z.rest + ', max ' + Z.max + '; change in Settings)', h('div', { class: 'sd-zones' }, ...kids));
   }
 
   // ---------- best efforts ----------
@@ -317,10 +319,10 @@
     const pk = [[60, '1 min'], [300, '5 min'], [600, '10 min'], [1200, '20 min'], [3600, '60 min']];
     const hr = st.hr ? pk.map(([s, l]) => [l, peakAvg(st.hr, st.t, s)]).filter(x => x[1]) : [];
     const pw = st.power ? pk.map(([s, l]) => [l, peakAvg(st.power, st.t, s)]).filter(x => x[1]) : [];
-    const tb = (head, rws) => h('table', { class: 'ss-tbl' }, h('thead', null, h('tr', null, ...head.map((x, i) => h('th', { text: x, class: i ? 'num' : '' })))), h('tbody', null, ...rws.map(r => h('tr', null, ...r.map((x, i) => h('td', { text: x, class: i ? 'num' : '' }))))));
+    const tb = (head, rws) => h('table', { class: 'sd-tbl' }, h('thead', null, h('tr', null, ...head.map((x, i) => h('th', { text: x, class: i ? 'num' : '' })))), h('tbody', null, ...rws.map(r => h('tr', null, ...r.map((x, i) => h('td', { text: x, class: i ? 'num' : '' }))))));
     const kids = []; if (rows.length) kids.push(tb(['Distance', 'Time', 'Pace'], rows));
     if (hr.length || pw.length) kids.push(tb(['Best average', ...(hr.length ? ['HR'] : []), ...(pw.length ? ['Power'] : [])], pk.filter(([s, l]) => hr.find(x => x[0] === l) || pw.find(x => x[0] === l)).map(([s, l]) => [l, ...(hr.length ? [(hr.find(x => x[0] === l) || [0, 0])[1] ? n0(hr.find(x => x[0] === l)[1]) + ' bpm' : ''] : []), ...(pw.length ? [(pw.find(x => x[0] === l) || [0, 0])[1] ? n0(pw.find(x => x[0] === l)[1]) + ' W' : ''] : [])])));
-    return card('Best efforts', 'Fastest stretches inside this run', h('div', { class: 'ss-two' }, ...kids));
+    return card('Best efforts', 'Fastest stretches inside this run', h('div', { class: 'sd-two' }, ...kids));
   }
 
   function metricsCard(st, det, isRun) {
@@ -331,7 +333,7 @@
     if (st.temp) { const v = st.temp.filter(x => x != null); if (v.length) rows.push(['Watch temperature', n0(d3.mean(v) * 9 / 5 + 32) + '°F', 'sensor on your wrist, reads warm']); }
     if (co['Moving Average Pace']) rows.push(['Moving pace (COROS)', fpace(kmPace(co['Moving Average Pace']) * 1.609344) + '/mi', '']); ['Performance', 'Training Focus', 'Total Time'].forEach(k => { if (co[k]) rows.push([k === 'Total Time' ? 'Total time' : 'COROS ' + k.toLowerCase(), co[k], '']); });
     if (!rows.length) return h('div');
-    return card('Metrics', '', h('table', { class: 'ss-tbl ss-met' }, h('tbody', null, ...rows.map(r => h('tr', null, h('td', { text: r[0] }), h('td', { class: 'num', text: r[1] }), h('td', { class: 'muted', text: r[2] }))))));
+    return card('Metrics', '', h('table', { class: 'sd-tbl sd-met' }, h('tbody', null, ...rows.map(r => h('tr', null, h('td', { text: r[0] }), h('td', { class: 'num', text: r[1] }), h('td', { class: 'muted', text: r[2] }))))));
   }
 
   function mapCard(st) {
@@ -342,7 +344,7 @@
     const px = p => [10 + (p[0] * k - xs[0]) * sc + (W - 20 - (xs[1] - xs[0]) * sc) / 2, H - 10 - (p[1] - ys[0]) * sc - (H - 20 - (ys[1] - ys[0]) * sc) / 2];
     const pv = pts.map(p => p[2]).filter(v => v); const lo = d3.quantile(pv.slice().sort((a, b) => a - b), 0.05) || 300, hi = d3.quantile(pv.slice().sort((a, b) => a - b), 0.95) || 600;
     const col = d3.scaleLinear([lo, (lo + hi) / 2, hi], ['#dc2626', '#f59e0b', '#2563eb']).clamp(true);
-    const svg = d3.create('svg').attr('viewBox', '0 0 ' + W + ' ' + H).attr('width', '100%').attr('class', 'ss-map');
+    const svg = d3.create('svg').attr('viewBox', '0 0 ' + W + ' ' + H).attr('width', '100%').attr('class', 'sd-map');
     for (let i = 1; i < pts.length; i++) { const a = px(pts[i - 1]), b = px(pts[i]); svg.append('line').attr('x1', a[0]).attr('y1', a[1]).attr('x2', b[0]).attr('y2', b[1]).attr('stroke', pts[i][2] ? col(pts[i][2]) : '#9ca3af').attr('stroke-width', 3).attr('stroke-linecap', 'round'); }
     const s = px(pts[0]), e = px(pts[pts.length - 1]); svg.append('circle').attr('cx', s[0]).attr('cy', s[1]).attr('r', 5).attr('fill', '#16a34a'); svg.append('circle').attr('cx', e[0]).attr('cy', e[1]).attr('r', 5).attr('fill', '#111');
     return card('Route', 'Coloured by pace: red faster, blue slower. Green dot is the start', svg.node());
@@ -352,7 +354,7 @@
     const reps = D('reps').filter(x => x.run_id === r.id); if (!reps.length) return h('div');
     const head = h('thead', null, h('tr', null, ...['Rep', 'Distance', 'Pace', 'HR'].map((x, i) => h('th', { text: x, class: i ? 'num' : '' }))));
     const body = h('tbody', null, ...reps.map(x => h('tr', null, h('td', { text: (x.band || '') + ' ' + x.rep_no }), h('td', { class: 'num', text: (+x.dist_mi).toFixed(2) + ' mi' }), h('td', { class: 'num', text: x.pace }), h('td', { class: 'num', text: x.hr }))));
-    return card('Work reps', 'From your run log', h('table', { class: 'ss-tbl' }, head, body));
+    return card('Work reps', 'From your run log', h('table', { class: 'sd-tbl' }, head, body));
   }
 
   // ---------- lifts ----------
@@ -363,20 +365,20 @@
     const k = [];
     if (facts.length) { const sets = facts.reduce((s, f) => s + (+f.sets || 0), 0), reps = facts.reduce((s, f) => s + (+f.reps || 0), 0); const vol = facts.reduce((s, f) => { const L = String(f.loads || '').split(',').map(Number); const P = String(f.per || '').split(',').map(Number); return s + P.reduce((x, r, i) => x + r * (L[i] || +f.top_lb || 0), 0); }, 0); k.push(kpi('Logged', String(sets), 'sets', reps + ' reps' + (vol ? ' · ' + Math.round(vol).toLocaleString() + ' lb moved' : ''))); }
     if (work.length) { const wt = work.reduce((s, l) => s + l.t, 0), rt = rests.reduce((s, l) => s + l.t, 0); k.push(kpi('Watch sets', String(work.length), '', 'work ' + hms(Math.round(wt)) + ' · rest ' + hms(Math.round(rt)))); }
-    if (k.length) body.appendChild(h('div', { class: 'ss-kpis' }, ...k));
+    if (k.length) body.appendChild(h('div', { class: 'sd-kpis' }, ...k));
     if (st && st.hr) body.appendChild(liftHr(st, det));
-    if (facts.length) body.appendChild(card('Exercises', 'From your log', h('table', { class: 'ss-tbl' }, h('thead', null, h('tr', null, ...['Exercise', 'Sets', 'Reps', 'Load', 'Note'].map((x, i) => h('th', { text: x, class: i && i < 3 ? 'num' : '' })))),
+    if (facts.length) body.appendChild(card('Exercises', 'From your log', h('table', { class: 'sd-tbl' }, h('thead', null, h('tr', null, ...['Exercise', 'Sets', 'Reps', 'Load', 'Note'].map((x, i) => h('th', { text: x, class: i && i < 3 ? 'num' : '' })))),
       h('tbody', null, ...facts.map(f => { const L = String(f.loads || '').split(',').filter(Boolean); const P = String(f.per || '').split(','); const det2 = L.length && L.some(x => +x) ? P.map((r, i) => r + (+L[i] ? '@' + L[i] : '')).join(', ') : f.per; return h('tr', null, h('td', { text: f.name + (f.variant && !/^\+/.test(f.variant) ? ' (' + f.variant + ')' : '') }), h('td', { class: 'num', text: String(f.sets) }), h('td', { class: 'num', text: det2 || String(f.reps || '') }), h('td', { text: f.load || '' }), h('td', { class: 'muted', text: f.form || '' })); })))));
     else body.appendChild(h('p', { class: 'rf-note', text: 'No sets logged in Griffin for this day.' }));
     if (work.length) {
       const all = (corosLaps(det, 2) || []).filter(l => !l.sets);
-      body.appendChild(card('Set by set', 'From your watch: each set and the rest after it', h('div', { class: 'rf-tbl-wrap ss-tw' }, h('table', { class: 'ss-tbl' }, h('thead', null, h('tr', null, ...['Set', 'Reps', 'Work', 'Rest', 'Avg HR', 'Max HR'].map((x, i) => h('th', { text: x, class: i ? 'num' : '' })))),
-        h('tbody', null, ...all.map((l, i) => l.kcal > 0 ? [l, all[i + 1] && !all[i + 1].kcal ? all[i + 1] : null] : null).filter(Boolean).map(([l, r], i) => h('tr', { class: st ? 'ss-click' : '', onclick: () => cur.zoomLift && cur.zoomLift(l.end - l.t, l.end) }, h('td', { text: String(i + 1) }), h('td', { class: 'num', text: l.reps ? String(l.reps) : '' }), h('td', { class: 'num', text: hms(Math.round(l.t)) }), h('td', { class: 'num', text: r ? hms(Math.round(r.t)) : '' }), h('td', { class: 'num', text: l.hr ? String(l.hr) : '' }), h('td', { class: 'num', text: l.maxHr ? String(l.maxHr) : '' }))))))));
+      body.appendChild(card('Set by set', 'From your watch: each set and the rest after it', h('div', { class: 'rf-tbl-wrap sd-tw' }, h('table', { class: 'sd-tbl' }, h('thead', null, h('tr', null, ...['Set', 'Reps', 'Work', 'Rest', 'Avg HR', 'Max HR'].map((x, i) => h('th', { text: x, class: i ? 'num' : '' })))),
+        h('tbody', null, ...all.map((l, i) => l.kcal > 0 ? [l, all[i + 1] && !all[i + 1].kcal ? all[i + 1] : null] : null).filter(Boolean).map(([l, r], i) => h('tr', { class: st ? 'sd-click' : '', onclick: () => cur.zoomLift && cur.zoomLift(l.end - l.t, l.end) }, h('td', { text: String(i + 1) }), h('td', { class: 'num', text: l.reps ? String(l.reps) : '' }), h('td', { class: 'num', text: hms(Math.round(l.t)) }), h('td', { class: 'num', text: r ? hms(Math.round(r.t)) : '' }), h('td', { class: 'num', text: l.hr ? String(l.hr) : '' }), h('td', { class: 'num', text: l.maxHr ? String(l.maxHr) : '' }))))))));
     }
     if (st && st.hr) body.appendChild(zonesCard(st, false));
   }
   function liftHr(st, det) {
-    const box = h('div', { class: 'ss-charts' }); const read = h('div', { class: 'ss-read' }); const sets = det.sets && det.sets.length ? det.sets : null;
+    const box = h('div', { class: 'sd-charts' }); const read = h('div', { class: 'sd-read' }); const sets = det.sets && det.sets.length ? det.sets : null;
     let zoom = null; const reset = h('button', { class: 'tb-btn', type: 'button', text: 'Reset zoom', hidden: true, onclick: () => { zoom = null; draw(); } });
     function draw() {
       box.replaceChildren(); const W = Math.max(300, box.clientWidth || 700), H = 170, ml = 40, w = W - ml - 10; const hr = smooth(st.hr, st.t, 5);
@@ -384,15 +386,15 @@
       const x = d3.scaleLinear([t0, t1], [0, w]); const vals = hr.filter(v => v); const y = d3.scaleLinear([d3.min(vals) - 5, d3.max(vals) + 5], [H - 20, 4]).nice();
       const svg = d3.select(box).append('svg').attr('width', '100%').attr('viewBox', '0 0 ' + W + ' ' + H); const g = svg.append('g').attr('transform', 'translate(' + ml + ',0)');
       if (sets) sets.filter(s => s.type === 'active' && s.start != null).forEach(s => { const a = x(s.start), b = x(s.start + (s.dur || 0)); if (b > 0 && a < w) g.append('rect').attr('x', Math.max(0, a)).attr('width', Math.max(1, Math.min(w, b) - Math.max(0, a))).attr('y', 4).attr('height', H - 24).attr('fill', '#7c5cff').attr('opacity', 0.14); });
-      y.ticks(4).forEach(tv => { g.append('line').attr('x1', 0).attr('x2', w).attr('y1', y(tv)).attr('y2', y(tv)).attr('stroke', 'var(--color-border-line)').attr('stroke-width', 0.6); g.append('text').attr('x', -6).attr('y', y(tv) + 3).attr('text-anchor', 'end').attr('class', 'ss-ax').text(tv); });
-      x.ticks(5).forEach(tv => g.append('text').attr('x', x(tv)).attr('y', H - 4).attr('text-anchor', 'middle').attr('class', 'ss-ax').text(hms(Math.round(tv))));
+      y.ticks(4).forEach(tv => { g.append('line').attr('x1', 0).attr('x2', w).attr('y1', y(tv)).attr('y2', y(tv)).attr('stroke', 'var(--color-border-line)').attr('stroke-width', 0.6); g.append('text').attr('x', -6).attr('y', y(tv) + 3).attr('text-anchor', 'end').attr('class', 'sd-ax').text(tv); });
+      x.ticks(5).forEach(tv => g.append('text').attr('x', x(tv)).attr('y', H - 4).attr('text-anchor', 'middle').attr('class', 'sd-ax').text(hms(Math.round(tv))));
       const line = d3.line().defined((d, i) => d != null && st.t[i] >= t0 && st.t[i] <= t1).x((d, i) => x(st.t[i])).y(d => y(d)); g.append('path').attr('d', line(hr)).attr('fill', 'none').attr('stroke', COL.hr).attr('stroke-width', 1.4);
       const cross = svg.append('line').attr('y1', 0).attr('y2', H - 20).attr('stroke', 'var(--color-fg)').attr('opacity', 0);
       svg.on('pointermove', e => { const r = svg.node().getBoundingClientRect(); const px = (e.clientX - r.left) * (W / r.width); const tv = x.invert(px - ml); const i = Math.max(0, d3.bisectLeft(st.t, tv)); cross.attr('x1', px).attr('x2', px).attr('opacity', 0.5); read.textContent = hms(Math.round(st.t[i] || 0)) + ' · ' + (hr[i] ? n0(hr[i]) + ' bpm' : ''); });
     }
     cur.zoomLift = (a, b) => { zoom = [Math.max(0, a - 30), b + 60]; draw(); box.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
     requestAnimationFrame(draw);
-    return card('Heart rate', sets ? 'Shaded bands are your sets' : '', h('div', { class: 'ss-tools' }, h('span'), reset), read, box);
+    return card('Heart rate', sets ? 'Shaded bands are your sets' : '', h('div', { class: 'sd-tools' }, h('span'), reset), read, box);
   }
 
   window.GriffinSession = { open, openLift, close, _prep: prep, _best: bestDist, _decoupling: decoupling };
