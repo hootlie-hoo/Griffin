@@ -2,8 +2,8 @@
   const { cleanAxis, measure, fail, tipFor, showTip, esc, legend, h, fmtD, hms, grid } = window.RF;
   const $ = id => document.getElementById(id);
   const MO = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const ORDER = ['Pull-ups', 'Overhead press (SA)', 'Push-ups', 'Dips', 'Rows (BW)', 'Rows (KB)', '2H curls'];
-  const SHORT = { 'Pull-ups': 'Pull-ups', 'Overhead press (SA)': 'OHP', 'Push-ups': 'Push-ups', 'Dips': 'Dips', 'Rows (BW)': 'Rows', 'Rows (KB)': 'KB rows', '2H curls': 'Curls' };
+  const ORDER = ['Pull-ups', 'Overhead press (SA)', 'Push-ups', 'Dips', 'Rows', '2H curls'];
+  const SHORT = { 'Pull-ups': 'Pull-ups', 'Overhead press (SA)': 'OHP', 'Push-ups': 'Push-ups', 'Dips': 'Dips', 'Rows': 'Rows', '2H curls': 'Curls' };
   const today = () => new Date().toISOString().slice(0, 10);
   const addDays = (s, n) => new Date(Date.parse(s + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
   const monday = s => { const t = Date.parse(s + 'T00:00:00Z'); const k = (new Date(t).getUTCDay() + 6) % 7; return new Date(t - k * 864e5).toISOString().slice(0, 10); };
@@ -16,23 +16,24 @@
   // One row per exercise per session from lift_sets (sets logged in Griffin plus the older lifting log), grouped into the familiar lift families.
   const GROUP = { 'pullups': 'Pull-ups', 'weighted-pull-ups': 'Pull-ups', 'ring-dips': 'Dips', 'weighted-ring-dips': 'Dips', 'bench-dips': 'Dips', 'weighted-bench-dip': 'Dips',
     'pushups': 'Push-ups', 'ring-push-up': 'Push-ups', 'decline-ring-push-up': 'Push-ups', 'weighted-decline-push-up-kb-handles': 'Push-ups', 'push-ups-close-triceps-position': 'Push-ups',
-    'single-arm-kettlebell-overhead-press': 'Overhead press (SA)', 'ring-row': 'Rows (BW)', 'one-arm-kettlebell-row': 'Rows (KB)', 'two-hand-kettlebell-curl': '2H curls' };
+    'single-arm-kettlebell-overhead-press': 'Overhead press (SA)', 'ring-row': 'Rows', 'one-arm-kettlebell-row': 'Rows', 'one-arm-dumbbell-row': 'Rows', 'two-hand-kettlebell-curl': '2H curls' };
   const LEGM = ['quadriceps', 'hamstrings', 'glutes', 'calves', 'adductors', 'abductors'];
   const LPx = () => (window.RFLiftPlan && window.RFLiftPlan._) || null;
   const isLeg = id => { const I = LPx(); const x = I ? I.ex(id) : null; return !!(x && x.pri && x.pri.some(m => LEGM.includes(m))); };
   const bwEx = id => { const I = LPx(); const x = I ? I.ex(id) : null; return !x || ['body only', 'rings', 'other'].includes(x.eq) || /pull-?up|push-?up|dip|ring/.test(id); };
   const lbs = v => (Math.round(v * 10) / 10).toString().replace(/\.0$/, '');
   // One naming scheme for every variation, old log and new: "72 lb", "+35 lb", "Ring +12 lb", "Bodyweight".
-  const tidy = t => String(t || '').replace(/\([^)]*\)/g, '').replace(/(\d)\s*(lb|lbs)\b/gi, '$1 lb').replace(/\bBW\b/g, 'Bodyweight').replace(/\s+/g, ' ').trim()
+  const tidy = t => String(t || '').replace(/\([^)]*\)/g, '').replace(/(\d)\s*(lb|lbs)\b/gi, '$1 lb').replace(/\bBW\b(?! finish)/g, 'Bodyweight').replace(/\s+/g, ' ').trim()
     .replace(/^Bodyweight \/ ring rows$/i, 'Ring rows').replace(/^Bench \/ seated$/i, 'Bench').replace(/^Diamond$/i, 'Diamond');
   const FAM = { 'ring-push-up': 'Ring', 'decline-ring-push-up': 'Decline ring', 'weighted-decline-push-up-kb-handles': 'Decline KB handle', 'push-ups-close-triceps-position': 'Diamond', 'pushups': 'Floor',
-    'ring-dips': 'Ring', 'weighted-ring-dips': 'Ring', 'bench-dips': 'Bench', 'weighted-bench-dip': 'Bench', 'ring-row': 'Ring rows' };
+    'ring-dips': 'Ring', 'weighted-ring-dips': 'Ring', 'bench-dips': 'Bench', 'weighted-bench-dip': 'Bench', 'ring-row': 'Ring rows', 'one-arm-kettlebell-row': 'KB', 'one-arm-dumbbell-row': 'DB' };
   function seriesOf(f, top) {
-    if (f.src === 'csv') return tidy(f.variant) || 'Logged';
-    if (f.variant) return tidy(f.variant);
-    const t = +top || 0, fam = FAM[f.ex] || '';
-    const ld = bwEx(f.ex) ? (t ? '+' + lbs(t) + ' lb' : '') : (t ? lbs(t) + ' lb' : '');
-    return (fam + ' ' + ld).trim() || 'Bodyweight';
+    const fam = FAM[f.ex] || '';
+    let v;
+    if (f.src === 'csv' || f.variant) v = tidy(f.variant) || 'Logged';
+    else { const t = +top || 0; const ld = bwEx(f.ex) ? (t ? '+' + lbs(t) + ' lb' : '') : (t ? lbs(t) + ' lb' : ''); v = (fam + ' ' + ld).trim() || 'Bodyweight'; }
+    if (fam.length <= 2 && fam && !v.startsWith(fam)) v = fam + ' ' + v; // KB / DB rows share the Rows card
+    return v;
   }
   // Working sets: the sets within 90% of the day's top load, so ramp-up sets (95, 115, 135 on the way to 155) don't inflate the total.
   function working(f) {
@@ -43,14 +44,22 @@
     const same = keep.every(x => x.l === top);
     return { total: keep.reduce((a, x) => a + x.r, 0), detail: keep.map(x => same ? String(x.r) : x.r + '@' + lbs(x.l)).join(', '), top };
   }
+  // Bodyweight-style lifts logged with different loads in one session (6@35, 6@35, 6@53): one row per load.
+  function byLoad(f) {
+    if (!bwEx(f.ex) || f.variant) return [f];
+    const reps = String(f.per || '').split(',').map(Number), loads = String(f.loads || '').split(',').map(Number);
+    if (loads.length !== reps.length || new Set(loads).size < 2) return [f];
+    const g = new Map(); reps.forEach((r, i) => { if (!(r > 0)) return; const l = loads[i] || 0; if (!g.has(l)) g.set(l, []); g.get(l).push(r); });
+    return [...g.entries()].map(([l, rs]) => ({ ...f, reps: rs.reduce((a, b) => a + b, 0), per: rs.join(','), loads: rs.map(() => l).join(','), top_lb: l }));
+  }
   function model() {
     if (cache && cacheVer === dash.version()) return cache;
     const S = dash.data('lift_sets'), G = dash.data('lift_legs'), A = dash.data('activities');
     if (!S || S.status === 'loading' || A.status === 'loading' || G.status === 'loading') return null;
     const facts = (S.data || []).filter(f => f.date && !+f.warmup);
-    const lifts = facts.filter(f => !+f.assumed && +f.reps > 0 && !isLeg(f.ex)).map(f => { const w = working(f); return { date: f.date, lift: GROUP[f.ex] || f.name, series: seriesOf(f, w.top), total: w.total, detail: w.detail, form_note: f.form || '', ex: f.ex, src: f.src }; })
+    const lifts = facts.filter(f => !+f.assumed && +f.reps > 0 && !isLeg(f.ex)).flatMap(byLoad).map(f => { const w = working(f); return { date: f.date, lift: GROUP[f.ex] || f.name, series: seriesOf(f, w.top), total: w.total, detail: w.detail, form_note: f.form || '', ex: f.ex, src: f.src }; })
       // Same lift logged twice in a day (e.g. two bench entries): keep the heavier one.
-      .reduce((m, r) => { const k = r.date + '|' + r.lift + '|' + r.ex; const o = m.get(k); if (!o || (parseFloat(r.series.replace(/[^\d.]/g, '')) || 0) > (parseFloat(o.series.replace(/[^\d.]/g, '')) || 0) || (r.series === o.series && r.total > o.total)) m.set(k, r); return m; }, new Map());
+      .reduce((m, r) => { const k = r.date + '|' + r.lift + '|' + r.ex + (bwEx(r.ex) ? '|' + r.series : ''); const o = m.get(k); if (!o || (parseFloat(r.series.replace(/[^\d.]/g, '')) || 0) > (parseFloat(o.series.replace(/[^\d.]/g, '')) || 0) || (r.series === o.series && r.total > o.total)) m.set(k, r); return m; }, new Map());
     const liftsArr = [...lifts.values()].sort((a, b) => a.date.localeCompare(b.date));
     const legFacts = facts.filter(f => isLeg(f.ex));
     const legs = new Map((G.data || []).map(r => [r.date, r]));
