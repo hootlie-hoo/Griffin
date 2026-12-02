@@ -1,6 +1,6 @@
 // Import worker: unzips exports, parses FIT files, and rebuilds the datasets. Keeps the UI responsive.
 import JSZip from 'jszip';
-import { parseFit, buildAll } from './pipeline.js';
+import { parseFit, buildAll, parseDetail } from './pipeline.js';
 
 let dbp = null;
 const idb = () => dbp || (dbp = new Promise((res, rej) => { const r = indexedDB.open('griffin', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }));
@@ -38,6 +38,7 @@ onmessage = async e => {
   const m = e.data;
   try {
     if (m.type === 'import') postMessage({ type: 'done', result: await importFiles(m.files, m.tz, m.settings) });
+    else if (m.type === 'detail') postMessage({ type: 'done', result: parseDetail(new Uint8Array(m.bytes)) });
     else if (m.type === 'build') postMessage({ type: 'done', result: await rebuild(m.settings) });
   } catch (err) { postMessage({ type: 'error', message: String(err && err.message || err) }); }
 };

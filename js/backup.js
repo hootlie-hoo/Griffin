@@ -1,5 +1,5 @@
 // Backups: everything you typed (plan, lift logs, templates, favorites, races, profile, lifting CSVs) as one JSON file.
-// Weekly: when the last backup is over 7 days old, a one-tap banner appears.
+// Reminder: weekly in this-device-only mode, monthly when signed in (data already lives in the account).
 //  - With a Google OAuth client ID set (Settings > Backup), it uploads to your Google Drive (drive.file scope: Griffin only sees files it made).
 //  - Without one, it opens the share sheet (on iPhone: Save to Files > Google Drive) or downloads the file.
 (function () {
@@ -80,14 +80,16 @@
   }
 
   // ---- weekly banner ----
-  const due = () => { const l = last(); return !l || (Date.now() - Date.parse(l)) > 7 * 864e5; };
+  const cloud = () => !!(window.GriffinStore && GriffinStore.cloud); // signed in: data already lives in your account, so the extra copy is monthly
+  const due = () => { const l = last(); return !l || (Date.now() - Date.parse(l)) > (cloud() ? 30 : 7) * 864e5; };
+  const snoozed = () => { try { return Date.now() < +(localStorage.getItem('griffin-backup-snooze') || 0); } catch (e) { return false; } };
   const hasData = () => { try { return GriffinStore.cloud || Object.keys(GriffinStore.exportPlan() || {}).length > 0; } catch (e) { return false; } };
   const bar = h('div', { class: 'gb-bar', hidden: true, role: 'status' });
   function paintBar() {
-    if (!due() || !hasData() || sessionStorage.getItem('griffin-backup-snooze')) { bar.hidden = true; return; }
-    const msg = h('span', { text: last() ? 'Weekly backup due (last ' + new Date(last()).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ').' : 'Back up your logs once a week so a cleared browser can\'t lose them.' });
+    if (!due() || !hasData() || snoozed()) { bar.hidden = true; return; }
+    const msg = h('span', { text: cloud() ? 'Your data is saved to your account. Monthly spare copy' + (last() ? ' due (last ' + new Date(last()).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ').' : '?') : last() ? 'Weekly backup due (last ' + new Date(last()).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ').' : 'Back up your logs once a week so a cleared browser can\'t lose them.' });
     const go = h('button', { class: 'tb-btn primary', type: 'button', text: (clientId() || (window.GriffinCloud && GriffinCloud.state.user)) ? 'Back up to Drive' : 'Back up now', onclick: async () => { go.disabled = true; try { const r = await backupNow(); msg.textContent = r.how === 'drive' ? 'Saved "' + r.name + '" to Google Drive \u203a Griffin Backups.' : (r.why ? r.why + '. ' : '') + 'Backup ' + r.how + (r.how === 'shared' ? ' (pick Save to Files > Google Drive).' : '.'); setTimeout(() => { bar.hidden = true; }, 2500); } catch (e) { msg.textContent = (e && e.name === 'AbortError') ? 'Cancelled.' : 'Backup failed: ' + (e.message || e); go.disabled = false; } } });
-    bar.replaceChildren(msg, go, h('button', { class: 'tb-btn', type: 'button', text: 'Later', onclick: () => { sessionStorage.setItem('griffin-backup-snooze', '1'); bar.hidden = true; } }));
+    bar.replaceChildren(msg, go, h('button', { class: 'tb-btn', type: 'button', text: 'Later', onclick: () => { try { localStorage.setItem('griffin-backup-snooze', String(Date.now() + 7 * 864e5)); } catch (e) {} bar.hidden = true; } }));
     bar.hidden = false;
   }
   const nav = document.querySelector('.rf-nav'); if (nav) nav.parentNode.insertBefore(bar, nav);
@@ -101,7 +103,7 @@
     const msg = h('p', { class: 'rf-note' });
     return h('div', { class: 'gb-sec' },
       h('h4', { text: 'Weekly backup to Google Drive' }),
-      h('p', { class: 'rf-note', text: 'Griffin reminds you every 7 days. Signed in with Google, one tap saves a dated backup file to a Griffin Backups folder in your Drive (Google asks once to let Griffin create files there). Not signed in, it uses the client ID below if set, otherwise your share sheet (on iPhone choose Save to Files, then Google Drive).' }),
+      h('p', { class: 'rf-note', text: 'Griffin reminds you weekly (monthly when signed in, since your data is already saved to your account). Signed in with Google, one tap saves a dated backup file to a Griffin Backups folder in your Drive (Google asks once to let Griffin create files there). Not signed in, it uses the client ID below if set, otherwise your share sheet (on iPhone choose Save to Files, then Google Drive).' }),
       h('label', { class: 'cal-fl' }, 'Google OAuth client ID (optional)', cid),
       h('details', null, h('summary', { text: 'How to get a client ID (5 minutes, once)' }), h('ol', { class: 'rf-note' },
         h('li', { text: 'Go to console.cloud.google.com, create a project, and enable the Google Drive API.' }),

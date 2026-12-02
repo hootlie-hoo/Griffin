@@ -37,7 +37,7 @@
         h('td', { class: 'num', text: r.miles > 0.05 ? r.miles.toFixed(2) + ' mi' : '' }), h('td', { class: 'num', text: r.sec ? hms(r.sec) : '' }),
         h('td', { class: 'num', text: r.pace ? r.pace + '/mi' : '' }), h('td', { class: 'num', text: r.hr ? String(r.hr) : '' }),
         h('td', { class: 'wrap', text: r.work.length > 90 ? r.work.slice(0, 88) + '…' : r.work }));
-      const toggle = () => { openKey = openKey === r.key ? null : r.key; render(); };
+      const toggle = () => { if (window.GriffinSession) return GriffinSession.open(r.key.slice(1)); openKey = openKey === r.key ? null : r.key; render(); };
       tr.addEventListener('click', toggle); tr.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
       tb.appendChild(tr);
       if (openKey === r.key) { const bits = [LABEL[r.type] || r.type, (r.miles > 0.05 ? r.miles.toFixed(2) + ' mi in ' : '') + hms(r.sec) + (r.pace ? ' (' + r.pace + '/mi)' : ''), r.hr ? 'Avg HR ' + r.hr : '', r.easy ? 'Easy portion ' + r.easy : '', r.work]; tb.appendChild(h('tr', { class: 'xrow' }, h('td', { colspan: '7', text: bits.filter(Boolean).join(' · ') }))); }

@@ -169,3 +169,31 @@ function buildBlocks(races, runs, reps, daily) {
     return { block: g.race, window: a + ' to ' + z, avg_weekly_mi: Math.round(tot / 16 * 10) / 10, peak_week_mi: Math.round(Math.max(0, ...wk.values())), t_sessions: R.filter(r => r.type === 'T').length, i_sessions: R.filter(r => r.type === 'I').length, r_sessions: R.filter(r => r.type === 'R').length, m_sessions: R.filter(r => r.type === 'M').length, t_pace: tp ? fp(tp) : '', t_pace_s: tp ? Math.round(tp * 10) / 10 : '', t_hr: th ? Math.round(th) : '', t_mpb: tm ? Math.round(tm * 1000) / 1000 : '', m_miles: sum('m_mi'), t_miles: sum('t_mi'), i_miles: sum('i_mi'), r_miles: sum('r_mi'), quality_share: tot ? Math.round(q / tot * 1000) / 1000 : 0, quality_pct: tot ? Math.round(q / tot * 100) + '%' : '0%', runs_16plus: R.filter(r => +r.miles >= 16).length, long_pace: L.length ? fp(mean(L.map(r => +r.avg_pace_s))) : '', long_hr: L.filter(r => r.avg_hr).length ? Math.round(mean(L.filter(r => r.avg_hr).map(r => +r.avg_hr))) : '', easy_pace: ep ? fp(ep) : '', easy_hr: E.filter(r => r.easy_hr).length ? Math.round(mean(E.map(r => +r.easy_hr).filter(Boolean))) : '', easy_mpb: E.length ? Math.round(mean(E.map(r => +r.easy_mpb).filter(Boolean)) * 1000) / 1000 : '', lifts_per_wk: Math.round(D.reduce((s, r) => s + r.lifts, 0) / 16 * 10) / 10 };
   }).filter(Boolean);
 }
+
+// Full detail for one activity (the session view): per-second streams, laps, session totals, strength sets.
+export function parseDetail(bytes) {
+  let messages;
+  try {
+    const stream = Stream.fromByteArray(bytes);
+    if (!Decoder.isFIT(stream)) return null;
+    ({ messages } = new Decoder(stream).read({ convertDateTimesToDates: true, includeUnknownData: false, applyScaleAndOffset: true, expandSubFields: true, expandComponents: true, convertTypesToStrings: true }));
+  } catch (e) { return null; }
+  const sess = (messages.sessionMesgs || [])[0] || {};
+  const num = v => (v == null || Number.isNaN(+v)) ? null : +v;
+  const recs = (messages.recordMesgs || []).filter(r => r.timestamp);
+  const t0 = recs.length ? recs[0].timestamp.getTime() / 1000 : 0;
+  // columns: t (s from start), dist (m), hr, speed (m/s), alt (m), cad (spm), power (W), temp (C), lat, lon
+  const S = { t: [], dist: [], hr: [], speed: [], alt: [], cad: [], power: [], temp: [], lat: [], lon: [] };
+  for (const r of recs) {
+    S.t.push(Math.round(r.timestamp.getTime() / 1000 - t0)); S.dist.push(num(r.distance)); S.hr.push(num(r.heartRate));
+    S.speed.push(num(r.enhancedSpeed != null ? r.enhancedSpeed : r.speed)); S.alt.push(num(r.enhancedAltitude != null ? r.enhancedAltitude : r.altitude));
+    const c = num(r.cadence); S.cad.push(c == null ? null : (String(sess.sport) === 'running' ? c * 2 + (num(r.fractionalCadence) || 0) * 2 : c));
+    S.power.push(num(r.power)); S.temp.push(num(r.temperature));
+    S.lat.push(r.positionLat != null ? r.positionLat * (180 / 2147483648) : null); S.lon.push(r.positionLong != null ? r.positionLong * (180 / 2147483648) : null);
+  }
+  for (const k of Object.keys(S)) if (k !== 't' && !S[k].some(v => v != null && v !== 0)) delete S[k];
+  const laps = (messages.lapMesgs || []).map(l => ({ start: l.startTime ? Math.round(l.startTime.getTime() / 1000 - t0) : null, d: num(l.totalDistance), t: num(l.totalTimerTime), hr: num(l.avgHeartRate), maxHr: num(l.maxHeartRate), cad: num(l.avgRunningCadence || l.avgCadence), power: num(l.avgPower), asc: num(l.totalAscent), intensity: l.intensity || '' }));
+  const sets = (messages.setMesgs || []).map(s => ({ start: s.startTime ? Math.round(s.startTime.getTime() / 1000 - t0) : null, dur: num(s.duration), reps: num(s.repetitions), kg: num(s.weight), type: s.setType || '', cat: Array.isArray(s.category) ? s.category.join(',') : (s.category || '') }));
+  const session = { sport: String(sess.sport || ''), sub: String(sess.subSport || ''), start: sess.startTime ? sess.startTime.toISOString() : '', dist: num(sess.totalDistance), timer: num(sess.totalTimerTime), elapsed: num(sess.totalElapsedTime), hr: num(sess.avgHeartRate), maxHr: num(sess.maxHeartRate), asc: num(sess.totalAscent), desc: num(sess.totalDescent), kcal: num(sess.totalCalories), cad: (v => v && String(sess.sport) === 'running' && v < 120 ? v * 2 : v)(num(sess.avgRunningCadence || sess.avgCadence)), power: num(sess.avgPower), te: num(sess.totalTrainingEffect), ate: num(sess.totalAnaerobicTrainingEffect) };
+  return { session, streams: S, laps, sets };
+}

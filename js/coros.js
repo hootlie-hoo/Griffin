@@ -230,12 +230,16 @@
   // ---- UI: Refresh bar under the nav; Connect / Disconnect on the Integrations page ----
   let msgEl = null; const flash = t => { document.querySelectorAll('.cx-msg').forEach(m => { m.textContent = t || ''; }); };
   const doConnect = async e => { const b = e.currentTarget; b.disabled = true; try { await connect(); } catch (er) { flash('COROS: ' + (er.message || er)); b.disabled = false; } };
+  // the connect prompt only where watch data matters (not on lift pages or Integrations itself)
+  function syncVis() { const bar = document.getElementById('sync-bar'); if (!bar) return; const pane = document.querySelector('.rf-pane:not([hidden])'); bar.hidden = !load() && !!pane && /^(lift-|integrations)/.test(pane.id); }
+  window.addEventListener('rf-tab', () => setTimeout(syncVis, 0));
   function paintHeader() {
     const on = !!load();
     const bar = document.getElementById('sync-bar');
     if (bar) {
       if (on) { const b = h('button', { class: 'tb-btn sync-btn', type: 'button', text: '↻ Refresh from COROS', onclick: async () => { b.disabled = true; flash('Checking COROS…'); const r = await refresh(); flash(r.message); b.disabled = false; } }); bar.replaceChildren(b, h('span', { class: 'cx-msg', 'aria-live': 'polite' })); }
-      else bar.replaceChildren(h('button', { class: 'linkish', type: 'button', text: 'Connect your watch to sync runs, sleep and HRV →', onclick: () => window.RF && window.RF.show('integrations') }));
+      else bar.replaceChildren(h('button', { class: 'linkish sync-link', type: 'button', text: 'Connect your watch to sync runs, sleep and HRV →', onclick: () => window.RF && window.RF.show('integrations') }));
+      syncVis();
     }
     const card = document.getElementById('int-coros');
     if (card) {
@@ -253,5 +257,5 @@
     if (!back) await adopt();
     paintHeader(); if (back) { flash('COROS connected. Checking for new activities…'); const r = await refresh(); flash(r.message); window.dispatchEvent(new Event('rf-tab')); }
   })();
-  window.GriffinCoros = { connect, call, refresh, push, connected: () => !!load() };
+  window.GriffinCoros = { connect, call, refresh, push, parseRecords, text: txt, connected: () => !!load() };
 })();

@@ -39,7 +39,7 @@
     if (target != null && B.blocks[target]) { const b = B.blocks[target]; it.sets = (b.items[0] && b.items[0].sets) || 3; b.items.push(it); }
     else { B.blocks.push({ label: '', items: [it] }); }
     const bi2 = target != null ? target : B.blocks.length - 1; lastAdd = 'Added ' + ex(id).name + ' to ' + blockName(bi2) + ' · ' + B.blocks.length + (B.blocks.length > 1 ? ' blocks' : ' block');
-    render(); flashLast(bi2);
+    render(); flashLast(bi2); if (innerWidth <= 900 && window.RF && RF.toast) RF.toast(lastAdd);
   }
   function flashLast(bi) { requestAnimationFrame(() => { const el = $('lbx-canvas') && $('lbx-canvas').querySelectorAll('.lbx-block')[bi]; if (el) { el.classList.add('pulse'); setTimeout(() => el.classList.remove('pulse'), 600); } }); }
 

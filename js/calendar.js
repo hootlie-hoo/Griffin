@@ -194,11 +194,13 @@
     const steps = parseSteps(p.steps); const kind = p.kind || 'run'; const t = totals(steps, kind, P);
     const z = kind === 'race' ? 'Race' : (kind === 'run' ? t.dom : kind === 'lift' ? 'Strength' : null);
     const planTxt = t.mi > 0 ? n1(t.mi) + ' mi' : (planMin(p) ? planMin(p) + ' min' : '');
+    const LL = kind === 'lift' && window.RFLiftPlan ? window.RFLiftPlan.parseLift(p) : null; const exNames = LL ? LL.blocks.flatMap(b => b.items.map(i => window.RFLiftPlan.ex(i.ex).name)) : [];
+    const liftName = !p.title && exNames.length ? exNames.slice(0, 2).join(', ') + (exNames.length > 2 ? ' +' + (exNames.length - 2) : '') : '';
     const chip = h('div', { class: 'cal-chip plan' + (kind === 'lift' ? ' lift' : '') + (st === 'missed' ? ' missed' : st === 'logged' ? ' met' : ''), draggable: true, style: '--z:' + (z ? zc(z) : 'var(--color-fg-muted)'), title: 'Planned. Click to edit, drag to move, Alt-drag to copy.', onclick: e => { e.stopPropagation(); if (clip) { pasteTo(p.date); return; } openEditor(p); } },
-      h('div', { class: 'cal-ct' }, kind === 'lift' ? h('span', { class: 'cal-ltag', text: 'Lift' }) : null, h('b', { text: p.title || autoTitle({ kind, steps }, P) }), st === 'missed' ? h('span', { class: 'cal-pct missed', text: '0%' }) : st === 'logged' && liftPct(p) ? h('span', { class: 'cal-pct ' + pctCls(liftPct(p).pct), text: Math.round(liftPct(p).pct * 100) + '%' }) : null),
-      h('span', { class: 's' }, (st === 'missed' ? 'Missed · ' : st === 'logged' ? 'Logged · ' : 'Planned · ') + planTxt),
+      h('div', { class: 'cal-ct' }, kind === 'lift' ? h('span', { class: 'cal-ltag', text: 'Lift' }) : null, h('b', { text: p.title || liftName || autoTitle({ kind, steps }, P) }), st === 'missed' ? h('span', { class: 'cal-pct missed', text: '0%' }) : st === 'logged' && liftPct(p) ? h('span', { class: 'cal-pct ' + pctCls(liftPct(p).pct), text: Math.round(liftPct(p).pct * 100) + '%' }) : null),
+      h('span', { class: 's' }, [st === 'missed' ? 'Missed' : st === 'logged' ? 'Logged' : 'Planned', planTxt || (exNames.length ? exNames.length + ' exercises' : '')].filter(Boolean).join(' · ')),
       p.coros_id ? h('span', { class: 'cal-badge' + (window.Coros && window.Coros.synced && !window.Coros.synced(p) ? ' pend' : ''), text: window.Coros && window.Coros.synced && !window.Coros.synced(p) ? 'Syncing' : 'On watch' }) : (window.Coros && ['run', 'race'].includes(kind) && p.date >= todayISO() && steps.length ? h('span', { class: 'cal-badge pend', text: 'Syncing' }) : null), cpBtn(p.title || 'workout', () => ({ kind: 'item', label: p.title || autoTitle({ kind, steps }, P), data: cleanRow(p) })), st !== 'logged' && deletable(p) ? trashBtn(p.title || 'workout', () => removePlans([p], p.title || autoTitle({ kind, steps }, P))) : null);
-    if (view === 'week') { steps.forEach(s => chip.appendChild(h('span', { class: 's w', text: stepText(s, P) }))); if (kind === 'lift' && window.RFLiftPlan) { const L = window.RFLiftPlan.parseLift(p); if (L) L.blocks.forEach(b => chip.appendChild(h('span', { class: 's w', text: b.items.map(i => i.sets + '×' + (i.reps || '?') + ' ' + window.RFLiftPlan.ex(i.ex).name).join(' + ') }))); } else if (p.notes) chip.appendChild(h('span', { class: 's w', text: p.notes })); }
+    if (view === 'week') { steps.forEach(s => chip.appendChild(h('span', { class: 's w', text: stepText(s, P) }))); if (kind === 'lift' && LL) { if (st !== 'missed' && exNames.length) chip.appendChild(h('span', { class: 's w cal-exl', text: exNames.join(' · ') })); } else if (p.notes) chip.appendChild(h('span', { class: 's w', text: p.notes })); }
     chip.addEventListener('dragstart', e => { e.dataTransfer.setData('text/plain', p.id); e.dataTransfer.effectAllowed = 'copyMove'; });
     return chip;
   }
@@ -260,8 +262,8 @@
     if (wide && m.notes) el.appendChild(h('div', { class: 'cal-wk-focus', text: m.notes }));
     const wrows = []; for (let i = 0; i < 7; i++) (S.planBy.get(addDays(mon, i)) || []).forEach(p => wrows.push(p));
     el.appendChild(h('div', { class: 'cal-wkb' }, h('button', { class: 'tb-btn', type: 'button', text: 'Plan week', onclick: e => { e.stopPropagation(); openWeek(mon); } }),
-      (() => { const dl = []; for (let i = 0; i < 7; i++) dl.push(addDays(mon, i)); const pl = plannedOnly(dl); return pl.length ? h('button', { class: 'cal-tr wk', type: 'button', title: 'Delete ' + pl.length + ' planned workout' + (pl.length > 1 ? 's' : '') + ' this week (logged and completed stay)', 'aria-label': 'Delete planned workouts in the week of ' + fmtD(mon), text: '🗑 week', onclick: e => { e.stopPropagation(); removePlans(plannedOnly(dl), 'week of ' + fmtD(mon, '%-d %b')); } }) : null; })(),
-      wrows.length ? h('button', { class: 'cal-cp wk', type: 'button', title: 'Copy this week (' + wrows.length + ' workouts)', 'aria-label': 'Copy the week of ' + fmtD(mon), text: '⧉ week', onclick: e => { e.stopPropagation(); clipNote = ''; clip = { kind: 'week', label: 'week of ' + fmtD(mon, '%-d %b') + ' (' + wrows.length + ' workouts)', mon, rows: wrows }; paintClip(); renderCal(); } }) : null));
+      (() => { const dl = []; for (let i = 0; i < 7; i++) dl.push(addDays(mon, i)); const pl = plannedOnly(dl); return pl.length ? h('button', { class: 'cal-tr wk', type: 'button', title: 'Delete ' + pl.length + ' planned workout' + (pl.length > 1 ? 's' : '') + ' this week (logged and completed stay)', 'aria-label': 'Delete planned workouts in the week of ' + fmtD(mon), text: 'Delete week', onclick: e => { e.stopPropagation(); removePlans(plannedOnly(dl), 'week of ' + fmtD(mon, '%-d %b')); } }) : null; })(),
+      wrows.length ? h('button', { class: 'cal-cp wk', type: 'button', title: 'Copy this week (' + wrows.length + ' workouts)', 'aria-label': 'Copy the week of ' + fmtD(mon), text: 'Copy week', onclick: e => { e.stopPropagation(); clipNote = ''; clip = { kind: 'week', label: 'week of ' + fmtD(mon, '%-d %b') + ' (' + wrows.length + ' workouts)', mon, rows: wrows }; paintClip(); renderCal(); } }) : null));
     if (clip && clip.kind === 'week') { el.classList.add('paste'); el.addEventListener('click', () => pasteTo(mon)); }
     if (clip && clip.kind === 'week' && clip.mon === mon) el.classList.add('src');
     return el;
@@ -393,7 +395,7 @@
     const sh = sheet(); sh.replaceChildren(); const dl = h('dl', { class: 'cal-dl' });
     const rs = m ? m.acts : [r];
     rs.forEach((x, i) => { if (rs.length > 1) dl.append(h('dt', { text: 'Run ' + (i + 1) }), h('dd', { text: x.type + ' · ' + x.miles + ' mi' })); [['Type', rs.length > 1 ? '' : x.type], ['Miles', rs.length > 1 ? '' : x.miles], ['Avg pace', x.avg_pace ? x.avg_pace + '/mi' : ''], ['Avg HR', x.avg_hr], ['Easy pace', x.easy_pace ? x.easy_pace + '/mi' : ''], ['Easy HR', x.easy_hr], ['Work', x.work]].forEach(([k, v]) => { if (v === '' || v == null) return; dl.append(h('dt', { text: k }), h('dd', { text: String(v) })); }); });
-    sh.append(h('h3', { text: fmtD(r.date, '%A %-d %b %Y') }), planBlock(m) || '', dl, modalActs(r.date, m));
+    sh.append(h('h3', { text: fmtD(r.date, '%A %-d %b %Y') }), planBlock(m) || '', dl, h('div', { class: 'cal-acts left' }, h('button', { class: 'tb-btn primary', type: 'button', text: 'Charts, laps and zones', onclick: () => { closeModal(); window.GriffinSession && GriffinSession.open((m && m.acts ? m.acts.reduce((x, y) => (+y.miles > +x.miles ? y : x), m.acts[0]) : r).id); } })), modalActs(r.date, m));
     showModal();
   }
   function openOther(a, m) {
@@ -404,7 +406,7 @@
     const LP = window.RFLiftPlan && a.sport === 'training' ? window.RFLiftPlan.daySummary(a.date) : [];
     LP.forEach(x => dl.append(h('dt', { text: x.done ? 'Logged' : 'Planned' }), h('dd', null, ...x.lines.map(t => h('div', { text: t })))));
     if (LP.length) sh.append(h('div', { class: 'cal-acts left' }, ...sessionsFor(a.date).map(p => h('button', { class: 'tb-btn', type: 'button', text: +p.lift_done ? 'Edit log' : 'Log sets', onclick: () => window.RFLiftPlan.log(p) }))));
-    sh.append(h('h3', { text: fmtD(a.date, '%A %-d %b %Y') }), planBlock(m) || '', dl, modalActs(a.date, m));
+    sh.append(h('h3', { text: fmtD(a.date, '%A %-d %b %Y') }), planBlock(m) || '', dl, h('div', { class: 'cal-acts left' }, h('button', { class: 'tb-btn primary', type: 'button', text: a.sport === 'training' ? 'Sets and heart rate' : 'Charts and laps', onclick: () => { closeModal(); window.GriffinSession && (a.sport === 'training' ? GriffinSession.openLift(a.date) : GriffinSession.open(a.id)); } })), modalActs(a.date, m));
     showModal();
   }
   function sessionsFor(d) { return ((S && S.planBy.get(d)) || []).filter(p => p.kind === 'lift' && p.lift); }
