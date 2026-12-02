@@ -78,8 +78,8 @@ const raceRate = mi => mi < 4 ? 1 : mi < 8 ? .8 : mi < 12 ? .7 : mi < 20 ? .6 : 
 const emptyDay = d => ({ date: d, miles: 0, m_mi: 0, t_mi: 0, i_mi: 0, r_mi: 0, lifts: 0, pts: 0, q_pts: 0, race_pts: 0, beats: 0, meters: 0 });
 const SPLIT_NAMES = ['0-5K', '5-10K', '10-15K', '15-20K', '20-25K', '25-30K', '30-35K', '35-40K', '40K-finish'];
 
-// Build every dataset the hub reads.
-export function buildAll({ acts, runsRaw, races: raceInput, settings }) {
+// Classification context: band thresholds, VDOT on any date (from race anchors), race lookup. Shared by full builds and single COROS runs.
+export function classCtx(settings, raceInput) {
   const S = settings || {}; const P = { ...P0, ...(S.bands || {}) };
   const races = enrichRaces(raceInput);
   let anch = races.filter(r => r.fitness_marker && r.distance_mi <= 10.5).map(r => [r.date, r.vdot]);
@@ -93,18 +93,21 @@ export function buildAll({ acts, runsRaw, races: raceInput, settings }) {
   const band = p => p < P.E ? 'E' : p < P.M ? 'M' : p < P.T ? 'T' : p < P.I ? 'I' : 'R';
   const raceBy = new Map(races.map(r => [r.date, r]));
   const raceFor = d => raceBy.get(d) || raceBy.get(addDays(d, 1));
-  const items = runsRaw.slice().sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
-  const best = new Map();
-  items.forEach(v => { const rr = raceFor(v.date); if (!rr) return; const diff = Math.abs(v.meters / MI - rr.distance_mi); const b = best.get(rr.date); if (!b || diff < b[0]) best.set(rr.date, [diff, v.id]); });
-  const runs = [], reps = [], daily = new Map(), splits = [];
-  const day = d => { if (!daily.has(d)) daily.set(d, emptyDay(d)); return daily.get(d); };
-  for (const v of items) {
-    let d = v.date; const mi = v.meters / MI, t = v.t; if (mi < 0.3 || t < 120) continue;
+  return { P, races, vdotOn, band, raceFor };
+}
+
+// Classify one run from its laps. isBest: this run is the closest-distance match for a race on that date.
+// Returns the run row, its work reps, and what it adds to the day, or null for scraps.
+export function classifyRun(v, C, isBest) {
+  const { P, vdotOn, band, raceFor } = C;
+  const reps = [], splits = [], add = { miles: 0, meters: 0, beats: 0, m_mi: 0, t_mi: 0, i_mi: 0, r_mi: 0, pts: 0, q_pts: 0, race_pts: 0 };
+  const o = add;
+    let d = v.date; const mi = v.meters / MI, t = v.t; if (mi < 0.3 || t < 120) return null;
     const V = vdotOn(d), hr = v.hr || 0, tread = v.tread;
     const laps = [];
     for (const l of v.laps) { const ld = l.d / MI, lt = l.t; if (lt < 30 || ld < 0.03) continue; const pace = lt / ld, pct = vo2(MI / pace * 60) / V; laps.push({ d: ld, t: lt, pace, pct, b: band(pct), hr: l.hr || 0, temp: l.temp }); }
     const rr = raceFor(d); let isRace = false;
-    if (rr && (best.get(rr.date) || [])[1] === v.id && Math.abs(mi - rr.distance_mi) < Math.max(0.6, 0.2 * rr.distance_mi)) { isRace = true; d = rr.date; }
+    if (rr && isBest && Math.abs(mi - rr.distance_mi) < Math.max(0.6, 0.2 * rr.distance_mi)) { isRace = true; d = rr.date; }
     const re = x => { x.pace = x.t / x.d; x.pct = vo2(MI / x.pace * 60) / V; };
     let segs = [];
     for (const l of laps) {
@@ -125,7 +128,7 @@ export function buildAll({ acts, runsRaw, races: raceInput, settings }) {
     const hasWork = segs.some(x => ['T', 'I', 'R'].includes(x.b));
     segs.forEach(x => { if (x.b !== 'M') return; if (x.d >= 4 && mi >= 8 && x.pct <= P.MMAX) return; if (hasWork || x.pct > P.MMAX) { x.b = 'T'; x.slow = 1; } else x.b = 'E'; });
     const mins = {}, pts = {}; 'MTIR'.split('').forEach(b => { mins[b] = segs.filter(x => x.b === b).reduce((a, x) => a + x.t, 0) / 60; pts[b] = mins[b] * PF[b]; });
-    const ok = { T: mins.T >= 12, I: mins.I >= 8, R: mins.R >= 4, M: mins.M > 0 };
+    const ok = { T: mins.T >= 12, I: mins.I >= 8, R: mins.R >= 3, M: mins.M > 0 };
     const cand = 'MTIR'.split('').filter(b => ok[b]);
     const typ = isRace ? 'Race' : cand.length ? cand.reduce((m, b) => pts[b] > pts[m] ? b : m, cand[0]) : 'E';
     const work = [];
@@ -137,11 +140,26 @@ export function buildAll({ acts, runsRaw, races: raceInput, settings }) {
     }
     let ep = '', eps = '', eh = '', em = '';
     if (typ === 'E' && !tread && mi >= 4 && v.easy) { const pace = v.easy.t / (v.easy.d / MI), hh = v.easy.h / v.easy.t; ep = fp(pace); eps = Math.round(pace); eh = Math.round(hh); em = Math.round((v.easy.d / v.easy.t * 60) / hh * 1000) / 1000; }
-    runs.push({ id: v.id, date: d, type: typ, miles: mi.toFixed(2), avg_pace: fp(t / mi), avg_pace_s: Math.round(t / mi), avg_hr: hr || '', easy_pace: ep, easy_pace_s: eps, easy_hr: eh, easy_mpb: em, work: work.join('; '), treadmill: tread });
-    const o = day(d); o.miles += mi; o.meters += mi * MI; o.beats += hr * t / 60;
+    const run = { id: v.id, date: d, type: typ, miles: mi.toFixed(2), avg_pace: fp(t / mi), avg_pace_s: Math.round(t / mi), avg_hr: hr || '', easy_pace: ep, easy_pace_s: eps, easy_hr: eh, easy_mpb: em, work: work.join('; '), treadmill: tread };
+    o.miles += mi; o.meters += mi * MI; o.beats += hr * t / 60;
     if (typ === 'Race') { const rp = t / 60 * raceRate(mi); o.race_pts += rp; o.pts += rp; }
     else { let wmin = 0, q = 0; if (typ !== 'E') 'MTIR'.split('').forEach(b => { o[b.toLowerCase() + '_mi'] += segs.filter(x => x.b === b).reduce((a, x) => a + x.d, 0); wmin += mins[b]; q += pts[b]; }); o.q_pts += q; o.pts += q + Math.max(0, t / 60 - wmin) * 0.2; }
     if (typ === 'Race' && v.splits && mi > 25) v.splits.forEach(s => splits.push({ race: rr.race, split: SPLIT_NAMES[s.i], split_idx: s.i, pace_s: Math.round(s.pace * 10) / 10, pace: fp(s.pace), hr: s.hr ? Math.round(s.hr * 10) / 10 : '' }));
+  return { date: d, run, reps, add, splits };
+}
+
+// Build every dataset the hub reads.
+export function buildAll({ acts, runsRaw, races: raceInput, settings }) {
+  const C = classCtx(settings, raceInput); const { races, raceFor } = C;
+  const items = runsRaw.slice().sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+  const best = new Map();
+  items.forEach(v => { const rr = raceFor(v.date); if (!rr) return; const diff = Math.abs(v.meters / MI - rr.distance_mi); const b = best.get(rr.date); if (!b || diff < b[0]) best.set(rr.date, [diff, v.id]); });
+  const runs = [], reps = [], daily = new Map(), splits = [];
+  const day = d => { if (!daily.has(d)) daily.set(d, emptyDay(d)); return daily.get(d); };
+  for (const v of items) {
+    const rr = raceFor(v.date); const x = classifyRun(v, C, !!rr && (best.get(rr.date) || [])[1] === v.id); if (!x) continue;
+    runs.push(x.run); reps.push(...x.reps); splits.push(...x.splits);
+    const o = day(x.date); for (const k in x.add) o[k] += x.add[k];
   }
   const start = runs.length ? runs.reduce((m, r) => r.date < m ? r.date : m, runs[0].date) : null;
   acts.forEach(a => { if (a.sport === 'training' && (!start || a.date >= start)) day(a.date).lifts += 1; });

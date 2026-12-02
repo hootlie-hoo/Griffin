@@ -162,12 +162,28 @@
   }
   const TY = { E: 'Easy run', T: 'Threshold run', M: 'Marathon pace run', I: 'Intervals', R: 'Reps', L: 'Long run', Race: 'Race' };
 
+  // How Griffin classified the run, and a one-tap correction that later refreshes leave alone.
+  function typeRow(r) {
+    const sel = h('select', { class: 'sd-type', 'aria-label': 'Run type' }, ...['E', 'M', 'T', 'I', 'R', 'Race'].map(k => h('option', { value: k, text: TY[k] || k })));
+    sel.value = r.type;
+    sel.addEventListener('change', async () => {
+      const rows = (await GriffinStore.get('ds:runs')) || []; const x = rows.find(y => String(y.id) === String(r.id)); if (!x) return;
+      x.type = sel.value; x.type_manual = '1'; r.type = sel.value; r.type_manual = '1';
+      await GriffinStore.set('ds:runs', rows); window.dispatchEvent(new Event('griffin-data'));
+      if (window.RF && RF.toast) RF.toast('Saved as ' + (TY[sel.value] || sel.value) + '.');
+      const t = document.querySelector('.sd-hero h3'); if (t) t.textContent = TY[sel.value] || sel.value;
+    });
+    const why = +r.type_manual ? 'Set by you' : /^(Provisional|From COROS refresh, provisional)/.test(r.work || '') ? r.work : r.work ? 'From laps: ' + r.work : 'From laps';
+    return h('div', { class: 'sd-typerow' }, h('label', null, h('span', { text: 'Type' }), sel), h('span', { class: 'rf-note', text: why }));
+  }
+
   function paint(det, msg) {
     const { a, r } = cur; const isRun = a.sport === 'running'; const isLift = a.sport === 'training' || !!cur.lift;
     const title = isRun ? (r && TY[r.type]) || a.activity || 'Run' : isLift ? (cur.lift && cur.lift.title) || 'Strength' : a.activity || 'Activity';
     const sub = [fmtD(a.date, '%a %-d %b %Y'), a.start, isRun ? a.activity : ''].filter(Boolean).join(' · ');
     const body = h('div', { class: 'sd-body' });
     if (msg) body.appendChild(h('p', { class: 'sd-msg', role: 'status', text: msg }));
+    if (isRun && r) body.appendChild(typeRow(r));
     const st = det && det.streams ? prep(det) : null;
     if (det && det.fitErr && !st) body.appendChild(h('p', { class: 'rf-note', text: 'Heart rate and pace streams didn\'t load (' + det.fitErr + '). Laps below are from COROS.' }));
     body.appendChild(kpis(a, r, det, st, isRun));

@@ -28,7 +28,7 @@
 
   // next planned item that isn't done yet
   function upcoming(plan, daily, from, to) {
-    const t = today(); const ranToday = (daily.find(r => r.date === t) || {}).miles > 0;
+    const t = today(); const ranToday = (daily.find(r => r.date === t) || {}).miles > 0 || D('runs').some(r => r.date === t);
     return plan.filter(p => p.date && p.date >= from && p.date <= to && kindOf(p) !== 'note')
       .filter(p => !(kindOf(p) === 'lift' && liftDone(p)))
       .filter(p => !(p.date === t && isRun(p) && ranToday))
@@ -65,7 +65,7 @@
     const avg = (k, n) => { const v = W.filter(r => r.date > addD(t, -n) && r[k] != null).map(r => +r[k]); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
 
     if (window.GriffinTiles) window.GriffinTiles.render('week');
-    const left = runPlan.filter(p => p.date > t || (p.date === t && !(daily.find(r => r.date === t) || {}).miles)).length + liftPlan.filter(p => !liftDone(p) && p.date >= t).length;
+    const left = runPlan.filter(p => p.date > t || (p.date === t && !(daily.find(r => r.date === t) || {}).miles && !D('runs').some(r => r.date === t))).length + liftPlan.filter(p => !liftDone(p) && p.date >= t).length;
     $('wk-lede').textContent = (dow === 6 ? 'Last day of the week. ' : '') + (left ? left + ' session' + (left === 1 ? '' : 's') + ' still planned this week.' : 'Nothing else planned this week.') + (nx ? ' Next: ' + label(nx) + ', ' + rel(nx.date).toLowerCase().replace(/^(mon|tue|wed|thu|fri|sat|sun)/i, m => m[0].toUpperCase() + m.slice(1)) + '.' : '');
   }
   const gap = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / DAY);
