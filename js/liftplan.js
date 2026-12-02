@@ -128,7 +128,7 @@
         const log = Array.isArray(it.log) ? it.log.filter(s => +s.r > 0) : [];
         const x = ex(it.ex);
         if (!log.length) { if (+it.assumed && +it.sets) out.push({ date: p.date, ex: it.ex, name: x.name, variant: it.variant || '', sets: +it.sets, reps: 0, per: '', load: it.load || '', top_lb: loadNum(it.load), warmup: 0, assumed: 1, src: 'logged', session: p.id }); return; }
-        out.push({ form: it.form || '', date: p.date, ex: it.ex, name: x.name, variant: it.variant || '', sets: log.length, reps: log.reduce((a, s) => a + +s.r, 0), per: log.map(s => +s.r).join(','), load: log.map(s => s.l || it.load || '').find(Boolean) || '', top_lb: Math.max(0, ...log.map(s => loadNum(s.l || it.load))), warmup: b.label === 'Warm-up' ? 1 : 0, assumed: 0, src: 'logged', session: p.id });
+        out.push({ form: it.form || '', date: p.date, ex: it.ex, name: x.name, variant: it.variant || '', sets: log.length, reps: log.reduce((a, s) => a + +s.r, 0), per: log.map(s => +s.r).join(','), loads: log.map(s => loadNum(s.l || it.load) || 0).join(','), load: log.map(s => s.l || it.load || '').find(Boolean) || '', top_lb: Math.max(0, ...log.map(s => loadNum(s.l || it.load))), warmup: b.label === 'Warm-up' ? 1 : 0, assumed: 0, src: 'logged', session: p.id });
       }));
     });
     const loggedDates = new Set(out.map(f => f.date));
