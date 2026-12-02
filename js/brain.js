@@ -4,7 +4,7 @@
 (function () {
   const DAY = 864e5;
   const iso = t => new Date(t).toISOString().slice(0, 10);
-  const today = () => iso(Date.now() - new Date().getTimezoneOffset() * 6e4);
+  const { today } = window.RF;
   const addD = (d, n) => iso(Date.parse(d + 'T00:00:00Z') + n * DAY);
   const dow = d => new Date(d + 'T00:00:00Z').getUTCDay(); // 0 Sun
   const monday = d => addD(d, -((dow(d) + 6) % 7));

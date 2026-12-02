@@ -10,13 +10,11 @@
   const GROUPS = [['Push', ['chest', 'shoulders', 'triceps']], ['Pull', ['lats', 'middle back', 'traps', 'biceps', 'forearms']], ['Legs', ['quadriceps', 'hamstrings', 'glutes', 'calves', 'adductors', 'abductors']], ['Core', ['abdominals', 'lower back', 'neck']]];
   const EQN = { 'body only': 'Bodyweight', kettlebells: 'Kettlebell', dumbbell: 'Dumbbell', barbell: 'Barbell', cable: 'Cable', machine: 'Machine', bands: 'Band', other: 'Other', 'medicine ball': 'Med ball', 'exercise ball': 'Swiss ball', 'e-z curl bar': 'EZ bar', rings: 'Rings' };
   const SEC = 0.5; // a set counts 1 for each primary muscle and 0.5 for each secondary muscle
-  const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
-  const addDays = (s, n) => new Date(Date.parse(s + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
-  const monday = s => { const t = Date.parse(s + 'T00:00:00Z'); const k = (new Date(t).getUTCDay() + 6) % 7; return new Date(t - k * 864e5).toISOString().slice(0, 10); };
+  const { today, addDays, monday } = window.RF;
   const n1 = v => (Math.round(v * 10) / 10).toFixed(1).replace(/\.0$/, '');
   const newId = () => 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const wPath = (uid, id) => 'data/users/' + uid + '/plan/workouts/' + id;
-  async function write(fn) { try { const c = await dash.ctx(); if (!c) throw new Error('signed out'); await fn(c.db, c.uid); return true; } catch (e) { console.error(e); return false; } }
+  async function write(fn) { try { const c = await dash.ctx(); if (!c) throw new Error('signed out'); await fn(c.db, c.uid); return true; } catch (e) { console.error(e); window.RF.toast('That wasn\'t saved. Check your connection and try again.'); return false; } }
 
   // ---------- library ----------
   const EX = new Map();

@@ -4,7 +4,7 @@
   const MO = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const comma = d3.format(',');
   let year = null;
-  const monday = s => { const t = Date.parse(s + 'T00:00:00Z'); const k = (new Date(t).getUTCDay() + 6) % 7; return new Date(t - k * 864e5).toISOString().slice(0, 10); };
+  const { monday } = window.RF;
   const tile = (lab, text, unit, det) => h('div', { class: 'st' }, h('span', { class: 'lab', text: lab }), h('span', { class: 'val' }, h('span', { text }), unit ? h('small', { text: unit }) : null), h('span', { class: 'det', text: det || '' }));
   function render() {
     if (window.RF.sport() === 'lift') return;

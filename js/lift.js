@@ -4,9 +4,7 @@
   const MO = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const ORDER = ['Pull-ups', 'Overhead press (SA)', 'Push-ups', 'Dips', 'Rows', '2H curls'];
   const SHORT = { 'Pull-ups': 'Pull-ups', 'Overhead press (SA)': 'OHP', 'Push-ups': 'Push-ups', 'Dips': 'Dips', 'Rows': 'Rows', '2H curls': 'Curls' };
-  const today = () => new Date().toISOString().slice(0, 10);
-  const addDays = (s, n) => new Date(Date.parse(s + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
-  const monday = s => { const t = Date.parse(s + 'T00:00:00Z'); const k = (new Date(t).getUTCDay() + 6) % 7; return new Date(t - k * 864e5).toISOString().slice(0, 10); };
+  const { today, addDays, monday } = window.RF;
   const tile = (lab, text, unit, det, cls) => h('div', { class: 'st' }, h('span', { class: 'lab', text: lab }), h('span', { class: 'val' }, h('span', { text }), unit ? h('small', { text: unit }) : null), h('span', { class: 'det' + (cls ? ' ' + cls : ''), text: det || '' }));
   const n1 = v => (Math.round(v * 10) / 10).toFixed(1).replace(/\.0$/, '');
   let range = '182', openLift = null, limit = 40, year = null;

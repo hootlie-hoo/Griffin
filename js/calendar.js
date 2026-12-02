@@ -10,7 +10,7 @@
   const dow = s => (new Date(s + 'T00:00:00Z').getUTCDay() + 6) % 7;
   const monday = s => addDays(s, -dow(s));
   const shiftMonth = (s, k) => iso(new Date(Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1 + k, 1)));
-  const todayISO = () => { const t = new Date(); return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); };
+  const todayISO = window.RF.today;
   const fmtD = (s, f) => d3.utcFormat(f || '%-d %b %Y')(pd(s));
   const n1 = v => (Math.round((+v || 0) * 10) / 10).toFixed(1);
   const parsePace = v => { if (v == null || v === '') return null; if (typeof v === 'number') return v > 0 ? v : null; const m = String(v).trim().match(/^(\d{1,2}):(\d{1,2})$/); return m ? (+m[1]) * 60 + (+m[2]) : null; };
@@ -317,8 +317,7 @@
       sh.append(copyRow(cleanRowFromEd));
     }
     acts.append(h('button', { class: 'tb-btn', type: 'button', text: 'Cancel', onclick: closeModal }));
-    if (false) acts.append(h('button', { class: 'tb-btn', type: 'button', text: ed.coros_id ? 'Save + update watch' : 'Save + push to watch', onclick: () => saveEd(true) }));
-    acts.append(h('button', { class: 'tb-btn primary', type: 'button', text: 'Save', onclick: () => saveEd(false) }));
+    acts.append(h('button', { class: 'tb-btn primary', type: 'button', text: 'Save', onclick: () => saveEd() }));
     sh.append(acts); updSum();
   }
   const cleanRowFromEd = () => { const P = paces(); const r = rowFor(ed, P); return r; };
@@ -373,13 +372,12 @@
       msg, h('div', { class: 'cal-acts' }, h('button', { class: 'tb-btn', type: 'button', text: 'Cancel', onclick: closeModal }), h('button', { class: 'tb-btn primary', type: 'button', text: 'Build from scratch', onclick: () => { closeModal(); LP.edit(null, d); } })));
     showModal();
   }
-  async function saveEd(push) {
+  async function saveEd() {
     if (!ed || !/^\d{4}-\d{2}-\d{2}$/.test(ed.date || '')) return;
     const P = paces(); if (ed.order == null) ed.order = ((S && S.planBy.get(ed.date)) || []).length;
     const data = rowFor(ed, P); if (ed.coros_id && ed.coros_date === ed.date) { data.coros_id = ed.coros_id; data.coros_date = ed.coros_date; }
     const id = ed.id || newId();
     if (!(await write((db, uid) => db.doc(wPath(uid, id)).set(data)))) return;
-    if (push) { const st = $('cal-ed-push'); st.textContent = 'Sending to COROS…'; const r = await window.Coros.push({ id, ...data }); st.textContent = r.message; if (!r.ok) return; }
     closeModal();
   }
   function planBlock(m) {
@@ -424,8 +422,7 @@
     const msg = h('p', { class: 'rf-note' });
     const nW = h('input', { type: 'number', min: '1', max: '12', value: '1', style: 'width:3.5em', 'aria-label': 'Number of weeks' });
     const copyBtn = h('button', { class: 'tb-btn primary', type: 'button', text: 'Copy', disabled: !rows.length, onclick: async () => { if (!to.value || !to.validity.valid) return; const tm = monday(to.value); if (tm === mon) return; const n = Math.max(1, Math.min(12, +nW.value || 1)); copyBtn.disabled = true; for (let k = 0; k < n; k++) { const wk = addDays(tm, 7 * k); for (const p of rows) { const data = freshCopy(cleanRow(p)); delete data.coros_id; delete data.coros_date; data.date = addDays(wk, dow(p.date)); if (!(await write((db, uid) => db.doc(wPath(uid, newId())).set(data)))) { copyBtn.disabled = false; return; } } } closeModal(); anchor = tm; renderCal(); } });
-    const pushBtn = false ? h('button', { class: 'tb-btn', type: 'button', text: 'Push runs to watch', disabled: !rows.some(p => (p.kind || 'run') === 'run' && p.date >= todayISO()), onclick: async () => { pushBtn.disabled = true; const out = []; for (const p of rows) { if ((p.kind || 'run') !== 'run' || p.date < todayISO()) continue; msg.textContent = 'Sending ' + (p.title || 'workout') + '…'; const r = await window.Coros.push(p); out.push((p.title || p.date) + ': ' + r.message); } msg.textContent = out.join(' '); } }) : null;
-    sh.append(h('div', { class: 'cal-copy' }, h('span', { class: 'cal-fl', text: 'Copy this week (' + rows.length + ' workouts, logs cleared)' }), h('label', null, 'Starting the week of', to), h('label', null, 'for', nW, 'week(s)'), copyBtn, pushBtn), msg, warn());
+    sh.append(h('div', { class: 'cal-copy' }, h('span', { class: 'cal-fl', text: 'Copy this week (' + rows.length + ' workouts, logs cleared)' }), h('label', null, 'Starting the week of', to), h('label', null, 'for', nW, 'week(s)'), copyBtn), msg, warn());
     let armed = false;
     const dl7 = []; for (let i = 0; i < 7; i++) dl7.push(addDays(mon, i)); const safeRows = plannedOnly(dl7);
     const clr = h('button', { class: 'tb-btn danger', type: 'button', text: 'Clear planned workouts', title: 'Logged and completed activities stay', disabled: !safeRows.length, onclick: async () => { if (!armed) { armed = true; clr.textContent = 'Click again to delete ' + safeRows.length + ' planned'; return; } closeModal(); await removePlans(safeRows, 'week of ' + fmtD(mon, '%-d %b')); } });
