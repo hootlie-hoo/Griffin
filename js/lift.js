@@ -13,27 +13,50 @@
 
   // ---------- data ----------
   let cache = null, cacheVer = -1;
+  // One row per exercise per session from lift_sets (sets logged in Griffin plus the older lifting log), grouped into the familiar lift families.
+  const GROUP = { 'pullups': 'Pull-ups', 'weighted-pull-ups': 'Pull-ups', 'ring-dips': 'Dips', 'weighted-ring-dips': 'Dips', 'bench-dips': 'Dips', 'weighted-bench-dip': 'Dips',
+    'pushups': 'Push-ups', 'ring-push-up': 'Push-ups', 'decline-ring-push-up': 'Push-ups', 'weighted-decline-push-up-kb-handles': 'Push-ups', 'push-ups-close-triceps-position': 'Push-ups',
+    'single-arm-kettlebell-overhead-press': 'Overhead press (SA)', 'ring-row': 'Rows (BW)', 'one-arm-kettlebell-row': 'Rows (KB)', 'two-hand-kettlebell-curl': '2H curls' };
+  const LEGM = ['quadriceps', 'hamstrings', 'glutes', 'calves', 'adductors', 'abductors'];
+  const LPx = () => (window.RFLiftPlan && window.RFLiftPlan._) || null;
+  const isLeg = id => { const I = LPx(); const x = I ? I.ex(id) : null; return !!(x && x.pri && x.pri.some(m => LEGM.includes(m))); };
+  const bwEx = id => { const I = LPx(); const x = I ? I.ex(id) : null; return !x || ['body only', 'rings', 'other'].includes(x.eq) || /pull-?up|push-?up|dip|ring/.test(id); };
+  const lbs = v => (Math.round(v * 10) / 10).toString().replace(/\.0$/, '');
+  function seriesOf(f) {
+    if (f.src === 'csv') return f.variant || 'Logged';
+    if (f.variant) return f.variant;
+    const I = LPx(); const nm = I ? I.ex(f.ex).name : f.ex; const t = +f.top_lb || 0;
+    const base = GROUP[f.ex] && GROUP[f.ex] !== nm ? nm.replace(/^Weighted /, '') + ' ' : '';
+    if (bwEx(f.ex)) return (base + (t ? '+' + lbs(t) + 'lb' : 'Bodyweight')).trim();
+    return (base + (t ? lbs(t) + 'lb' : 'Logged')).trim();
+  }
   function model() {
     if (cache && cacheVer === dash.version()) return cache;
-    const L = dash.data('lifts'), G = dash.data('lift_legs'), A = dash.data('activities');
-    if (L.status === 'loading' || A.status === 'loading' || G.status === 'loading') return null;
-    const lifts = (L.data || []).map(r => ({ ...r, total: +r.total })).filter(r => r.date && isFinite(r.total)).sort((a, b) => a.date.localeCompare(b.date));
+    const S = dash.data('lift_sets'), G = dash.data('lift_legs'), A = dash.data('activities');
+    if (!S || S.status === 'loading' || A.status === 'loading' || G.status === 'loading') return null;
+    const facts = (S.data || []).filter(f => f.date && !+f.warmup);
+    const lifts = facts.filter(f => !+f.assumed && +f.reps > 0 && !isLeg(f.ex)).map(f => ({ date: f.date, lift: GROUP[f.ex] || f.name, series: seriesOf(f), total: +f.reps, detail: f.per || '', form_note: f.form || '', ex: f.ex, src: f.src })).sort((a, b) => a.date.localeCompare(b.date));
+    const legFacts = facts.filter(f => isLeg(f.ex));
     const legs = new Map((G.data || []).map(r => [r.date, r]));
+    // Legs from sets logged in Griffin (or the leg log, already inside lift_sets).
+    d3.group(legFacts, f => f.date).forEach((rows, d) => { legs.set(d, { date: d, legs_trained: '1', leg_detail: rows.map(f => f.name + (f.load ? ' ' + String(f.load).replace(/ lb$/, '') : '') + (+f.reps ? ' ' + (f.per || f.reps) : '')).join(', ') }); });
     const acts = (A.data || []).filter(a => a.sport === 'training');
-    const byLift = new Map(); ORDER.forEach(k => byLift.set(k, []));
+    const known = ORDER.slice(); const byLift = new Map(); known.forEach(k => byLift.set(k, []));
     lifts.forEach(r => { if (!byLift.has(r.lift)) byLift.set(r.lift, []); byLift.get(r.lift).push(r); });
-    // Series in the order they first appear, so colors follow progression.
+    // Other exercises (dumbbell curls, presses you add later) get their own cards once they have 2+ sessions, most recent first.
+    const extra = [...byLift.keys()].filter(k => !known.includes(k) && byLift.get(k).length >= 2).sort((a, b) => byLift.get(b).slice(-1)[0].date.localeCompare(byLift.get(a).slice(-1)[0].date));
+    const order = known.concat(extra);
     const series = new Map(); byLift.forEach((rows, k) => { const s = []; rows.forEach(r => { if (!s.includes(r.series)) s.push(r.series); }); series.set(k, s); });
-    // New-best flags per lift + series.
     const best = new Map(); lifts.forEach(r => { const k = r.lift + '|' + r.series; const b = best.get(k); r.pr = b == null || r.total > b; if (r.pr) best.set(k, r.total); });
-    // Sessions keyed by date: watch strength activity plus anything in the lifting log.
     const sess = new Map(); const get = d => { if (!sess.has(d)) sess.set(d, { date: d, act: null, lifts: [], legs: null }); return sess.get(d); };
     acts.forEach(a => { const s = get(a.date); if (!s.act || +a.duration_s > +s.act.duration_s) s.act = a; });
     lifts.forEach(r => get(r.date).lifts.push(r));
     legs.forEach((r, d) => { get(d).legs = r; });
     const sessions = [...sess.values()].sort((a, b) => b.date.localeCompare(a.date));
-    const logEnd = lifts.length ? lifts[lifts.length - 1].date : null;
-    cache = { lifts, byLift, series, sessions, acts, legs, logEnd, status: L.status === 'error' ? 'error' : 'ok' }; cacheVer = dash.version();
+    // A session counts when the watch saw it or sets were logged.
+    const days = sessions.filter(s => s.act || s.lifts.length || (s.legs && +s.legs.legs_trained && legFacts.some(f => f.date === s.date))).map(s => s.date);
+    const logEnd = facts.length ? facts.reduce((m, f) => f.date > m ? f.date : m, '') : null;
+    cache = { lifts, byLift, series, sessions, acts, legs, logEnd, order, days, status: S.status === 'error' ? 'error' : 'ok' }; cacheVer = dash.version();
     return cache;
   }
   const sColor = (M, lift, s) => { const C = dash.colors; const i = (M.series.get(lift) || []).indexOf(s); return C[(i < 0 ? 0 : i) % C.length]; };
@@ -82,7 +105,7 @@
     document.querySelectorAll('#lp-range .chip').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.r === range)));
     if ($('lift-progress').hidden) return;
     const from = fromDate(M);
-    grid_.replaceChildren(...ORDER.filter(k => (M.byLift.get(k) || []).length).map(k => {
+    grid_.replaceChildren(...M.order.filter(k => (M.byLift.get(k) || []).length).map(k => {
       const all = M.byLift.get(k); const rows = all.filter(r => r.date >= from); const last = all[all.length - 1];
       const first = rows.find(r => r.series === last.series); const delta = first && first !== last ? last.total - first.total : null;
       const chart = h('div', { class: 'lp-chart' });
@@ -112,15 +135,15 @@
   }
 
   // ---------- sessions ----------
-  const upper = s => { const by = d3.group(s.lifts, r => r.lift); return ORDER.filter(k => by.has(k)).map(k => SHORT[k] + ' ' + d3.sum(by.get(k), r => r.total)).join(' · '); };
+  const upper = s => { const by = d3.group(s.lifts, r => r.lift); return [...by.keys()].sort((a, b) => (ORDER.indexOf(a) + 1 || 99) - (ORDER.indexOf(b) + 1 || 99)).map(k => (SHORT[k] || k) + ' ' + d3.sum(by.get(k), r => r.total)).join(' · '); };
   const legTxt = s => s.legs ? (+s.legs.legs_trained ? (s.legs.leg_detail || 'Yes') : (s.legs.leg_detail ? s.legs.leg_detail : 'No')) : '';
   function sessions(M) {
     if ($('lift-sessions').hidden) return;
-    const y = today().slice(0, 4); const ya = M.acts.filter(a => a.date.startsWith(y));
-    const l4 = M.acts.filter(a => a.date > addDays(today(), -28));
-    const lg = [...M.legs.values()].slice(-16); const lgY = lg.filter(r => +r.legs_trained).length;
+    const y = today().slice(0, 4); const ya = M.acts.filter(a => a.date.startsWith(y)); const yd = M.days.filter(d => d.startsWith(y));
+    const l4 = M.days.filter(d => d > addDays(today(), -28) && d <= today());
+    const lg = M.days.filter(d => d <= today()).sort().slice(-16); const lgY = lg.filter(d => M.legs.has(d) && +M.legs.get(d).legs_trained).length;
     $('ls-kpis').replaceChildren(
-      h('div', { class: 'rf-kpi' }, h('span', { class: 'lab', text: 'Sessions in ' + y }), h('span', { class: 'val', text: String(ya.length) }), h('span', { class: 'det', text: n1(ya.length / ((Date.now() - Date.parse(y + '-01-01')) / 6048e5)) + ' per week' })),
+      h('div', { class: 'rf-kpi' }, h('span', { class: 'lab', text: 'Sessions in ' + y }), h('span', { class: 'val', text: String(yd.length) }), h('span', { class: 'det', text: n1(yd.length / ((Date.now() - Date.parse(y + '-01-01')) / 6048e5)) + ' per week' })),
       h('div', { class: 'rf-kpi' }, h('span', { class: 'lab', text: 'Last 4 weeks' }), h('span', { class: 'val', text: n1(l4.length / 4) }), h('span', { class: 'det', text: l4.length + ' sessions' })),
       h('div', { class: 'rf-kpi' }, h('span', { class: 'lab', text: 'Typical session' }), h('span', { class: 'val' }, String(Math.round((d3.median(ya, a => +a.duration_s) || 0) / 60)), h('small', { text: 'min' })), h('span', { class: 'det', text: 'Median HR ' + Math.round(d3.median(ya.filter(a => +a.avg_hr), a => +a.avg_hr) || 0) })),
       h('div', { class: 'rf-kpi' }, h('span', { class: 'lab', text: 'Leg work' }), h('span', { class: 'val' }, String(lgY), h('small', { text: 'of ' + lg.length })), h('span', { class: 'det', text: 'Last ' + lg.length + ' logged sessions' })));
@@ -136,10 +159,10 @@
   function weekly(M) {
     const el = $('ls-chart'); const C = dash.colors;
     const end = monday(today()); const weeks = []; for (let i = 25; i >= 0; i--) weeks.push(addDays(end, -7 * i));
-    const cnt = new Map(); M.acts.forEach(a => { const w = monday(a.date); cnt.set(w, (cnt.get(w) || 0) + 1); });
+    const cnt = new Map(); M.days.forEach(d => { const w = monday(d); cnt.set(w, (cnt.get(w) || 0) + 1); });
     const legW = new Map(); M.legs.forEach((r, d) => { if (+r.legs_trained) { const w = monday(d); legW.set(w, (legW.get(w) || 0) + 1); } });
     const rows = weeks.map(w => ({ w, n: cnt.get(w) || 0, legs: Math.min(legW.get(w) || 0, cnt.get(w) || 0) }));
-    legend('ls-lg', [['Sessions', C[0]], ['With leg work (logged)', C[1]]]);
+    legend('ls-lg', [['Sessions', C[0]], ['With leg work', C[1]]]);
     el.innerHTML = ''; const W = el.clientWidth, H = 220;
     const svg = d3.select(el).append('svg').attr('width', '100%').attr('viewBox', '0 0 ' + W + ' ' + H).attr('role', 'img').attr('aria-label', 'Strength sessions per week, last 26 weeks');
     const y = d3.scaleLinear([0, Math.max(4, d3.max(rows, r => r.n))], [0, 1]); const ticks = y.ticks(4).filter(Number.isInteger);

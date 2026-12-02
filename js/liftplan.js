@@ -119,13 +119,16 @@
   }
   function facts(plan, lifts, legs) {
     const out = [];
-    (plan || []).filter(p => p.kind === 'lift' && +p.lift_done).forEach(p => {
+    // Count any session with logged sets, finished or not, so a workout left on the last screen still lands in stats.
+    (plan || []).filter(p => p.kind === 'lift').forEach(p => {
       const L = parseLift(p); if (!L) return;
+      const hasLog = L.blocks.some(b => b.items.some(it => Array.isArray(it.log) && it.log.some(s => +s.r > 0)));
+      if (!+p.lift_done && !hasLog) return;
       L.blocks.forEach(b => b.items.forEach(it => {
         const log = Array.isArray(it.log) ? it.log.filter(s => +s.r > 0) : [];
         const x = ex(it.ex);
         if (!log.length) { if (+it.assumed && +it.sets) out.push({ date: p.date, ex: it.ex, name: x.name, variant: it.variant || '', sets: +it.sets, reps: 0, per: '', load: it.load || '', top_lb: loadNum(it.load), warmup: 0, assumed: 1, src: 'logged', session: p.id }); return; }
-        out.push({ date: p.date, ex: it.ex, name: x.name, variant: it.variant || '', sets: log.length, reps: log.reduce((a, s) => a + +s.r, 0), per: log.map(s => +s.r).join(','), load: log.map(s => s.l || it.load || '').find(Boolean) || '', top_lb: Math.max(0, ...log.map(s => loadNum(s.l || it.load))), warmup: b.label === 'Warm-up' ? 1 : 0, assumed: 0, src: 'logged', session: p.id });
+        out.push({ form: it.form || '', date: p.date, ex: it.ex, name: x.name, variant: it.variant || '', sets: log.length, reps: log.reduce((a, s) => a + +s.r, 0), per: log.map(s => +s.r).join(','), load: log.map(s => s.l || it.load || '').find(Boolean) || '', top_lb: Math.max(0, ...log.map(s => loadNum(s.l || it.load))), warmup: b.label === 'Warm-up' ? 1 : 0, assumed: 0, src: 'logged', session: p.id });
       }));
     });
     const loggedDates = new Set(out.map(f => f.date));
@@ -135,7 +138,7 @@
       const per = String(r.detail || '').split(/[,;]/).map(v => parseInt(v, 10)).filter(v => v > 0);
       const sets = per.length || 3, reps = +r.total || per.reduce((a, b) => a + b, 0);
       const wl = String(r.series || '').match(/\+\s*(\d+)\s*lb/i);
-      out.push({ date: r.date, ex: id, name: ex(id).name, variant: r.series || '', sets, reps, per: per.join(','), load: r.series || '', top_lb: wl ? +wl[1] : loadNum(r.series), warmup: 0, assumed: 0, src: 'csv', session: '' });
+      out.push({ form: r.form_note || '', date: r.date, ex: id, name: ex(id).name, variant: r.series || '', sets, reps, per: per.join(','), load: r.series || '', top_lb: wl ? +wl[1] : loadNum(r.series), warmup: 0, assumed: 0, src: 'csv', session: '' });
     });
     (legs || []).forEach(r => {
       if (!r.date || loggedDates.has(r.date)) return;
@@ -211,7 +214,7 @@
     acts.append(ed.tpl ? null : h('button', { class: 'tb-btn', type: 'button', text: 'Save as template', onclick: saveTemplate }), h('button', { class: 'tb-btn', type: 'button', text: 'Copy as text', onclick: () => copy(asText({ ...rowData(), L: { blocks: ed.blocks } }), msg) }), h('button', { class: 'tb-btn', type: 'button', text: 'Cancel', onclick: close }), h('button', { class: 'tb-btn primary', type: 'button', text: ed.tpl ? 'Save template' : 'Save', onclick: save }));
     sh.append(acts); updPrev();
   }
-  const clean = blocks => blocks.map(b => ({ label: b.label || '', items: b.items.filter(i => i.ex).map(i => ({ ex: i.ex, sets: +i.sets || 0, reps: String(i.reps || ''), load: String(i.load || ''), note: String(i.note || ''), ...(Array.isArray(i.log) ? { log: i.log } : {}), ...(i.variant ? { variant: i.variant } : {}), ...(i.assumed ? { assumed: 1 } : {}) })) })).filter(b => b.items.length);
+  const clean = blocks => blocks.map(b => ({ label: b.label || '', items: b.items.filter(i => i.ex).map(i => ({ ex: i.ex, sets: +i.sets || 0, reps: String(i.reps || ''), load: String(i.load || ''), note: String(i.note || ''), ...(Array.isArray(i.log) ? { log: i.log } : {}), ...(i.variant ? { variant: i.variant } : {}), ...(i.form ? { form: String(i.form) } : {}), ...(i.assumed ? { assumed: 1 } : {}) })) })).filter(b => b.items.length);
   function rowData() {
     const L = { v: 1, blocks: clean(ed.blocks) };
     const d = { date: ed.date, kind: 'lift', title: (ed.title || '').trim() || autoName(), notes: ed.notes || '', steps: '[]', planned_mi: 0, planned_min: estMin(L), planned_pts: 0, order: ed.order || 0, lift: JSON.stringify(L), lift_done: ed.done ? 1 : 0 };
