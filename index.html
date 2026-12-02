@@ -13,11 +13,11 @@
 <title>Griffin</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Spectral:wght@400;500&display=swap">
-<link rel="stylesheet" href="tokens.css?v=1796224863">
-<link rel="stylesheet" href="app.css?v=1796224863">
-<link rel="stylesheet" href="calendar.css?v=1796224863">
-<link rel="stylesheet" href="liftplan.css?v=1796224863">
-<link rel="stylesheet" href="griffin.css?v=1796224863">
+<link rel="stylesheet" href="tokens.css?v=1796225372">
+<link rel="stylesheet" href="app.css?v=1796225372">
+<link rel="stylesheet" href="calendar.css?v=1796225372">
+<link rel="stylesheet" href="liftplan.css?v=1796225372">
+<link rel="stylesheet" href="griffin.css?v=1796225372">
 </head>
 <body>
 <div id="dash-root">
@@ -75,7 +75,11 @@
   </section>
 
   <section class="rf-pane" id="trends-home" hidden>
-    <div class="seg tr-seg" role="tablist" aria-label="Sport"><button type="button" role="tab" data-sport-pick="run">Run</button><button type="button" role="tab" data-sport-pick="lift">Lift</button></div>
+    <div class="tr-bar">
+      <div class="seg tr-seg" role="tablist" aria-label="Sport"><button type="button" role="tab" data-sport-pick="run">Run</button><button type="button" role="tab" data-sport-pick="lift">Lift</button></div>
+      <div class="tr-sub" data-sub-sport="run" role="tablist" aria-label="Run views"><button type="button" role="tab" data-sub="overview">Overview</button><button type="button" role="tab" data-sub="fitness">Fitness</button><button type="button" role="tab" data-sub="races">Races</button><button type="button" role="tab" data-sub="recap">Recap</button><button type="button" role="tab" data-sub="log">Log</button></div>
+      <div class="tr-sub" data-sub-sport="lift" role="tablist" aria-label="Lift views"><button type="button" role="tab" data-sub="overview">Overview</button><button type="button" role="tab" data-sub="lift-progress">Progress</button><button type="button" role="tab" data-sub="lift-muscles">Muscles</button><button type="button" role="tab" data-sub="lift-sessions">Sessions</button><button type="button" role="tab" data-sub="recap">Recap</button></div>
+    </div>
   <div class="tr-sport" id="run-home">
     <div class="hm-cols">
       <div class="rf-card"><div class="rf-card-h"><div><p class="eyebrow">Tap a run for charts, laps and zones</p><h3>Recent runs</h3></div></div><div class="hm-list" id="rh-recent"></div></div>
@@ -84,7 +88,6 @@
       <div class="rf-card-h"><div><p class="eyebrow">Running</p><h3>Numbers</h3></div></div>
       <div class="hx-tiles" id="rh-tiles"></div>
     </div>
-    <div class="rf-card tr-more"><div class="rf-card-h"><div><p class="eyebrow">Go deeper</p><h3>Running</h3></div></div><button type="button" class="tr-row" data-go="fitness"><span><b>Fitness and form</b><small>Load, fatigue, form and the trend builder</small></span><span class="tr-chev" aria-hidden="true">&rsaquo;</span></button><button type="button" class="tr-row" data-go="races"><span><b>Races and blocks</b><small>Every race, VDOT and training block</small></span><span class="tr-chev" aria-hidden="true">&rsaquo;</span></button><button type="button" class="tr-row" data-go="recap"><span><b>Recap</b><small>Year and month in review</small></span><span class="tr-chev" aria-hidden="true">&rsaquo;</span></button><button type="button" class="tr-row" data-go="log"><span><b>Activity log</b><small>Every activity, tap one for charts</small></span><span class="tr-chev" aria-hidden="true">&rsaquo;</span></button></div>
   </div>
   <div class="tr-sport" id="lift-home" hidden>
     <div class="hm-cols">
@@ -96,8 +99,8 @@
       <div class="hx-tiles" id="lh-tiles"></div>
       <div id="lx-hero" hidden></div>
     </div>
-    <div class="rf-card tr-more"><div class="rf-card-h"><div><p class="eyebrow">Go deeper</p><h3>Strength</h3></div></div><button type="button" class="tr-row" data-go="lift-progress"><span><b>Progress by lift</b><small>Every lift and load over time</small></span><span class="tr-chev" aria-hidden="true">&rsaquo;</span></button><button type="button" class="tr-row" data-go="lift-muscles"><span><b>Muscles</b><small>Sets by muscle group</small></span><span class="tr-chev" aria-hidden="true">&rsaquo;</span></button><button type="button" class="tr-row" data-go="lift-sessions"><span><b>Sessions</b><small>Every session, tap one for sets and HR</small></span><span class="tr-chev" aria-hidden="true">&rsaquo;</span></button><button type="button" class="tr-row" data-go="recap"><span><b>Recap</b><small>Year and month in review</small></span><span class="tr-chev" aria-hidden="true">&rsaquo;</span></button></div>
   </div>
+    <div class="tr-view" id="tr-view"></div>
   </section>
 
   <section class="rf-pane" id="session" hidden aria-label="Session detail"></section>
@@ -418,30 +421,30 @@
   <form class="co-f" id="co-form"><textarea id="co-in" rows="1" placeholder="Ask, plan a run, or paste a workout&hellip;" aria-label="Message"></textarea><button class="tb-btn primary" type="submit">Send</button></form>
 </div>
 
-<script src="js/d3.min.js?v=1796224863"></script>
-<script src="js/config.js?v=1796224863"></script>
-<script src="js/store.js?v=1796224863"></script>
-<script src="js/cloud.js?v=1796224863"></script>
-<script src="js/ai.js?v=1796224863"></script>
-<script src="js/dash.js?v=1796224863"></script>
-<script src="js/core.js?v=1796224863"></script>
-<script src="js/calcs.js?v=1796224863"></script>
-<script src="js/calendar.js?v=1796224863"></script>
-<script src="js/trends.js?v=1796224863"></script>
-<script src="js/recap.js?v=1796224863"></script>
-<script src="js/races.js?v=1796224863"></script>
-<script src="js/log.js?v=1796224863"></script>
-<script src="js/lift.js?v=1796224863"></script>
-<script src="js/exlib.js?v=1796224863"></script>
-<script src="js/liftplan.js?v=1796224863"></script><script src="js/liftflow.js?v=1796224863"></script><script src="js/wellness.js?v=1796224863"></script><script src="js/coros.js?v=1796224863"></script>
-<script src="js/runplan.js?v=1796224863"></script>
-<script src="js/backup.js?v=1796224863"></script>
-<script src="js/setup.js?v=1796224863"></script>
-<script src="js/tiles.js?v=1796224863"></script>
-<script src="js/home.js?v=1796224863"></script>
-<script src="js/garmin.js?v=1796224863"></script>
-<script src="js/brain.js?v=1796224863"></script>
-<script src="js/coach.js?v=1796224863"></script>
-<script src="js/session.js?v=1796224863"></script>
+<script src="js/d3.min.js?v=1796225372"></script>
+<script src="js/config.js?v=1796225372"></script>
+<script src="js/store.js?v=1796225372"></script>
+<script src="js/cloud.js?v=1796225372"></script>
+<script src="js/ai.js?v=1796225372"></script>
+<script src="js/dash.js?v=1796225372"></script>
+<script src="js/core.js?v=1796225372"></script>
+<script src="js/calcs.js?v=1796225372"></script>
+<script src="js/calendar.js?v=1796225372"></script>
+<script src="js/trends.js?v=1796225372"></script>
+<script src="js/recap.js?v=1796225372"></script>
+<script src="js/races.js?v=1796225372"></script>
+<script src="js/log.js?v=1796225372"></script>
+<script src="js/lift.js?v=1796225372"></script>
+<script src="js/exlib.js?v=1796225372"></script>
+<script src="js/liftplan.js?v=1796225372"></script><script src="js/liftflow.js?v=1796225372"></script><script src="js/wellness.js?v=1796225372"></script><script src="js/coros.js?v=1796225372"></script>
+<script src="js/runplan.js?v=1796225372"></script>
+<script src="js/backup.js?v=1796225372"></script>
+<script src="js/setup.js?v=1796225372"></script>
+<script src="js/tiles.js?v=1796225372"></script>
+<script src="js/home.js?v=1796225372"></script>
+<script src="js/garmin.js?v=1796225372"></script>
+<script src="js/brain.js?v=1796225372"></script>
+<script src="js/coach.js?v=1796225372"></script>
+<script src="js/session.js?v=1796225372"></script>
 </body>
 </html>
