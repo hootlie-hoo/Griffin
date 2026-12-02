@@ -122,7 +122,7 @@
     const m = { l: measure(svg, ticks.map(String)) + 8, r: 10, t: 10, b: 22 }; const w = W - m.l - m.r, hh = H - m.t - m.b; x.range([0, w]); y.range([hh, 0]);
     const g = svg.append('g').attr('transform', 'translate(' + m.l + ',' + m.t + ')'); grid(g, y, w, ticks);
     g.append('g').call(d3.axisLeft(y).tickValues(ticks).tickSize(0).tickPadding(6)).call(cleanAxis).call(a => a.select('.domain').remove());
-    g.append('g').attr('transform', 'translate(0,' + hh + ')').call(d3.axisBottom(x).ticks(big ? 6 : 3).tickSize(0).tickPadding(8).tickFormat(d3.utcFormat(w > 360 ? '%b %y' : '%b'))).call(cleanAxis).call(a => a.select('.domain').remove());
+    g.append('g').attr('transform', 'translate(0,' + hh + ')').call(d3.axisBottom(x).ticks(big ? 6 : 3).tickSize(0).tickPadding(8).tickFormat((span => d3.utcFormat(span < 75 * 864e5 ? '%-d %b' : w > 360 ? '%b %y' : '%b'))(x.domain()[1] - x.domain()[0]))).call(cleanAxis).call(a => a.select('.domain').remove());
     const groups = d3.groups(rows, r => r.series);
     groups.forEach(([s, rs]) => {
       const c = sColor(M, lift, s);
@@ -182,7 +182,7 @@
     weekly(M);
     const rows = M.sessions.filter(s => s.date <= today());
     const tb = $('ls-table').querySelector('tbody');
-    tb.replaceChildren(...rows.slice(0, limit).map(s => h('tr', null,
+    tb.replaceChildren(...rows.slice(0, limit).map(s => h('tr', { class: 'ss-click', tabindex: 0, title: 'Open this session', onclick: () => window.GriffinSession && GriffinSession.openLift(s.date), onkeydown: e => { if (e.key === 'Enter') window.GriffinSession && GriffinSession.openLift(s.date); } },
       h('td', { text: fmtD(s.date, '%a %-d %b %Y') }), h('td', { class: 'num', text: s.act ? hms(s.act.duration_s) : '' }), h('td', { class: 'num', text: s.act && s.act.avg_hr ? s.act.avg_hr : '' }),
       h('td', { text: upper(s) || (s.date > (M.logEnd || '') ? 'Not logged yet' : '') , class: upper(s) ? '' : 'muted' }), h('td', { text: legTxt(s), class: s.legs && +s.legs.legs_trained ? '' : 'muted' }))));
     $('ls-sum').textContent = rows.length ? rows.length + ' sessions since ' + fmtD(rows[rows.length - 1].date, '%b %Y') : 'No strength sessions yet';

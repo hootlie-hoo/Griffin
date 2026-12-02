@@ -26,15 +26,15 @@
     catch (e) { msg(e.message || String(e)); }
   }
   function paint() {
-    const st = $('gm-st'), act = $('gm-act'), keyRow = document.querySelector('#int-garmin .int-key'), steps = document.querySelector('#int-garmin .int-steps'); if (!st) return;
+    const st = $('gm-st'), act = $('gm-act'), keyRow = document.querySelector('#int-garmin .int-key'), steps = document.querySelector('#int-garmin .int-steps'); if (!st) return; const soon = $('gm-soon'), setup = $('gm-setup'); if (soon) soon.hidden = !!CFG.relay; if (setup && CFG.relay) setup.open = true;
     const b = (t, fn, cls) => { const x = document.createElement('button'); x.type = 'button'; x.className = 'tb-btn' + (cls ? ' ' + cls : ''); x.textContent = t; x.onclick = fn; return x; };
     if (saved) {
       st.textContent = CFG.relay ? 'Key saved' : 'Key saved, sync not on yet'; st.className = 'int-st' + (CFG.relay ? ' ok' : ' warn');
       keyRow.hidden = true; steps.hidden = true;
       const info = document.createElement('span'); info.className = 'rf-note'; info.textContent = 'Key ending ' + saved.last4 + ', saved ' + new Date(saved.saved_at).toLocaleDateString() + '.';
-      act.replaceChildren(info, ...(CFG.relay ? [b('Test connection', test)] : []), b('Replace key', () => { keyRow.hidden = false; steps.hidden = false; $('gm-key').focus(); }), b('Remove', remove));
+      act.replaceChildren(info, ...(CFG.relay ? [b('Test connection', test)] : []), b('Replace key', () => { if (setup) setup.open = true; keyRow.hidden = false; steps.hidden = false; $('gm-key').focus(); }), b('Remove', remove));
       if (!CFG.relay && !$('gm-msg').textContent) msg('Your key is stored in your Griffin account. Garmin blocks apps that run in a web browser from calling it directly, so Griffin needs a small relay to sync Garmin data. Until that relay is switched on, nothing is pulled from Garmin.');
-    } else { st.textContent = 'Not connected'; st.className = 'int-st'; keyRow.hidden = false; steps.hidden = false; act.replaceChildren(); }
+    } else { st.textContent = CFG.relay ? 'Not connected' : 'Coming later'; st.className = 'int-st'; keyRow.hidden = false; steps.hidden = false; act.replaceChildren(); }
   }
   const wire = () => { const s = $('gm-save'); if (!s || s.dataset.w) return; s.dataset.w = '1'; s.onclick = () => save($('gm-key').value); $('gm-key').addEventListener('keydown', e => { if (e.key === 'Enter') save($('gm-key').value); }); };
   wire(); load();

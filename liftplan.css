@@ -259,7 +259,7 @@
 .lbx-link:hover{color:var(--c0);border-color:var(--c0)}
 .lbx-text{margin-top:8px}.lbx-text summary{cursor:pointer;font-size:12.5px;color:var(--color-fg-muted)}
 .lbx-text textarea{width:100%;box-sizing:border-box;font-size:16px;margin:6px 0}
-@media (max-width:900px){.lbx .rp-main{order:0}.lbx-lib{max-height:16rem}}
+@media (max-width:900px){.lbx .rp-main{order:-1}.lbx-lib{max-height:16rem}}
 @media (max-width:640px){.lbx-item{grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"g n x" "g m m"}.lbx-item .lb-tag{display:none}.lbx-item .rp-grip{grid-area:g}.lbx-name{grid-area:n}.lbx-nums{grid-area:m;flex-wrap:wrap}.lbx-item .rp-x{grid-area:x}.lbx-nums input{font-size:16px}}
 
 /* ---------- guided logger ---------- */

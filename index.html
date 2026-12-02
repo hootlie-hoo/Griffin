@@ -13,11 +13,11 @@
 <title>Griffin</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Spectral:wght@400;500&display=swap">
-<link rel="stylesheet" href="tokens.css?v=1796214692">
-<link rel="stylesheet" href="app.css?v=1796214692">
-<link rel="stylesheet" href="calendar.css?v=1796214692">
-<link rel="stylesheet" href="liftplan.css?v=1796214692">
-<link rel="stylesheet" href="griffin.css?v=1796214692">
+<link rel="stylesheet" href="tokens.css?v=1796220321">
+<link rel="stylesheet" href="app.css?v=1796220321">
+<link rel="stylesheet" href="calendar.css?v=1796220321">
+<link rel="stylesheet" href="liftplan.css?v=1796220321">
+<link rel="stylesheet" href="griffin.css?v=1796220321">
 </head>
 <body>
 <div id="dash-root">
@@ -87,37 +87,26 @@
   <div class="cal-modal" id="cal-modal" hidden><div class="cal-sheet" id="cal-sheet" role="dialog" aria-modal="true" aria-label="Workout details"></div></div>
 
   <section class="rf-pane" id="run-home" hidden>
-    <div class="hm-acts">
-      <button type="button" class="hm-act" data-go="run-plan"><span class="hm-k">Plan</span><span class="hm-t">Plan a run</span><span class="hm-d">Build a session step by step, save it to a day, and it goes to your watch.</span></button>
-      <button type="button" class="hm-act" data-go="fitness"><span class="hm-k">Statistics</span><span class="hm-t">View results and trends</span><span class="hm-d">Fitness and form, races and blocks, recap, every activity.</span></button>
-      <button type="button" class="hm-act" data-go="calendar"><span class="hm-k">Calendar</span><span class="hm-t">See the week</span><span class="hm-d">Everything planned and done, runs and lifts together.</span></button>
-    </div>
-    <div class="rf-card">
-      <div class="rf-card-h"><div><p class="eyebrow">Running</p><h3>At a glance</h3></div></div>
-      <p class="hx-lede dash-skeleton" data-hero="lede.value">&mdash;</p>
-      <div class="hx-tiles" id="rh-tiles"></div>
-    </div>
     <div class="hm-cols">
       <div class="rf-card"><div class="rf-card-h"><div><p class="eyebrow">Next 7 days</p><h3>Coming up</h3></div></div><div class="hm-list" id="rh-next"></div></div>
-      <div class="rf-card"><div class="rf-card-h"><div><p class="eyebrow">Latest</p><h3>Recent runs</h3></div></div><div class="hm-list" id="rh-recent"></div></div>
+      <div class="rf-card"><div class="rf-card-h"><div><p class="eyebrow">Tap a run for charts, laps and zones</p><h3>Recent runs</h3></div></div><div class="hm-list" id="rh-recent"></div></div>
+    </div>
+    <div class="rf-card">
+      <div class="rf-card-h"><div><p class="eyebrow">Running</p><h3>Numbers</h3></div></div>
+      <div class="hx-tiles" id="rh-tiles"></div>
     </div>
   </section>
 
   <section class="rf-pane" id="lift-home" hidden>
-    <div class="hm-acts">
-      <button type="button" class="hm-act" data-go="lift-plan"><span class="hm-k">Plan</span><span class="hm-t">Plan a session</span><span class="hm-d">Tap exercises to build it, superset them, save to a day or as a template.</span></button>
-      <button type="button" class="hm-act" data-go="lift-log"><span class="hm-k">Log</span><span class="hm-t">Log a session</span><span class="hm-d">Open today's workout and it walks you round by round.</span></button>
-      <button type="button" class="hm-act" data-go="lift-progress"><span class="hm-k">Statistics</span><span class="hm-t">View trends</span><span class="hm-d">Progress by lift, sets by muscle, every session.</span></button>
-    </div>
-    <div class="rf-card">
-      <div class="rf-card-h"><div><p class="eyebrow">Strength</p><h3>At a glance</h3></div></div>
-      <p class="hx-lede" id="lx-lede">&mdash;</p>
-      <div class="hx-tiles" id="lh-tiles"></div>
-      <div id="lx-hero" hidden></div>
-    </div>
     <div class="hm-cols">
       <div class="rf-card"><div class="rf-card-h"><div><p class="eyebrow">Next 7 days</p><h3>Coming up</h3></div></div><div class="hm-list" id="lh-next"></div></div>
-      <div class="rf-card"><div class="rf-card-h"><div><p class="eyebrow">Latest</p><h3>Recent sessions</h3></div></div><div class="hm-list" id="lh-recent"></div></div>
+      <div class="rf-card"><div class="rf-card-h"><div><p class="eyebrow">Tap a session for sets and heart rate</p><h3>Recent sessions</h3></div></div><div class="hm-list" id="lh-recent"></div></div>
+    </div>
+    <div class="rf-card">
+      <div class="rf-card-h"><div><p class="eyebrow">Strength</p><h3>Numbers</h3></div></div>
+      <p class="hx-lede" id="lx-lede" hidden></p>
+      <div class="hx-tiles" id="lh-tiles"></div>
+      <div id="lx-hero" hidden></div>
     </div>
   </section>
 
@@ -175,13 +164,13 @@
     </div>
     <div class="rf-card">
       <div class="rf-card-h"><div><p class="eyebrow">Load model</p><h3>Fitness, fatigue and form</h3></div><label class="rf-tools">Range <select id="fx-range"><option value="90">Last 3 months</option><option value="182" selected>Last 6 months</option><option value="365">Last 12 months</option><option value="0">All data</option></select></label></div>
-      <p class="rf-note">Load is heart-rate based and counts every activity with HR, strength and cross-training included. The model's constants were tuned against COROS's short- and long-term load; set your resting and max HR in Settings so it fits you. Fitness is the 42-day weighted average, fatigue the 7-day one, and form is fitness minus fatigue. Positive form means fresh, not fitter; a rising fitness line is what shows gains. After the log ends, dashed lines use planned workouts only.</p>
+      <details class="rf-how"><summary>How this works</summary><p class="rf-note">Load is heart-rate based and counts every activity with HR, strength and cross-training included. The model's constants were tuned against COROS's short- and long-term load; set your resting and max HR in Settings so it fits you. Fitness is the 42-day weighted average, fatigue the 7-day one, and form is fitness minus fatigue. Positive form means fresh, not fitter; a rising fitness line is what shows gains. After the log ends, dashed lines use planned workouts only.</p></details>
       <div class="rf-legend" id="fx-legend"></div>
       <div class="rf-chart dash-skeleton" id="fx-chart" style="min-height:360px"></div>
     </div>
     <div class="rf-card" id="trends">
       <div class="rf-card-h"><div><p class="eyebrow">Trend builder</p><h3>Any metric, any window</h3></div></div>
-      <p class="rf-note">Pick series on the left. Rolling series each take their own lookback. Paces plot faster-up. Click two points on the chart to compare a range.</p>
+      <p class="rf-note">Pick series to plot. Tap two points to compare a range.</p>
       <div class="tb-layout">
         <div class="tb-side">
           <div class="tb-group"><h4>Date range</h4><select id="tb-preset" aria-label="Date range preset"></select><div class="tb-row"><input type="date" id="tb-from" aria-label="From"><input type="date" id="tb-to" aria-label="To"></div></div>
@@ -237,7 +226,7 @@
       </div>
       <p class="wl-read" id="wl-read"></p>
       <div class="wl-charts dash-skeleton" id="wl-charts"></div>
-      <p class="rf-note">Dates are wake-up days, so a night's sleep and HRV sit on the morning it ended. HRV is COROS's nightly sleep average; the shaded band is its normal range for you. Rolling averages are trailing and need a third of the window to have data. <button type="button" class="linkish" id="wl-diag">Copy COROS diagnostics</button></p>
+      <details class="rf-how"><summary>How this works</summary><p class="rf-note">Dates are wake-up days, so a night's sleep and HRV sit on the morning it ended. HRV is COROS's nightly sleep average; the shaded band is its normal range for you. Rolling averages are trailing and need a third of the window to have data. <button type="button" class="linkish" id="wl-diag">Copy COROS diagnostics</button></p></details>
     </div>
   </section>
 
@@ -253,7 +242,9 @@
     </div>
     <div class="rf-card int-card" id="int-garmin">
       <div class="int-h"><div><p class="eyebrow">Watch</p><h3>Garmin</h3></div><span class="int-st" id="gm-st">Not connected</span></div>
-      <p class="rf-note">Garmin gives each person a personal key to their own data. You create it once in Garmin Connect, paste it here, and Griffin keeps it in your account so you never do this again.</p>
+      <p class="rf-note" id="gm-soon">Garmin sync isn't available yet. Garmin watch files already work through Import (Settings).</p>
+      <details class="rf-how" id="gm-setup"><summary>Save a Garmin key now for later</summary>
+      <p class="rf-note">Garmin gives each person a personal key to their own data. You create it once in Garmin Connect, paste it here, and Griffin keeps it in your account.</p>
       <ol class="int-steps">
         <li>Open <a href="https://connect.garmin.com/app/settings/personalApiToken" target="_blank" rel="noopener">Garmin Connect, Personal API Token</a> and sign in. On the website it's under Settings, Account, Personal API Token.</li>
         <li>Choose <b>Create Key</b>, accept the terms, and pick the longest expiry offered.</li>
@@ -261,6 +252,7 @@
         <li>Paste it below and choose <b>Save key</b>.</li>
       </ol>
       <div class="int-key"><input type="password" id="gm-key" autocomplete="off" spellcheck="false" placeholder="Paste your Garmin Personal API key"><button type="button" class="tb-btn primary" id="gm-save">Save key</button></div>
+      </details>
       <div class="int-act" id="gm-act"></div>
       <p class="rf-note" id="gm-msg"></p>
     </div>
@@ -402,7 +394,7 @@
 
   <section class="rf-pane" id="lift-progress" hidden>
     <div class="rf-card">
-      <div class="rf-card-h"><div><p class="eyebrow">Progression</p><h3>Total reps across three working sets</h3></div><div class="chips" id="lp-range" role="group" aria-label="Range"><button class="chip" type="button" data-r="90" aria-pressed="false">3M</button><button class="chip" type="button" data-r="182" aria-pressed="true">6M</button><button class="chip" type="button" data-r="ytd" aria-pressed="false">This year</button><button class="chip" type="button" data-r="0" aria-pressed="false">All</button></div></div>
+      <div class="rf-card-h"><div><p class="eyebrow">Progression</p><h3>Progress by lift</h3></div><div class="chips" id="lp-range" role="group" aria-label="Range"><button class="chip" type="button" data-r="90" aria-pressed="false">3M</button><button class="chip" type="button" data-r="182" aria-pressed="true">6M</button><button class="chip" type="button" data-r="ytd" aria-pressed="false">This year</button><button class="chip" type="button" data-r="0" aria-pressed="false">All</button></div></div>
       <p class="rf-note">Each line is one variation or load. A new line starting lower usually means a harder variation or more weight, not lost strength. Click a lift for its full history.</p>
       <div class="lp-grid" id="lp-grid"></div>
     </div>
@@ -434,29 +426,30 @@
   <form class="co-f" id="co-form"><textarea id="co-in" rows="1" placeholder="Ask, plan a run, or paste a workout&hellip;" aria-label="Message"></textarea><button class="tb-btn primary" type="submit">Send</button></form>
 </div>
 
-<script src="js/d3.min.js?v=1796214692"></script>
-<script src="js/config.js?v=1796214692"></script>
-<script src="js/store.js?v=1796214692"></script>
-<script src="js/cloud.js?v=1796214692"></script>
-<script src="js/ai.js?v=1796214692"></script>
-<script src="js/dash.js?v=1796214692"></script>
-<script src="js/core.js?v=1796214692"></script>
-<script src="js/calcs.js?v=1796214692"></script>
-<script src="js/calendar.js?v=1796214692"></script>
-<script src="js/trends.js?v=1796214692"></script>
-<script src="js/recap.js?v=1796214692"></script>
-<script src="js/races.js?v=1796214692"></script>
-<script src="js/log.js?v=1796214692"></script>
-<script src="js/lift.js?v=1796214692"></script>
-<script src="js/exlib.js?v=1796214692"></script>
-<script src="js/liftplan.js?v=1796214692"></script><script src="js/liftflow.js?v=1796214692"></script><script src="js/wellness.js?v=1796214692"></script><script src="js/coros.js?v=1796214692"></script>
-<script src="js/runplan.js?v=1796214692"></script>
-<script src="js/backup.js?v=1796214692"></script>
-<script src="js/setup.js?v=1796214692"></script>
-<script src="js/tiles.js?v=1796214692"></script>
-<script src="js/home.js?v=1796214692"></script>
-<script src="js/garmin.js?v=1796214692"></script>
-<script src="js/brain.js?v=1796214692"></script>
-<script src="js/coach.js?v=1796214692"></script>
+<script src="js/d3.min.js?v=1796220321"></script>
+<script src="js/config.js?v=1796220321"></script>
+<script src="js/store.js?v=1796220321"></script>
+<script src="js/cloud.js?v=1796220321"></script>
+<script src="js/ai.js?v=1796220321"></script>
+<script src="js/dash.js?v=1796220321"></script>
+<script src="js/core.js?v=1796220321"></script>
+<script src="js/calcs.js?v=1796220321"></script>
+<script src="js/calendar.js?v=1796220321"></script>
+<script src="js/trends.js?v=1796220321"></script>
+<script src="js/recap.js?v=1796220321"></script>
+<script src="js/races.js?v=1796220321"></script>
+<script src="js/log.js?v=1796220321"></script>
+<script src="js/lift.js?v=1796220321"></script>
+<script src="js/exlib.js?v=1796220321"></script>
+<script src="js/liftplan.js?v=1796220321"></script><script src="js/liftflow.js?v=1796220321"></script><script src="js/wellness.js?v=1796220321"></script><script src="js/coros.js?v=1796220321"></script>
+<script src="js/runplan.js?v=1796220321"></script>
+<script src="js/backup.js?v=1796220321"></script>
+<script src="js/setup.js?v=1796220321"></script>
+<script src="js/tiles.js?v=1796220321"></script>
+<script src="js/home.js?v=1796220321"></script>
+<script src="js/garmin.js?v=1796220321"></script>
+<script src="js/brain.js?v=1796220321"></script>
+<script src="js/coach.js?v=1796220321"></script>
+<script src="js/session.js?v=1796220321"></script>
 </body>
 </html>

@@ -205,12 +205,12 @@
   }
   function draw() {
     const pane = $('wellness'); if (!pane || pane.hidden) return;
-    controls(); paintStatus();
+    controls(); paintStatus(); pane.classList.toggle('wl-empty', !rows.length);
     const box = $('wl-charts'); if (!box) return; box.classList.remove('dash-skeleton');
     const [a, b] = range(); kpis(a, b);
     const n = +V.roll; const show = Object.keys(METRICS).filter(k => V.show[k]);
     box.replaceChildren();
-    if (!rows.length) { const p = document.createElement('p'); p.className = 'rf-note'; p.textContent = 'Nothing to chart yet.'; box.append(p); return; }
+    if (!rows.length) { const p = document.createElement('p'); p.className = 'rf-note'; if (!connected()) return; p.textContent = 'Nothing pulled yet. Choose Pull history from COROS above.'; box.append(p); return; }
     const x0 = Date.parse(a + 'T00:00:00Z'), x1 = Date.parse(b + 'T00:00:00Z');
     const W = Math.max(280, box.clientWidth || 600), H = 150, ml = 52, mr = 14, mt = 10, mb = 22;
     const x = d3.scaleUtc().domain([x0, x1]).range([ml, W - mr]);
