@@ -3,9 +3,9 @@
   const $ = id => document.getElementById(id);
   const DAY = 864e5;
   const iso = t => new Date(t).toISOString().slice(0, 10);
-  const today = () => iso(Date.now() - new Date().getTimezoneOffset() * 6e4);
+  const { today } = window.RF;
   const addD = (d, n) => iso(Date.parse(d + 'T00:00:00Z') + n * DAY);
-  const monday = d => { const t = Date.parse(d + 'T00:00:00Z'); return iso(t - ((new Date(t).getUTCDay() + 6) % 7) * DAY); };
+  const { monday } = window.RF;
   const fd = (d, o) => new Date(d + 'T12:00:00Z').toLocaleDateString(undefined, { timeZone: 'UTC', ...(o || { weekday: 'short', day: 'numeric', month: 'short' }) });
   const rel = d => { const t = today(); if (d === t) return 'Today'; if (d === addD(t, 1)) return 'Tomorrow'; return fd(d); };
   const n1 = v => (Math.round(v * 10) / 10).toString();

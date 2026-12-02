@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   const DAY = 864e5;
   const iso = t => new Date(t).toISOString().slice(0, 10);
-  const today = () => iso(Date.now() - new Date().getTimezoneOffset() * 6e4);
+  const { today } = window.RF;
   const addD = (d, n) => iso(Date.parse(d + 'T00:00:00Z') + n * DAY);
   const ymd = d => d.replace(/-/g, '');
   const gap = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / DAY);

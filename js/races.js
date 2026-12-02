@@ -6,7 +6,7 @@
   const KL = { mar: 'Marathon', half: 'Half marathon', mid: '10K to 10 mi', short: '5K and shorter' };
   const kc = k => { const C = dash.colors; return { mar: C[3], half: C[2], mid: C[0], short: C[1] }[k]; };
   const add = (s, n) => new Date(Date.parse(s + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
-  const monday = s => { const t = Date.parse(s + 'T00:00:00Z'); const k = (new Date(t).getUTCDay() + 6) % 7; return new Date(t - k * 864e5).toISOString().slice(0, 10); };
+  const { monday } = window.RF;
   const stat = (lab, text, unit, det) => h('div', { class: 'st' }, h('span', { class: 'lab', text: lab }), h('span', { class: 'val' }, h('span', { text }), unit ? h('small', { text: unit }) : null), det ? h('span', { class: 'det', text: det }) : null);
   const smooth = () => matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
 

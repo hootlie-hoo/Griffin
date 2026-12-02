@@ -17,9 +17,7 @@ A training hub for people who run and lift. Load your watch history and Griffin 
 3. Add a recent race or two under **Settings > Races**. Races calibrate paces and run types.
 4. Optional: set resting / max HR, coach notes, a lifting log CSV, and an AI provider key.
 
-**Everything stays in the user's browser.** FIT files are parsed in a Web Worker on their device and stored in IndexedDB. The plan, races and settings sit in localStorage. Nothing is uploaded, there is no account, and the site owner never sees anyone's data. The AI key is stored locally and sent only to the provider the user picks (Anthropic, OpenAI, Google Gemini, or OpenRouter). Users can download a backup (plan, races, profile, lifting log) under **Settings > Backup**.
-
-Trade-off: data is per browser / device. To move devices, restore a backup and re-import the export.
+**Privacy.** FIT files are parsed in a Web Worker on the user's device. Signed in with Google, data lives in that person's own Firestore space, locked to them by `firestore.rules`, and syncs across phone and computer (see Accounts). In "this device only" mode, everything stays in the browser (IndexedDB plus localStorage). The site owner never sees anyone's data. The AI key stays on the device and is sent only to the provider the user picks (Anthropic, OpenAI, Google Gemini, or OpenRouter). Users can download a backup under **Settings > Backup**; AI keys and watch sign-ins are never included.
 
 ## On your phone
 
@@ -60,7 +58,7 @@ Watch datasets are stored as chunked JSON documents (under Firestore's 1 MiB doc
 
 ## Backups
 
-Data lives in the browser, so Griffin asks for a backup every 7 days (one tap).
+Griffin asks for a backup every 7 days (one tap). Drive uploads go to a "Griffin Backups" folder.
 - Default: the share sheet opens; on iPhone choose Save to Files, then Google Drive.
 - Signed in with Google: one tap saves a dated backup file to Drive (Google asks once for the `drive.file` permission).
 - Not signed in, one-tap Drive upload: create a Google OAuth client ID (Settings > Backup has the steps), add the site address as an authorized JavaScript origin, and paste the ID in Settings (or set `googleClientId` in `js/config.js` for everyone). Scope is `drive.file`, so Griffin only sees files it created.
@@ -87,14 +85,18 @@ node test-pipeline.mjs path/to/export.zip path/to/races.csv   # sanity-check the
 - `js/dash.js` data layer the views read from
 - `js/ai.js` bring-your-own-key AI with tool calling (Anthropic native, OpenAI-compatible for the rest)
 - `js/setup.js` onboarding and settings
-- `js/calendar.js`, `trends.js`, `recap.js`, `races.js`, `log.js`, `lift.js`, `liftplan.js`, `coach.js` the views
+- `js/core.js` shared helpers (element builder, dates, tooltips, notices)
+- `js/calendar.js`, `trends.js`, `recap.js`, `races.js`, `log.js`, `lift.js`, `liftplan.js`, `liftflow.js` (set-by-set logging), `wellness.js`, `coach.js` + `brain.js` (Coach) the views
+- `js/coros.js`, `js/garmin.js`, `js/backup.js` integrations and backups
 - `js/exlib.js` exercise library, generated from [free-exercise-db](https://github.com/yuhonas/free-exercise-db) (public domain, Unlicense) by `build/build_exlib.py`; stretching dropped, a few kettlebell / ring variations added
+
+## COROS
+
+Integrations > Connect COROS signs each person into their own COROS account (OAuth 2.0 with PKCE against COROS's self-service MCP, no server, no approval). Signed in with Google, the COROS sign-in is kept in the user's own Firestore space (`prefs_coros`), so connecting once works on every device they use; in "this device only" mode it stays on that device. Planned runs from today to 90 days out go to the COROS calendar automatically when they're created or changed, and again when the app is opened or put away. "Refresh from COROS" pulls new activities. Strength goes on the watch only by scheduling a strength workout already in the COROS library. COROS doesn't let apps delete, so removing a run from the watch calendar happens in the COROS app. Code: `js/coros.js`.
 
 ## Not in this version
 
-- **COROS.** "Connect COROS" in the header signs each person into their own COROS account (OAuth 2.0 with PKCE against COROS's self-service MCP, no server, no approval). Then "Refresh from COROS" pulls new activities and planned runs can be sent to the watch. Tokens stay on the device. Strength goes on the watch only by scheduling a strength workout already in your COROS library. Code: `js/coros.js`.
-- **Garmin / other brands live sync**, likely via an aggregator such as Terra (paid). Garmin exports already work through FIT import.
-- **Cloud sync across devices** (e.g. Supabase auth + storage).
+- **Garmin live sync.** Garmin's Personal API blocks browser calls, so it needs a small relay (`GriffinConfig.garmin.relay`), not built yet. Garmin exports already work through FIT import.
 
 ## Notes
 
