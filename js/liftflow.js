@@ -257,13 +257,49 @@
     const load = it.log[r] ? it.log[r].l : prev ? prev.l : (it.load || (last ? cleanLoad(last.load) : ''));
     return { r: reps, l: load };
   }
+  // ---- mid-workout changes: swap, add or drop an exercise; form notes ----
+  let pick = null, pickQ = ''; // pick = { mode: 'add' } or { mode: 'swap', ii }
+  async function changed(note) { gsave(); await persist(false); const m = $('lg-msg'); if (m && note) m.textContent = note; }
+  function swapIn(ii, id) {
+    const b = G.blocks[G.bi]; const it = b.items[ii];
+    if (!it.log.length) { b.items[ii] = { ...it, ex: id, load: '', log: [] }; }
+    else { const left = Math.max(1, (+it.sets || 0) - it.log.length); it.sets = it.log.length; b.items.splice(ii + 1, 0, { ex: id, sets: left, reps: it.reps || '', load: '', note: '', log: [] }); }
+    G.round = Math.min(G.round, rounds(b) - 1);
+  }
+  function addIn(id) { G.blocks.splice(G.bi + 1, 0, { label: '', items: [{ ex: id, sets: 3, reps: '', load: '', note: '', log: [] }] }); }
+  function dropEx(ii) {
+    const b = G.blocks[G.bi]; const it = b.items[ii];
+    if (it.log.length) it.sets = it.log.length; else b.items.splice(ii, 1);
+    if (!b.items.length) { G.blocks.splice(G.bi, 1); G.round = 0; }
+    else G.round = Math.min(G.round, rounds(b) - 1);
+  }
+  function pickerView() {
+    const head = h('div', { class: 'lg-ch' }, h('b', { text: pick.mode === 'add' ? 'Add an exercise' : 'Swap ' + ex(G.blocks[G.bi].items[pick.ii].ex).name }), h('button', { class: 'tb-btn', type: 'button', text: 'Cancel', onclick: () => { pick = null; drawRound(); } }));
+    const q = h('input', { type: 'search', class: 'lg-pq', placeholder: 'Search, e.g. db curl, goblet, ring row', value: pickQ, 'aria-label': 'Search exercises' });
+    const list = h('div', { class: 'lg-plist' });
+    const fill = () => {
+      const u = I.uses(); const t = pickQ.trim();
+      const R = t ? LP.search(t).slice(0, 10) : [...I.EX.values()].filter(x => u.get && u.get(x.id)).sort((a, b) => (u.get(b.id) || 0) - (u.get(a.id) || 0)).slice(0, 10);
+      list.replaceChildren(...(R.length ? R.map(x => h('button', { type: 'button', class: 'lg-pi', onclick: async () => { if (pick.mode === 'add') addIn(x.id); else swapIn(pick.ii, x.id); const nm = x.name; const mode = pick.mode; pick = null; pickQ = ''; drawRound(); await changed(mode === 'add' ? nm + ' added after this block.' : 'Swapped in ' + nm + '.'); } }, h('b', { text: x.name }), h('small', { text: x.eq || '' })))
+        : [h('p', { class: 'rf-note', text: t ? 'No match.' : 'Type to search.' })]));
+    };
+    q.addEventListener('input', () => { pickQ = q.value; fill(); }); fill();
+    requestAnimationFrame(() => q.focus());
+    return h('div', { class: 'lg-card lg-pick' }, head, q, list);
+  }
+  function noteEl(it) {
+    const ta = h('textarea', { rows: 2, placeholder: 'e.g. full ROM, slow negatives, elbow tucked; grip slipped on set 3', 'aria-label': 'Form note' }); ta.value = it.form || '';
+    ta.addEventListener('change', async () => { it.form = ta.value.trim(); await changed('Note saved.'); });
+    return h('div', { class: 'lg-note', hidden: !it.form }, ta);
+  }
   function drawRound() {
     const el = $('lg'); const b = G.blocks[G.bi]; const finished = G.bi >= G.blocks.length || !b; const R = finished ? 0 : rounds(b);
     const total = G.blocks.reduce((a, x) => a + x.items.reduce((y, i) => y + (+i.sets || 0), 0), 0), got = G.blocks.reduce((a, x) => a + x.items.reduce((y, i) => y + Math.min(+i.sets || 0, i.log.length), 0), 0);
-    const head = h('div', { class: 'lg-head' }, h('button', { class: 'tb-btn', type: 'button', text: '‹ Sessions', onclick: () => { G = null; renderGuided(); } }), h('b', { text: G.row.title || 'Lift' }), h('span', { class: 'rf-note', text: got + ' / ' + total + ' sets' }));
+    const head = h('div', { class: 'lg-head' }, h('button', { class: 'tb-btn', type: 'button', text: '‹ Sessions', onclick: () => { G = null; pick = null; renderGuided(); } }), h('b', { text: G.row.title || 'Lift' }), h('span', { class: 'rf-note', text: got + ' / ' + total + ' sets' }));
     const bar = h('div', { class: 'lg-bar' }, h('i', { style: 'width:' + (total ? got / total * 100 : 0) + '%' }));
     const tabs = h('div', { class: 'chips lg-blocks' }, G.blocks.map((x, i) => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(i === G.bi), text: (x.label === WU ? 'W' : I.L_(i, G.blocks)) + (x.items.every(it => it.log.length >= (+it.sets || 0)) ? ' ✓' : ''), onclick: () => { G.bi = i; G.round = Math.min(rounds(x) - 1, Math.min(...x.items.map(it => it.log.length))); gsave(); drawRound(); } })));
     if (finished || !b) return el.replaceChildren(head, bar, tabs, finishView());
+    if (pick) return el.replaceChildren(head, bar, tabs, pickerView());
     const inputs = [];
     const card = h('div', { class: 'lg-card' + (b.items.length > 1 ? ' ss' : '') },
       h('div', { class: 'lg-ch' }, h('b', { text: (b.label === WU ? 'Warm-up' : (b.items.length > 1 ? 'Superset ' : 'Block ') + I.L_(G.bi, G.blocks)) }), h('span', { class: 'lg-round', text: 'Round ' + (G.round + 1) + ' of ' + R })),
@@ -279,10 +315,16 @@
           h('div', { class: 'lg-in' },
             h('span', { class: 'lbx-step big' }, h('button', { type: 'button', class: 'tb-btn', text: '−', 'aria-label': 'One fewer rep', onclick: () => { rv.value = Math.max(0, (+rv.value || 0) - 1); } }), rv, h('button', { type: 'button', class: 'tb-btn', text: '+', 'aria-label': 'One more rep', onclick: () => { rv.value = (+rv.value || 0) + 1; } })),
             h('label', { class: 'lg-l' }, 'Load', lv), h('label', { class: 'lg-sk' }, sk, 'Skip')),
-          it.log.length ? h('div', { class: 'lg-done', text: it.log.map((s, k) => (k === G.round ? '▸' : '') + s.r + (s.l ? '@' + String(s.l).replace(/ lb$/, '') : '')).join('  ') }) : null);
+          it.log.length ? h('div', { class: 'lg-done', text: it.log.map((s, k) => (k === G.round ? '▸' : '') + s.r + (s.l ? '@' + String(s.l).replace(/ lb$/, '') : '')).join('  ') }) : null,
+          noteEl(it),
+          h('div', { class: 'lg-tools' },
+            h('button', { type: 'button', class: 'lg-t', text: it.form ? 'Edit note' : '+ Form note', onclick: e => { const n = e.currentTarget.closest('.lg-ex').querySelector('.lg-note'); n.hidden = false; n.querySelector('textarea').focus(); } }),
+            h('button', { type: 'button', class: 'lg-t', text: 'Swap', onclick: () => { pick = { mode: 'swap', ii }; pickQ = ''; drawRound(); } }),
+            h('button', { type: 'button', class: 'lg-t', text: it.log.length ? 'Done with it' : 'Remove', title: it.log.length ? 'Keep the sets logged so far and stop this exercise' : 'Take it out of today', onclick: async () => { dropEx(ii); drawRound(); await changed(it.log.length ? 'Kept ' + it.log.length + ' set' + (it.log.length === 1 ? '' : 's') + ' of ' + x.name + '.' : x.name + ' removed.'); } })));
       }));
     const msgEl = h('p', { class: 'rf-note', id: 'lg-msg' });
     const saveBtn = h('button', { class: 'tb-btn primary lg-go', type: 'button', text: G.round + 1 < R ? 'Save round, next →' : (G.bi + 1 < G.blocks.length ? 'Save, next block →' : 'Save last round'), onclick: async () => {
+      el.querySelectorAll('.lg-ex').forEach((row, k) => { const ta = row.querySelector('.lg-note textarea'); if (ta && inputs[k]) inputs[k].it.form = ta.value.trim(); });
       inputs.forEach(({ it, rv, lv, sk }) => { if (sk.checked || rv.value === '' || !(+rv.value > 0)) { if (it.log[G.round]) it.log.splice(G.round, 1); return; } const s = { r: +rv.value, l: lv.value.trim() }; if (it.log[G.round]) it.log[G.round] = s; else { while (it.log.length < G.round) it.log.push({ r: 0, l: '' }); it.log.push(s); } it.log = it.log.filter(z => +z.r > 0); });
       saveBtn.disabled = true; const ok = await persist(false); saveBtn.disabled = false;
       if (!ok) { msgEl.textContent = 'Not saved to your account. It\'s kept on this phone; try again.'; }
@@ -292,8 +334,9 @@
     const nav = h('div', { class: 'cal-acts lg-acts' },
       h('button', { class: 'tb-btn', type: 'button', text: '‹ Back', disabled: G.bi === 0 && G.round === 0, onclick: () => { if (G.round > 0) G.round--; else if (G.bi > 0) { G.bi--; G.round = rounds(G.blocks[G.bi]) - 1; } gsave(); drawRound(); } }),
       h('button', { class: 'tb-btn', type: 'button', text: '+ Extra round', title: 'Add one more round to this block', onclick: () => { b.items.forEach(it => { it.sets = (+it.sets || 0) + 1; }); G.round = rounds(b) - 1; gsave(); drawRound(); } }),
+      h('button', { class: 'tb-btn', type: 'button', text: '+ Exercise', title: 'Add an exercise after this block', onclick: () => { pick = { mode: 'add' }; pickQ = ''; drawRound(); } }),
       h('button', { class: 'tb-btn', type: 'button', text: 'Skip block', onclick: () => { G.bi++; G.round = 0; gsave(); drawRound(); } }), saveBtn);
-    el.replaceChildren(head, bar, tabs, restEl(), card, msgEl, nav);
+    el.replaceChildren(...[head, bar, tabs, restEl(), card, msgEl, nav].filter(Boolean));
     const first = inputs[0]; if (first && window.matchMedia && !window.matchMedia('(pointer:coarse)').matches) first.rv.select();
   }
   // rest timer: starts after each saved round; tap to dismiss
@@ -301,7 +344,7 @@
   function restStart(b) { const secs = b.label === WU ? 45 : b.items.length > 1 ? 90 : 120; rest = { end: Date.now() + secs * 1000 }; clearInterval(restTm); restTm = setInterval(() => { const r = $('lg-rest'); if (!r || !rest) { clearInterval(restTm); return; } const left = Math.round((rest.end - Date.now()) / 1000); if (left <= 0) { rest = null; r.remove(); clearInterval(restTm); if (navigator.vibrate) navigator.vibrate(200); return; } r.querySelector('b').textContent = Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0'); }, 500); }
   function restEl() { if (!rest) return null; const left = Math.max(0, Math.round((rest.end - Date.now()) / 1000)); return h('button', { type: 'button', class: 'lg-rest', id: 'lg-rest', title: 'Tap to skip rest', onclick: e => { rest = null; e.currentTarget.remove(); } }, h('span', { text: 'Rest ' }), h('b', { text: Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') }), h('small', { text: ' tap to skip' })); }
   function finishView() {
-    const rows = G.blocks.flatMap((b, bi) => b.items.map(it => h('div', { class: 'lb-cl' }, h('b', { text: (b.label === WU ? 'W ' : I.L_(bi, G.blocks) + ' ') + ex(it.ex).name }), h('span', { class: 'lb-did', text: it.log.length ? it.log.map(s => s.r + (s.l ? '@' + String(s.l).replace(/ lb$/, '') : '')).join(' / ') : 'skipped' }))));
+    const rows = G.blocks.flatMap((b, bi) => b.items.map(it => h('div', { class: 'lb-cl' }, h('b', { text: (b.label === WU ? 'W ' : I.L_(bi, G.blocks) + ' ') + ex(it.ex).name }), h('span', { class: 'lb-did', text: (it.log.length ? it.log.map(s => s.r + (s.l ? '@' + String(s.l).replace(/ lb$/, '') : '')).join(' / ') : 'skipped') + (it.form ? '  ·  ' + it.form : '') }))));
     const msgEl = h('p', { class: 'rf-note' });
     return h('div', { class: 'lg-card' }, h('div', { class: 'lg-ch' }, h('b', { text: 'Workout complete' })), ...rows, msgEl,
       h('div', { class: 'cal-acts' }, h('button', { class: 'tb-btn', type: 'button', text: '‹ Back', onclick: () => { G.bi = G.blocks.length - 1; G.round = rounds(G.blocks[G.bi]) - 1; drawRound(); } }),
@@ -310,7 +353,8 @@
   async function persist(done) {
     const blocks = G.blocks.map(b => ({ ...b, items: b.items.map(i => ({ ...i, log: i.log.filter(s => +s.r > 0).map(s => ({ r: +s.r, l: String(s.l || '') })) })) }));
     const any = blocks.some(b => b.items.some(i => i.log.length));
-    const upd = { lift: JSON.stringify({ v: 1, blocks: I.clean(blocks) }) }; if (done) upd.lift_done = any ? 1 : 0; else if (any && +G.row.lift_done) upd.lift_done = 1;
+    const all = blocks.every(b => b.items.every(i => i.log.length >= (+i.sets || 0)));
+    const upd = { lift: JSON.stringify({ v: 1, blocks: I.clean(blocks) }) }; if (done) upd.lift_done = any ? 1 : 0; else if (any && (+G.row.lift_done || all)) upd.lift_done = 1; // every set logged counts as finished even without the last tap
     return I.write((db, uid) => db.doc(I.wPath(uid, G.id)).update(upd));
   }
   function logIn(p) { if (window.RF.show) window.RF.show('lift-log', 'lift'); textMode = false; gDate = p.date; start(p); }
