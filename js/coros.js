@@ -13,7 +13,20 @@
   const ymd = s => s.replace(/-/g, '');
   const uidKey = () => { const u = window.GriffinCloud && GriffinCloud.state && GriffinCloud.state.user; return 'griffin-coros' + (u ? '-' + u.uid : ''); };
   const load = () => { try { return JSON.parse(localStorage.getItem(uidKey()) || 'null'); } catch (e) { return null; } };
-  const store = v => { try { if (v) localStorage.setItem(uidKey(), JSON.stringify(v)); else localStorage.removeItem(uidKey()); } catch (e) {} };
+  // The sign-in also lives in your own locked account space (data/users/{uid}/prefs_coros), so connecting once works on every
+  // device you're signed in on (phone included). Local-only mode keeps it on this device.
+  const cloudRef = () => (window.GriffinStore && GriffinStore.cloud && GriffinStore.uid) ? GriffinStore.db.doc('data/users/' + GriffinStore.uid + '/prefs_coros') : null;
+  const putCloud = v => { const r = cloudRef(); if (!r) return Promise.resolve(); return r.set(v ? { json: JSON.stringify(v), at: Date.now() } : { json: 'null', off: Date.now() }).catch(e => console.error('coros cloud', e)); };
+  async function getCloud() { const r = cloudRef(); if (!r) return undefined; try { const d = await r.get({ source: 'server' }).catch(() => r.get()); if (!d.exists) return null; return d.data().off ? 'off' : JSON.parse(d.data().json || 'null'); } catch (e) { console.error('coros cloud', e); return undefined; } }
+  const keepLocal = v => { try { if (v) localStorage.setItem(uidKey(), JSON.stringify(v)); else localStorage.removeItem(uidKey()); } catch (e) {} };
+  const store = v => { keepLocal(v); putCloud(v); };
+  // adopt the account's sign-in on this device, or share this device's sign-in with the account (first run after this change)
+  async function adopt() {
+    const c = await getCloud(); if (c === undefined) return; const l = load();
+    if (c === 'off') { if (l) keepLocal(null); return; } // disconnected from another device
+    if (c && (!l || c.refresh !== l.refresh || c.access !== l.access)) { if (!l || (c.exp || 0) >= (l.exp || 0)) keepLocal(c); else putCloud(l); }
+    else if (!c && l) putCloud(l);
+  }
   let meta = null; const getMeta = async () => meta || (meta = await fetch(META).then(r => r.json()));
 
   // ---- client id: the one registered for Griffin's address, or register this copy of Griffin once ----
@@ -32,7 +45,8 @@
     const m = await getMeta(); const cid = await clientId();
     const verifier = rand(48), state = rand(16);
     const challenge = b64u(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
-    sessionStorage.setItem('griffin-coros-pkce', JSON.stringify({ verifier, state, cid, back: location.hash || '' }));
+    const pk = JSON.stringify({ verifier, state, cid, back: location.hash || '', t: Date.now() });
+    try { sessionStorage.setItem('griffin-coros-pkce', pk); } catch (e) {} try { localStorage.setItem('griffin-coros-pkce', pk); } catch (e) {}
     const q = new URLSearchParams({ response_type: 'code', client_id: cid, redirect_uri: REDIRECT, scope: SCOPE, state, code_challenge: challenge, code_challenge_method: 'S256', resource: RESOURCE });
     location.assign(m.authorization_endpoint + '?' + q);
   }
@@ -45,9 +59,9 @@
   // back from COROS with ?code=…&state=…
   async function finishRedirect() {
     const u = new URL(location.href); const code = u.searchParams.get('code'), st = u.searchParams.get('state'); if (!code || !st) return false;
-    let s = null; try { s = JSON.parse(sessionStorage.getItem('griffin-coros-pkce') || 'null'); } catch (e) {}
-    if (!s || s.state !== st) return false;
-    sessionStorage.removeItem('griffin-coros-pkce');
+    let s = null; for (const S of [sessionStorage, localStorage]) { try { const v = JSON.parse(S.getItem('griffin-coros-pkce') || 'null'); if (v && v.state === st) { s = v; break; } } catch (e) {} }
+    if (!s || (s.t && Date.now() - s.t > 30 * 60e3)) return false;
+    try { sessionStorage.removeItem('griffin-coros-pkce'); localStorage.removeItem('griffin-coros-pkce'); } catch (e) {}
     ['code', 'state', 'scope', 'iss', 'session_state'].forEach(k => u.searchParams.delete(k)); history.replaceState(null, '', u.pathname + (u.search || '') + (s.back || ''));
     try {
       const j = await token({ grant_type: 'authorization_code', code, redirect_uri: REDIRECT, client_id: s.cid, code_verifier: s.verifier, resource: RESOURCE });
@@ -58,9 +72,15 @@
   async function access() {
     const t = load(); if (!t) throw { code: 'not_connected', message: 'Connect COROS first.' };
     if (Date.now() < t.exp - 60e3) return t.access;
-    if (!t.refresh) { store(null); throw { code: 'expired', message: 'COROS sign-in expired. Connect again.' }; }
-    try { const j = await token({ grant_type: 'refresh_token', refresh_token: t.refresh, client_id: t.cid, resource: RESOURCE }); const n = { ...t, access: j.access_token, refresh: j.refresh_token || t.refresh, exp: Date.now() + (+j.expires_in || 3600) * 1000 }; store(n); return n.access; }
-    catch (e) { store(null); paintHeader(); throw { code: 'expired', message: 'COROS sign-in expired. Connect again.' }; }
+    // another device may have refreshed already (refresh tokens can rotate): take the account's copy first
+    const c = await getCloud(); if (c === 'off') { keepLocal(null); paintHeader(); throw { code: 'not_connected', message: 'COROS was disconnected. Connect again on the Integrations tab.' }; } if (c && c.refresh !== t.refresh) { keepLocal(c); if (Date.now() < c.exp - 60e3) return c.access; }
+    const cur = load(); if (!cur || !cur.refresh) { store(null); paintHeader(); throw { code: 'expired', message: 'COROS sign-in expired. Connect again on the Integrations tab.' }; }
+    const tryRefresh = async x => { const j = await token({ grant_type: 'refresh_token', refresh_token: x.refresh, client_id: x.cid, resource: RESOURCE }); const n = { ...x, access: j.access_token, refresh: j.refresh_token || x.refresh, exp: Date.now() + (+j.expires_in || 3600) * 1000 }; store(n); return n.access; };
+    try { return await tryRefresh(cur); }
+    catch (e) {
+      const c2 = await getCloud(); if (c2 && c2 !== 'off' && c2.refresh !== cur.refresh) { keepLocal(c2); try { return Date.now() < c2.exp - 60e3 ? c2.access : await tryRefresh(c2); } catch (e2) {} }
+      store(null); paintHeader(); throw { code: 'expired', message: 'COROS sign-in expired. Connect again on the Integrations tab.' };
+    }
   }
 
   // ---- MCP over streamable HTTP ----
@@ -187,7 +207,7 @@
   const needs = p => isRun(p) && p.id && window90(p.date) && P().parseSteps(p.steps).length && (!p.coros_hash || p.coros_hash !== hashOf(p) || p.coros_date !== p.date);
   let syncT = null, syncing = false; const tried = new Map(); // id+hash -> time of last failure (retry after 10 min)
   const pending = () => { const D = dash.data('plan'); return ((D && D.data) || []).filter(needs).filter(p => { const k = p.id + ':' + hashOf(p); const t = tried.get(k); return !t || Date.now() - t > 6e5; }); };
-  function scheduleSync(ms) { if (!load() || !window.Plan) return; clearTimeout(syncT); syncT = setTimeout(sync, ms == null ? 4000 : ms); }
+  function scheduleSync(ms) { if (!load() || !window.Plan) return; clearTimeout(syncT); syncT = setTimeout(sync, ms == null ? 1500 : ms); }
   async function sync() {
     if (syncing || !load()) return; const list = pending(); if (!list.length) return;
     syncing = true; let ok = 0, bad = '';
@@ -202,6 +222,10 @@
     if (pending().length) scheduleSync(2000);
   }
   dash.onData(() => scheduleSync());
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState === 'hidden') { if (load() && pending().length) { clearTimeout(syncT); sync(); } return; }
+    const had = !!load(); await adopt(); if (!!load() !== had) paintHeader(); else scheduleSync(500);
+  });
 
   // ---- UI: Refresh bar under the nav; Connect / Disconnect on the Integrations page ----
   let msgEl = null; const flash = t => { document.querySelectorAll('.cx-msg').forEach(m => { m.textContent = t || ''; }); };
@@ -216,8 +240,8 @@
     const card = document.getElementById('int-coros');
     if (card) {
       const st = card.querySelector('.int-st'), act = card.querySelector('.int-act');
-      st.textContent = on ? 'Connected on this device' : 'Not connected'; st.className = 'int-st' + (on ? ' ok' : '');
-      act.replaceChildren(...(on ? [h('button', { class: 'tb-btn', type: 'button', text: 'Refresh now', onclick: async e => { const b = e.currentTarget; b.disabled = true; flash('Checking COROS…'); const r = await refresh(); flash(r.message); b.disabled = false; } }), h('button', { class: 'tb-btn', type: 'button', text: 'Disconnect', title: 'Forget the COROS sign-in on this device', onclick: () => { store(null); session = null; ready = null; delete window.Coros; paintHeader(); flash('Disconnected. Your data in Griffin stays.'); } })]
+      st.textContent = on ? (cloudRef() ? 'Connected on all your devices' : 'Connected on this device') : 'Not connected'; st.className = 'int-st' + (on ? ' ok' : '');
+      act.replaceChildren(...(on ? [h('button', { class: 'tb-btn', type: 'button', text: 'Refresh now', onclick: async e => { const b = e.currentTarget; b.disabled = true; flash('Checking COROS…'); const r = await refresh(); flash(r.message); b.disabled = false; } }), h('button', { class: 'tb-btn', type: 'button', text: 'Disconnect', title: 'Forget the COROS sign-in', onclick: () => { store(null); session = null; ready = null; delete window.Coros; paintHeader(); flash('Disconnected. Your data in Griffin stays.'); } })]
         : [h('button', { class: 'tb-btn primary', type: 'button', text: 'Connect COROS', onclick: doConnect })]), h('span', { class: 'cx-msg', 'aria-live': 'polite' }));
     }
     if (on) { window.Coros = { push, strength, refresh, call, auto: true, synced: p => !!(p && p.coros_hash && p.coros_hash === hashOf(p)) }; scheduleSync(1500); }
@@ -226,6 +250,7 @@
   (async () => {
     if (window.GriffinStore && GriffinStore.ready) { try { await GriffinStore.ready(); } catch (e) {} }
     const back = await finishRedirect();
+    if (!back) await adopt();
     paintHeader(); if (back) { flash('COROS connected. Checking for new activities…'); const r = await refresh(); flash(r.message); window.dispatchEvent(new Event('rf-tab')); }
   })();
   window.GriffinCoros = { connect, call, refresh, push, connected: () => !!load() };
