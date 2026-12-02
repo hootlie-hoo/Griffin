@@ -129,21 +129,12 @@
     return (det.laps && Array.isArray(det.laps) ? det.laps : []).map((l, k) => ({ i: k + 1, d: l.d || 0, t: l.t || 0, start: l.start, pace: l.d > 50 ? l.t / (l.d / MI) : null, hr: l.hr, maxHr: l.maxHr, power: l.power, cad: l.cad && l.cad < 120 ? l.cad * 2 : l.cad, up: l.asc }));
   }
 
-  // ---------- page (a normal Griffin page under the Run or Lift tab) ----------
-  let cur = null, prev = null, pushed = false;
+  // ---------- shown in Griffin's sheet (over whichever tab you're on) ----------
+  let cur = null;
   const pane = () => $('session');
-  function show(sport) {
-    const vis = document.querySelector('.rf-pane:not([hidden])');
-    const fresh = !vis || vis.id !== 'session'; if (fresh) prev = vis ? { id: vis.id, sport: window.RF.sport() } : null;
-    window.RF.show('session', sport); scrollTo(0, 0);
-    if (fresh) { history.pushState({ sd: 1 }, '', location.href); pushed = true; }
-  }
-  const leave = () => { const sp = (prev && prev.sport) || window.RF.sport(); pushed = false; window.RF.show(prev && prev.id !== 'session' ? prev.id : sp, sp); };
-  function close() { if (pushed) history.back(); else leave(); }
-  window.addEventListener('popstate', () => { const p = pane(); if (p && !p.hidden) leave(); });
-  window.addEventListener('rf-tab', () => { const p = pane(); if (p && p.hidden) { cur = null; pushed = false; } });
-  // a reload on #run/session has nothing to show: go to that sport's summary
-  setTimeout(() => { const p = pane(); if (p && !p.hidden && !cur) window.RF.show(window.RF.sport()); }, 0);
+  const show = sport => { window.RF.show('session', sport); };
+  const close = () => window.RF.back();
+  window.addEventListener('rf-tab', () => { const p = pane(); if (p && p.hidden) cur = null; });
   const kpi = (lab, val, unit, det) => h('div', { class: 'sd-k' }, h('span', { class: 'sd-kl', text: lab }), h('span', { class: 'sd-kv' }, val, unit ? h('small', { text: ' ' + unit }) : null), det ? h('span', { class: 'sd-kd', text: det }) : null);
   const card = (title, eyebrow, ...kids) => h('section', { class: 'rf-card sd-card' }, h('div', { class: 'rf-card-h' }, h('div', null, eyebrow ? h('p', { class: 'eyebrow', text: eyebrow }) : null, h('h3', { text: title }))), ...kids);
 
@@ -166,9 +157,8 @@
   }
 
   function head(title, sub, a) {
-    const back = h('button', { class: 'rf-back', type: 'button', onclick: close }, '← ', h('span', { text: prev && /home$/.test(prev.id) ? (window.RF.sport() === 'lift' ? 'Lift summary' : 'Run summary') : 'Back' }));
     const re = a && a.id && window.GriffinCoros && GriffinCoros.connected() ? h('button', { class: 'tb-btn', type: 'button', text: 'Reload from COROS', onclick: () => open(a.id, { force: true, lift: cur && cur.lift }) }) : null;
-    return h('div', { class: 'sd-headwrap' }, back, h('div', { class: 'rf-card sd-hero' }, h('div', { class: 'rf-card-h' }, h('div', null, h('p', { class: 'eyebrow', text: sub }), h('h3', { text: title })), re)));
+    return h('div', { class: 'sd-headwrap' }, h('div', { class: 'rf-card sd-hero' }, h('div', { class: 'rf-card-h' }, h('div', null, h('p', { class: 'eyebrow', text: sub }), h('h3', { text: title })), re)));
   }
   const TY = { E: 'Easy run', T: 'Threshold run', M: 'Marathon pace run', I: 'Intervals', R: 'Reps', L: 'Long run', Race: 'Race' };
 
