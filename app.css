@@ -124,7 +124,9 @@ TYPE   Spectral for big figures, Inter for everything else
 .rx-race .n{font-size:var(--cds-font-size-body);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rx-race .t{font-family:var(--font-anthropic-serif);font-size:1.15rem}
 .rx-race .v{color:var(--color-fg-muted)}
-.lg-bar{display:flex;flex-wrap:wrap;gap:var(--cds-gap-sm);align-items:center;justify-content:space-between}
+.alog-bar{display:flex;flex-wrap:wrap;gap:var(--cds-gap-sm) var(--cds-gap-md);align-items:center;justify-content:space-between;margin-bottom:var(--cds-gap-sm)}
+@media (max-width:640px){.alog-bar .rf-tools{width:100%;display:flex;gap:8px}.alog-bar #lg-search{flex:1;min-width:0}}
+#lg-more{margin-top:var(--cds-gap-sm)}
 .lg-sum{font-size:var(--cds-font-size-caption);color:var(--color-fg-muted);font-variant-numeric:tabular-nums}
 .lg-sum b{color:var(--color-fg);font-weight:var(--cds-font-weight-medium)}
 .lg-more{align-self:center}
