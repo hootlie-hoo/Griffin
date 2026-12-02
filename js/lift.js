@@ -44,6 +44,15 @@
     const same = keep.every(x => x.l === top);
     return { total: keep.reduce((a, x) => a + x.r, 0), detail: keep.map(x => same ? String(x.r) : x.r + '@' + lbs(x.l)).join(', '), top };
   }
+  // Barbell, Smith, dumbbell, machine and cable lifts: track the top weight, with every set shown, so a heavier bar reads as progress.
+  const WEQ = ['barbell', 'e-z curl bar', 'dumbbell', 'machine', 'cable'];
+  const weightMode = id => { if (GROUP[id]) return false; const I = LPx(); const x = I ? I.ex(id) : null; return !!(x && (WEQ.includes(x.eq) || /smith/.test(id))); };
+  function weightRow(f) {
+    const reps = String(f.per || '').split(',').map(Number), loads = String(f.loads || '').split(',').map(Number);
+    const sets = reps.map((r, i) => ({ r, l: loads[i] || 0 })).filter(x => x.r > 0);
+    const top = Math.max(0, ...sets.map(x => x.l)) || +f.top_lb || 0; const atTop = sets.filter(x => x.l === top); const best = atTop.length ? Math.max(...atTop.map(x => x.r)) : 0;
+    return { date: f.date, lift: f.name, series: 'Top weight', total: top, unit: 'lb', top_reps: best, detail: sets.map(x => x.r + '@' + lbs(x.l)).join(', '), form_note: f.form || '', ex: f.ex, src: f.src, score: top + best / 1000 };
+  }
   // Bodyweight-style lifts logged with different loads in one session (6@35, 6@35, 6@53): one row per load.
   function byLoad(f) {
     if (!bwEx(f.ex) || f.variant) return [f];
@@ -57,9 +66,9 @@
     const S = dash.data('lift_sets'), G = dash.data('lift_legs'), A = dash.data('activities');
     if (!S || S.status === 'loading' || A.status === 'loading' || G.status === 'loading') return null;
     const facts = (S.data || []).filter(f => f.date && !+f.warmup);
-    const lifts = facts.filter(f => !+f.assumed && +f.reps > 0 && !isLeg(f.ex)).flatMap(byLoad).map(f => { const w = working(f); return { date: f.date, lift: GROUP[f.ex] || f.name, series: seriesOf(f, w.top), total: w.total, detail: w.detail, form_note: f.form || '', ex: f.ex, src: f.src }; })
+    const lifts = facts.filter(f => !+f.assumed && +f.reps > 0 && !isLeg(f.ex)).flatMap(f => weightMode(f.ex) ? [f] : byLoad(f)).map(f => { if (weightMode(f.ex)) return weightRow(f); const w = working(f); return { date: f.date, lift: GROUP[f.ex] || f.name, series: seriesOf(f, w.top), total: w.total, detail: w.detail, form_note: f.form || '', ex: f.ex, src: f.src }; })
       // Same lift logged twice in a day (e.g. two bench entries): keep the heavier one.
-      .reduce((m, r) => { const k = r.date + '|' + r.lift + '|' + r.ex + (bwEx(r.ex) ? '|' + r.series : ''); const o = m.get(k); if (!o || (parseFloat(r.series.replace(/[^\d.]/g, '')) || 0) > (parseFloat(o.series.replace(/[^\d.]/g, '')) || 0) || (r.series === o.series && r.total > o.total)) m.set(k, r); return m; }, new Map());
+      .reduce((m, r) => { const k = r.date + '|' + r.lift + '|' + r.ex + (bwEx(r.ex) ? '|' + r.series : ''); const o = m.get(k); if (!o || (r.unit === 'lb' ? r.score > o.score : ((parseFloat(r.series.replace(/[^\d.]/g, '')) || 0) > (parseFloat(o.series.replace(/[^\d.]/g, '')) || 0) || (r.series === o.series && r.total > o.total)))) m.set(k, r); return m; }, new Map());
     const liftsArr = [...lifts.values()].sort((a, b) => a.date.localeCompare(b.date));
     const legFacts = facts.filter(f => isLeg(f.ex));
     const legs = new Map((G.data || []).map(r => [r.date, r]));
@@ -72,7 +81,7 @@
     const extra = [...byLift.keys()].filter(k => !known.includes(k) && byLift.get(k).length >= 2).sort((a, b) => byLift.get(b).slice(-1)[0].date.localeCompare(byLift.get(a).slice(-1)[0].date));
     const order = known.concat(extra);
     const series = new Map(); byLift.forEach((rows, k) => { const s = []; rows.forEach(r => { if (!s.includes(r.series)) s.push(r.series); }); series.set(k, s); });
-    const best = new Map(); liftsArr.forEach(r => { const k = r.lift + '|' + r.series; const b = best.get(k); r.pr = b == null || r.total > b; if (r.pr) best.set(k, r.total); });
+    const best = new Map(); liftsArr.forEach(r => { const k = r.lift + '|' + r.series; const v = r.score != null ? r.score : r.total; const b = best.get(k); r.pr = b == null || v > b; if (r.pr) best.set(k, v); });
     const sess = new Map(); const get = d => { if (!sess.has(d)) sess.set(d, { date: d, act: null, lifts: [], legs: null }); return sess.get(d); };
     acts.forEach(a => { const s = get(a.date); if (!s.act || +a.duration_s > +s.act.duration_s) s.act = a; });
     liftsArr.forEach(r => get(r.date).lifts.push(r));
@@ -136,7 +145,7 @@
       const chart = h('div', { class: 'lp-chart' });
       const ss = [...new Set(rows.map(r => r.series))];
       const card = h('button', { class: 'lp-card' + (openLift === k ? ' on' : ''), type: 'button', 'aria-label': k + ', open full history', onclick: () => { openLift = openLift === k ? null : k; progress(M); detail(M); } },
-        h('div', { class: 'lp-h' }, h('div', null, h('span', { class: 'eyebrow', text: k }), h('div', { class: 'lp-v' }, h('span', { text: String(last.total) }), h('small', { text: 'reps · ' + last.series }))),
+        h('div', { class: 'lp-h' }, h('div', null, h('span', { class: 'eyebrow', text: k }), h('div', { class: 'lp-v' }, h('span', { text: String(last.total) }), h('small', { text: last.unit === 'lb' ? 'lb top set × ' + last.top_reps : 'reps · ' + last.series }))),
           delta != null ? h('span', { class: 'lp-d ' + (delta >= 0 ? 'up' : 'down'), text: (delta >= 0 ? '+' : '') + n1(delta) }) : null),
         chart,
         h('div', { class: 'lp-k' }, ...ss.map(s => h('span', null, h('i', { class: 'rf-sw', style: 'background:' + sColor(M, k, s) }), s))),
@@ -150,9 +159,9 @@
     if (!openLift) { p.hidden = true; return; }
     const k = openLift; const rows = M.byLift.get(k) || [];
     const chart = h('div', { class: 'rf-chart', style: 'min-height:300px' });
-    const tb = h('tbody', null, ...rows.slice().reverse().map(r => h('tr', null, h('td', { text: fmtD(r.date) }), h('td', null, h('span', { class: 'pill', style: '--z:' + sColor(M, k, r.series), text: r.series })), h('td', { class: 'num', text: String(r.total) }), h('td', { text: r.detail }), h('td', { class: 'muted', text: (r.pr ? 'New best. ' : '') + (r.form_note || '') }))));
+    const tb = h('tbody', null, ...rows.slice().reverse().map(r => h('tr', null, h('td', { text: fmtD(r.date) }), h('td', null, h('span', { class: 'pill', style: '--z:' + sColor(M, k, r.series), text: r.series })), h('td', { class: 'num', text: r.unit === 'lb' ? r.total + ' lb × ' + r.top_reps : String(r.total) }), h('td', { text: r.detail }), h('td', { class: 'muted', text: (r.pr ? 'New best. ' : '') + (r.form_note || '') }))));
     const ss = M.series.get(k) || [];
-    const kpis = h('div', { class: 'rf-kpis' }, ...ss.map(s => { const rs = rows.filter(r => r.series === s); const b = rs.reduce((m, r) => r.total > m.total ? r : m, rs[0]); return h('div', { class: 'rf-kpi' }, h('span', { class: 'lab', text: s }), h('span', { class: 'val', text: String(b.total) }), h('span', { class: 'det', text: 'Best, ' + fmtD(b.date, '%-d %b %Y') + ' · ' + rs.length + ' sessions' })); }));
+    const kpis = h('div', { class: 'rf-kpis' }, ...ss.map(s => { const rs = rows.filter(r => r.series === s); const b = rs.reduce((m, r) => (r.score != null ? r.score > m.score : r.total > m.total) ? r : m, rs[0]); return h('div', { class: 'rf-kpi' }, h('span', { class: 'lab', text: s }), h('span', { class: 'val', text: b.unit === 'lb' ? b.total + ' lb' : String(b.total) }), h('span', { class: 'det', text: 'Best, ' + fmtD(b.date, '%-d %b %Y') + ' · ' + rs.length + ' sessions' })); }));
     p.replaceChildren(h('div', { class: 'dt-head' }, h('div', null, h('p', { class: 'eyebrow', text: rows.length + ' logged sessions · ' + fmtD(rows[0].date, '%b %Y') + ' to ' + fmtD(rows[rows.length - 1].date, '%b %Y') }), h('h2', { text: k })), h('button', { class: 'tb-btn', type: 'button', text: 'Close', onclick: () => { openLift = null; progress(M); detail(M); } })),
       kpis, chart, h('div', { class: 'rf-tbl-wrap short' }, h('table', null, h('thead', null, h('tr', null, h('th', { text: 'Date' }), h('th', { text: 'Variation' }), h('th', { class: 'num', text: 'Total' }), h('th', { text: 'Sets' }), h('th', { text: 'Notes' }))), tb)));
     p.hidden = false; requestAnimationFrame(() => lineChart(chart, M, k, rows, 300, true));
@@ -160,7 +169,7 @@
   }
 
   // ---------- sessions ----------
-  const upper = s => { const by = d3.group(s.lifts, r => r.lift); return [...by.keys()].sort((a, b) => (ORDER.indexOf(a) + 1 || 99) - (ORDER.indexOf(b) + 1 || 99)).map(k => (SHORT[k] || k) + ' ' + d3.sum(by.get(k), r => r.total)).join(' · '); };
+  const upper = s => { const by = d3.group(s.lifts, r => r.lift); return [...by.keys()].sort((a, b) => (ORDER.indexOf(a) + 1 || 99) - (ORDER.indexOf(b) + 1 || 99)).map(k => { const rs = by.get(k); return (SHORT[k] || k) + ' ' + (rs[0].unit === 'lb' ? d3.max(rs, r => r.total) + ' lb × ' + d3.max(rs, r => r.top_reps) : d3.sum(rs, r => r.total)); }).join(' · '); };
   const legTxt = s => s.legs ? (+s.legs.legs_trained ? (s.legs.leg_detail || 'Yes') : (s.legs.leg_detail ? s.legs.leg_detail : 'No')) : '';
   function sessions(M) {
     if ($('lift-sessions').hidden) return;
