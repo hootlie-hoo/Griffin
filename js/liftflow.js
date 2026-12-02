@@ -97,7 +97,7 @@
       h('span', { class: 'rp-grip', title: 'Drag to move', text: '⠿' }),
       h('span', { class: 'lb-tag', text: b.label === WU ? 'W' : I.L_(bi, B.blocks) + (ss ? ii + 1 : '') }),
       h('button', { type: 'button', class: 'lbx-name', title: 'Tap to swap for another exercise', onclick: () => { swap = { bi, ii }; render(); const q = $('lbx-q'); if (q) { q.focus(); } } }, h('b', { text: x.name }), h('small', { text: x.pri.map(m => MNAME[m]).join(', ') + (x.sec.length ? ' · ' + x.sec.map(m => MNAME[m]).join(', ') : '') })),
-      h('div', { class: 'lbx-nums' }, h('label', null, 'Sets', stepper(() => it.sets, v => { it.sets = v; }, 'sets')), h('label', null, 'Reps', txt('reps', '6-8', '3.6em')), h('label', null, 'Load', txt('load', 'BW', '5em'))),
+      h('div', { class: 'lbx-nums' }, h('label', null, 'Sets', stepper(() => it.sets, v => { it.sets = v; }, 'sets')), h('label', null, 'Reps', LP.numIn({ value: parseInt(it.reps) || '', ph: '8', w: '3.6em', label: 'Reps', on: v => { it.reps = v === '' ? '' : String(Math.round(+v)); } })), h('label', null, LP.isBW(it.ex) ? 'Added lb' : 'Lb', LP.numIn({ dec: true, value: LP.lbOf(it.load), ph: LP.isBW(it.ex) ? 'BW' : 'lb', w: '5em', label: 'Load in lb', on: v => { it.load = LP.toLoad(it.ex, v); } }))),
       h('div', { class: 'rp-x' },
         ss ? h('button', { class: 'tb-btn', type: 'button', text: 'Unlink', title: 'Move into its own block', onclick: () => { b.items.splice(ii, 1); B.blocks.splice(bi + 1, 0, { label: '', items: [it] }); render(); } }) : null,
         h('button', { class: 'tb-btn', type: 'button', text: '×', 'aria-label': 'Remove ' + x.name, onclick: () => { b.items.splice(ii, 1); if (!b.items.length) { B.blocks.splice(bi, 1); if (B.active === bi) B.active = null; } render(); } })));
@@ -305,8 +305,8 @@
       h('div', { class: 'lg-ch' }, h('b', { text: (b.label === WU ? 'Warm-up' : (b.items.length > 1 ? 'Superset ' : 'Block ') + I.L_(G.bi, G.blocks)) }), h('span', { class: 'lg-round', text: 'Round ' + (G.round + 1) + ' of ' + R })),
       b.items.map((it, ii) => {
         const x = ex(it.ex); const g = guess(it, G.round); const skip = G.round >= (+it.sets || 0) && it.log.length <= G.round;
-        const rv = h('input', { type: 'text', inputmode: 'decimal', class: 'lg-reps', value: String(g.r || ''), 'aria-label': 'Reps for ' + x.name });
-        const lv = h('input', { type: 'text', class: 'lg-load', value: g.l || '', placeholder: 'BW', 'aria-label': 'Load for ' + x.name });
+        const rv = LP.numIn({ cls: 'lg-reps', value: g.r ? Math.round(+g.r) : '', label: 'Reps for ' + x.name });
+        const lv = LP.numIn({ dec: true, cls: 'lg-load', value: LP.lbOf(g.l), ph: LP.isBW(it.ex) ? 'BW' : 'lb', label: (LP.isBW(it.ex) ? 'Added lb for ' : 'Lb for ') + x.name });
         const sk = h('input', { type: 'checkbox', 'aria-label': 'Skip ' + x.name + ' this round' }); sk.checked = skip;
         inputs.push({ it, rv, lv, sk });
         const last = I.lastFor(it.ex, G.row.date);
@@ -314,7 +314,7 @@
           h('div', { class: 'lg-exn' }, h('span', { class: 'lb-tag', text: b.label === WU ? 'W' : I.L_(G.bi, G.blocks) + (b.items.length > 1 ? ii + 1 : '') }), h('div', null, h('b', { text: x.name }), h('small', { text: 'Plan ' + (it.sets || '?') + ' × ' + (it.reps || '?') + (it.load ? ' @ ' + it.load : '') + ' · ' + I.lastTxt(last) }))),
           h('div', { class: 'lg-in' },
             h('span', { class: 'lbx-step big' }, h('button', { type: 'button', class: 'tb-btn', text: '−', 'aria-label': 'One fewer rep', onclick: () => { rv.value = Math.max(0, (+rv.value || 0) - 1); } }), rv, h('button', { type: 'button', class: 'tb-btn', text: '+', 'aria-label': 'One more rep', onclick: () => { rv.value = (+rv.value || 0) + 1; } })),
-            h('label', { class: 'lg-l' }, 'Load', lv), h('label', { class: 'lg-sk' }, sk, 'Skip')),
+            h('label', { class: 'lg-l' }, LP.isBW(it.ex) ? 'Added lb' : 'Lb', lv), h('label', { class: 'lg-sk' }, sk, 'Skip')),
           it.log.length ? h('div', { class: 'lg-done', text: it.log.map((s, k) => (k === G.round ? '▸' : '') + s.r + (s.l ? '@' + String(s.l).replace(/ lb$/, '') : '')).join('  ') }) : null,
           noteEl(it),
           h('div', { class: 'lg-tools' },
@@ -325,7 +325,7 @@
     const msgEl = h('p', { class: 'rf-note', id: 'lg-msg' });
     const saveBtn = h('button', { class: 'tb-btn primary lg-go', type: 'button', text: G.round + 1 < R ? 'Save round, next →' : (G.bi + 1 < G.blocks.length ? 'Save, next block →' : 'Save last round'), onclick: async () => {
       el.querySelectorAll('.lg-ex').forEach((row, k) => { const ta = row.querySelector('.lg-note textarea'); if (ta && inputs[k]) inputs[k].it.form = ta.value.trim(); });
-      inputs.forEach(({ it, rv, lv, sk }) => { if (sk.checked || rv.value === '' || !(+rv.value > 0)) { if (it.log[G.round]) it.log.splice(G.round, 1); return; } const s = { r: +rv.value, l: lv.value.trim() }; if (it.log[G.round]) it.log[G.round] = s; else { while (it.log.length < G.round) it.log.push({ r: 0, l: '' }); it.log.push(s); } it.log = it.log.filter(z => +z.r > 0); });
+      inputs.forEach(({ it, rv, lv, sk }) => { if (sk.checked || rv.value === '' || !(+rv.value > 0)) { if (it.log[G.round]) it.log.splice(G.round, 1); return; } const s = { r: Math.round(+rv.value), l: LP.toLoad(it.ex, lv.value) }; if (it.log[G.round]) it.log[G.round] = s; else { while (it.log.length < G.round) it.log.push({ r: 0, l: '' }); it.log.push(s); } it.log = it.log.filter(z => +z.r > 0); });
       saveBtn.disabled = true; const ok = await persist(false); saveBtn.disabled = false;
       if (!ok) { msgEl.textContent = 'Not saved to your account. It\'s kept on this phone; try again.'; }
       if (G.round + 1 < R) G.round++; else { G.bi++; G.round = 0; while (G.bi < G.blocks.length && G.blocks[G.bi].items.every(it => it.log.length >= (+it.sets || 0))) G.bi++; }
