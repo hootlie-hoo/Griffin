@@ -33,48 +33,74 @@
   let toastT = null; const toast = t => { let el = document.getElementById('rf-toast'); if (!el) { el = h('div', { id: 'rf-toast', class: 'rf-toast', role: 'status', 'aria-live': 'polite' }); document.body.appendChild(el); } el.textContent = t; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, 5000); };
   window.RF = { toast, today, addDays, monday, fp, pd, cleanAxis, grid, measure, fail, tipFor, showTip, esc, legend, h, fmtD, hms, zc, pill };
 
-  // Nav: Calendar | Run | Lift | Wellness. Run and Lift each have Overview / Plan / (Log) / Statistics; Statistics has its own row of views.
-  const STATS = { run: ['fitness', 'races', 'recap', 'log'], lift: ['lift-progress', 'lift-muscles', 'lift-sessions', 'recap'] };
-  const OWN = { run: ['run-home', 'run-plan', 'fitness', 'races', 'log'], lift: ['lift-home', 'lift-plan', 'lift-log', 'lift-progress', 'lift-muscles', 'lift-sessions'] };
-  const HOME = { run: 'run-home', lift: 'lift-home' };
-  const state = { top: 'calendar', sport: 'run', pane: 'calendar', last: { run: 'run-home', lift: 'lift-home' }, lastStats: { run: 'fitness', lift: 'lift-progress' } };
+  // Nav: four tabs (Calendar | Plan | Trends | Wellness). Every other screen opens as a sheet over the current tab.
+  const TABS = ['calendar', 'plan-home', 'trends-home', 'wellness'];
+  const TAB_OF = { calendar: 'calendar', plan: 'plan-home', 'plan-home': 'plan-home', trends: 'trends-home', 'trends-home': 'trends-home', wellness: 'wellness', run: 'trends-home', lift: 'trends-home', 'run-home': 'trends-home', 'lift-home': 'trends-home' };
+  const SPORT_OF = { run: 'run', 'run-home': 'run', 'run-plan': 'run', fitness: 'run', races: 'run', log: 'run', lift: 'lift', 'lift-home': 'lift', 'lift-plan': 'lift', 'lift-log': 'lift', 'lift-progress': 'lift', 'lift-muscles': 'lift', 'lift-sessions': 'lift' };
+  const TITLE = { 'run-plan': 'Plan a run', 'lift-plan': 'Plan a lift', 'lift-log': 'Log a lift', fitness: 'Fitness and form', races: 'Races and blocks', recap: 'Recap', log: 'Activity log', 'lift-progress': 'Progress by lift', 'lift-muscles': 'Muscles', 'lift-sessions': 'Sessions', session: 'Session', integrations: 'Integrations' };
+  const HASH = { calendar: 'calendar', 'plan-home': 'plan', 'trends-home': 'trends', wellness: 'wellness' };
+  const state = { tab: 'calendar', sport: 'run', stack: [] };
   const mainBtns = [...document.querySelectorAll('.rf-main button')];
-  const navs = [...document.querySelectorAll('.rf-tabs')], statRows = [...document.querySelectorAll('.rf-stats')];
+  const gs = document.getElementById('gs'), gsBody = document.getElementById('gs-body'), gsTitle = document.getElementById('gs-title'), gsPrev = document.getElementById('gs-prev');
+  const homes = new Map(); // pane id -> placeholder comment where it lives in the page
+  const pane = id => document.getElementById(id);
+  const park = id => { const el = pane(id); if (!el || homes.has(id)) return; const mark = document.createComment('home:' + id); el.parentNode.insertBefore(mark, el); homes.set(id, mark); };
+  const unpark = id => { const el = pane(id), mark = homes.get(id); if (el && mark && el.parentNode !== mark.parentNode) mark.parentNode.insertBefore(el, mark.nextSibling); if (el) el.hidden = true; };
+  const sheetId = () => state.stack[state.stack.length - 1] || null;
+  const link = () => { const sh = sheetId(); dash.setLink(HASH[state.tab] + (state.tab === 'trends-home' ? '/' + state.sport : '') + (sh ? '/' + sh : '')); };
   const apply = () => {
-    const inSport = state.top === 'run' || state.top === 'lift';
-    const isStats = inSport && STATS[state.sport].includes(state.pane);
-    mainBtns.forEach(b => b.setAttribute('aria-selected', String(b.dataset.top === state.top)));
-    navs.forEach(n => { n.hidden = !inSport || n.dataset.sport !== state.sport; n.querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.pane === 'stats' ? isStats : b.dataset.pane === state.pane))); });
-    statRows.forEach(r => { r.hidden = !isStats || r.dataset.stats !== state.sport; r.querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.pane === state.pane))); });
-    const bk = document.getElementById('rf-back'); if (bk) { bk.hidden = !inSport || state.pane === HOME[state.sport] || state.pane === 'session'; bk.querySelector('span').textContent = (state.sport === 'run' ? 'Run' : 'Lift') + ' summary'; }
-    document.querySelectorAll('.rf-pane').forEach(p => { p.hidden = p.id !== state.pane; });
-    document.documentElement.dataset.sport = state.sport; document.documentElement.dataset.top = state.top;
+    mainBtns.forEach(b => b.setAttribute('aria-selected', String(TAB_OF[b.dataset.top] === state.tab)));
+    document.querySelectorAll('.rf-pane').forEach(p => { if (!state.stack.includes(p.id)) p.hidden = p.id !== state.tab; });
+    document.querySelectorAll('[data-sport-pick]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.sportPick === state.sport)));
+    const rh = pane('run-home'), lh = pane('lift-home'); if (rh) rh.hidden = state.sport !== 'run'; if (lh) lh.hidden = state.sport !== 'lift';
+    const sh = sheetId();
+    if (gs) {
+      gs.hidden = !sh; document.body.classList.toggle('gs-on', !!sh);
+      if (sh) { gsBody.querySelectorAll(':scope > .rf-pane').forEach(p => { p.hidden = p.id !== sh; }); gsTitle.textContent = TITLE[sh] || ''; gsPrev.hidden = state.stack.length < 2; }
+    }
+    document.documentElement.dataset.sport = state.sport; document.documentElement.dataset.top = state.tab;
     window.dispatchEvent(new Event('rf-tab'));
   };
+  const openSheet = (id, push) => {
+    if (!pane(id)) return;
+    park(id); const el = pane(id); gsBody.appendChild(el); el.hidden = false;
+    const i = state.stack.indexOf(id); if (i >= 0) state.stack.splice(i, 1);
+    state.stack.push(id); apply(); gsBody.scrollTop = 0;
+    if (push !== false) history.pushState({ gs: state.stack.length }, '', location.href);
+  };
+  const closeTop = () => { const id = state.stack.pop(); if (id) unpark(id); apply(); };
+  const closeAll = () => { while (state.stack.length) unpark(state.stack.pop()); apply(); };
   const show = (id, sport) => {
-    if (id === 'calendar' || id === 'wellness' || id === 'integrations') { state.top = id; state.pane = id; apply(); return; }
-    if (id === 'run' || id === 'lift') { sport = id; id = state.last[id] || HOME[id]; }
-    if (!sport) sport = OWN.lift.includes(id) ? 'lift' : OWN.run.includes(id) ? 'run' : state.sport;
-    if (!document.getElementById(id)) id = HOME[sport];
-    state.top = sport; state.sport = sport; state.pane = id; state.last[sport] = id; if (STATS[sport].includes(id)) state.lastStats[sport] = id; apply();
+    if (!id) return;
+    if (sport === 'run' || sport === 'lift') state.sport = sport; else if (SPORT_OF[id]) state.sport = SPORT_OF[id];
+    if (TAB_OF[id]) { if (state.stack.length) closeAll(); state.tab = TAB_OF[id]; apply(); return; }
+    if (pane(id)) openSheet(id);
   };
-  const link = () => dash.setLink(state.top === 'calendar' || state.top === 'wellness' || state.top === 'integrations' ? state.top : state.sport + '/' + state.pane);
-  mainBtns.forEach(b => b.addEventListener('click', () => { show(b.dataset.top); link(); }));
-  navs.forEach(n => n.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { const sp = n.dataset.sport; show(b.dataset.pane === 'stats' ? state.lastStats[sp] : b.dataset.pane, sp); link(); })));
-  statRows.forEach(r => r.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { show(b.dataset.pane, r.dataset.stats); link(); })));
-  document.addEventListener('click', e => { const g = e.target.closest && e.target.closest('[data-go]'); if (!g) return; const sp = g.dataset.sp || (g.closest('#lift-home') ? 'lift' : g.closest('#run-home') ? 'run' : undefined); show(g.dataset.go, sp); link(); const nav = document.querySelector('.rf-nav'); if (nav) nav.scrollIntoView({ block: 'nearest' }); });
-  const bkb = document.getElementById('rf-back'); if (bkb) bkb.addEventListener('click', () => { show(HOME[state.sport], state.sport); link(); });
+  // history: the phone's Back closes the top sheet
+  let skip = 0; // pops we caused ourselves when closing several sheets at once
+  window.addEventListener('popstate', () => { if (skip) { skip -= 1; link(); return; } if (state.stack.length) { closeTop(); link(); } });
+  const back = () => { if (state.stack.length) history.back(); };
+  if (gs) { document.getElementById('gs-x').addEventListener('click', () => { const n = state.stack.length; if (!n) return; skip += 1; closeAll(); link(); history.go(-n); }); document.getElementById('gs-scrim').addEventListener('click', back); gsPrev.addEventListener('click', back); }
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && state.stack.length && !document.querySelector('.cal-modal:not([hidden]), .gf-modal:not([hidden])')) back(); });
+  mainBtns.forEach(b => b.addEventListener('click', () => { const n = state.stack.length; if (n) { skip += 1; closeAll(); history.go(-n); } show(b.dataset.top); link(); scrollTo(0, 0); }));
+  document.addEventListener('click', e => {
+    const sp = e.target.closest && e.target.closest('[data-sport-pick]'); if (sp) { state.sport = sp.dataset.sportPick; apply(); link(); return; }
+    const g = e.target.closest && e.target.closest('[data-go]'); if (!g) return; show(g.dataset.go, g.dataset.sp); link();
+  });
   const fromHash = () => {
-    const [a, b] = location.hash.slice(1).split('/');
-    if ((a === 'run' || a === 'lift') && b && document.getElementById(b)) show(b, a);
-    else if (a === 'run' || a === 'lift') show(a);
-    else if (a && document.getElementById(a) && document.getElementById(a).classList.contains('rf-pane')) show(a);
-    else apply();
+    const [a, b, c] = location.hash.slice(1).split('/');
+    if ((a === 'run' || a === 'lift') && b && TAB_OF[b] && b !== 'run-home' && b !== 'lift-home') { state.sport = a; state.tab = TAB_OF[b]; apply(); return; }
+    if (a === 'run' || a === 'lift') { state.sport = a; state.tab = 'trends-home'; if (b && pane(b) && !TAB_OF[b]) { apply(); openSheet(b, false); return; } apply(); return; } // older links
+    if (TAB_OF[a]) { state.tab = TAB_OF[a]; if (b === 'run' || b === 'lift') state.sport = b; const sh = (b === 'run' || b === 'lift') ? c : b; apply(); if (sh && pane(sh) && !TAB_OF[sh] && sh !== 'session') openSheet(sh, false); return; }
+    if (a && pane(a)) { show(a); return; }
+    apply();
   };
-  fromHash(); window.addEventListener('hashchange', fromHash);
+  fromHash(); window.addEventListener('hashchange', () => { if (!state.stack.length && !skip) fromHash(); });
   window.RF.sport = () => state.sport;
-  window.RF.top = () => state.top;
-  window.RF.show = (id, sport) => { show(id, sport); link(); const nav = document.querySelector('.rf-nav'); if (nav) nav.scrollIntoView({ block: 'nearest' }); };
+  window.RF.top = () => state.tab;
+  window.RF.sheet = sheetId;
+  window.RF.back = back;
+  window.RF.show = (id, sport) => { show(id, sport); link(); };
   let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => dash.touch(), 150); });
 
   dash.onData(() => {
@@ -94,6 +120,7 @@
 (function () {
   const btn = document.getElementById('hx-acct-btn'), pop = document.getElementById('hx-actions'); if (!btn || !pop) return;
   const close = () => { pop.hidden = true; btn.setAttribute('aria-expanded', 'false'); };
+  const ib = document.createElement('button'); ib.type = 'button'; ib.className = 'tb-btn'; ib.textContent = 'Integrations'; ib.addEventListener('click', () => window.RF && RF.show('integrations')); pop.appendChild(ib);
   btn.addEventListener('click', e => { e.stopPropagation(); pop.hidden = !pop.hidden; btn.setAttribute('aria-expanded', String(!pop.hidden)); });
   document.addEventListener('click', e => { if (!pop.hidden && !pop.contains(e.target) && e.target !== btn) close(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });

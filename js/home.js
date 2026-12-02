@@ -34,7 +34,8 @@
       .filter(p => !(p.date === t && isRun(p) && ranToday))
       .sort(byDate);
   }
-  const label = p => (p.title || (isRun(p) ? 'Run' : kindOf(p) === 'lift' ? 'Strength' : 'Workout')) + (isRun(p) && +p.planned_mi && !/\d/.test(p.title || '') ? ' · ' + n1(+p.planned_mi) + ' mi' : '');
+  const exNames = p => { const L = liftObj(p); const LP = window.RFLiftPlan; if (!L || !LP) return ''; const n = (L.blocks || []).flatMap(b => (b.items || []).map(i => LP.ex(i.ex).name)); return n.length ? n.slice(0, 2).join(', ') + (n.length > 2 ? ' +' + (n.length - 2) : '') : ''; };
+  const label = p => ((kindOf(p) === 'lift' && (!p.title || /^(lift|strength)$/i.test(p.title)) && exNames(p)) || p.title || (isRun(p) ? 'Run' : kindOf(p) === 'lift' ? 'Strength' : 'Workout')) + (isRun(p) && +p.planned_mi && !/\d/.test(p.title || '') ? ' · ' + n1(+p.planned_mi) + ' mi' : '');
 
   function banner() {
     if (!$('wk-lede')) return;
@@ -77,27 +78,33 @@
   const empty = (box, t) => box.replaceChildren(el('p', 'rf-note', t));
 
   function runHome() {
-    const nb = $('rh-next'), rb = $('rh-recent'); if (!nb) return;
-    const t = today(); const nx = upcoming(D('plan'), D('daily'), t, addD(t, 6)).filter(isRun);
-    if (nx.length) nb.replaceChildren(...nx.map(p => row(rel(p.date), label(p), [+p.planned_min ? 'about ' + Math.round(+p.planned_min) + ' min' : '', window.Coros && window.Coros.synced && window.Coros.synced(p) ? 'on watch' : ''].filter(Boolean).join(' · '), [['Open', () => window.RF.show('calendar')]], { today: p.date === t })));
-    else empty(nb, 'No runs planned in the next 7 days.');
+    const rb = $('rh-recent'); if (!rb) return;
     const R = D('runs').slice().sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6);
     const TY = { E: 'Easy', T: 'Threshold', M: 'Marathon pace', I: 'Intervals', R: 'Reps', L: 'Long', Race: 'Race' };
     if (R.length) rb.replaceChildren(...R.map(r => row(fd(r.date), (TY[r.type] || r.type || 'Run') + ' · ' + n1(+r.miles) + ' mi', [r.avg_pace ? r.avg_pace + '/mi' : '', +r.avg_hr ? r.avg_hr + ' bpm' : ''].filter(Boolean).join(' · '), null, { open: () => window.GriffinSession && GriffinSession.open(r.id) })));
     else empty(rb, 'No runs on file yet.');
   }
   function liftHome() {
-    const nb = $('lh-next'), rb = $('lh-recent'); if (!nb) return;
-    const t = today(); const LP = window.RFLiftPlan || {};
-    const nx = upcoming(D('plan'), D('daily'), t, addD(t, 6)).filter(p => kindOf(p) === 'lift');
-    if (nx.length) nb.replaceChildren(...nx.map(p => { const L = liftObj(p); const n = L ? (L.blocks || []).reduce((s, b) => s + (b.items || []).length, 0) : 0; return row(rel(p.date), label(p), [n ? n + ' exercises' : '', +p.planned_min ? 'about ' + Math.round(+p.planned_min) + ' min' : ''].filter(Boolean).join(' · '), [['Log', () => LP.log && LP.log(p)], ['Edit', () => LP.edit && LP.edit(p)]], { today: p.date === t }); }));
-    else empty(nb, 'No lifts planned in the next 7 days.');
+    const rb = $('lh-recent'); if (!rb) return;
+    const LP = window.RFLiftPlan || {};
     const done = D('plan').filter(p => kindOf(p) === 'lift' && liftDone(p)).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6);
     if (done.length) rb.replaceChildren(...done.map(p => row(fd(p.date), p.title || 'Strength', loggedSets(p) ? loggedSets(p) + ' sets logged' : '', [['Repeat', () => LP.repeat && LP.repeat(p)]], { open: () => window.GriffinSession && GriffinSession.openLift(p.date, p) })));
     else empty(rb, 'No logged sessions yet.');
   }
 
-  function draw() { try { banner(); } catch (e) { console.error('banner', e); } const top = window.RF && window.RF.top && window.RF.top(); const pane = document.querySelector('.rf-pane:not([hidden])'); if (pane && pane.id === 'run-home') runHome(); if (pane && pane.id === 'lift-home') liftHome(); }
+  // Plan tab: today's sessions first, then the next 7 days (runs and lifts together)
+  function planHome() {
+    const tb = $('pl-today'), nb = $('pl-next'); if (!tb || !nb) return;
+    const t = today(); const LP = window.RFLiftPlan || {}; const all = upcoming(D('plan'), D('daily'), t, addD(t, 6));
+    const act = p => kindOf(p) === 'lift' ? [['Log', () => LP.log && LP.log(p)], ['Edit', () => LP.edit && LP.edit(p)]] : [['Open', () => window.Plan && Plan.openEditor ? Plan.openEditor(p) : window.RF.show('calendar')]];
+    const det = p => { if (kindOf(p) === 'lift') { const L = liftObj(p); const n = L ? (L.blocks || []).reduce((s, b) => s + (b.items || []).length, 0) : 0; return [n ? n + ' exercises' : '', +p.planned_min ? 'about ' + Math.round(+p.planned_min) + ' min' : ''].filter(Boolean).join(' · '); } return [+p.planned_min ? 'about ' + Math.round(+p.planned_min) + ' min' : '', window.Coros && window.Coros.synced && window.Coros.synced(p) ? 'on watch' : ''].filter(Boolean).join(' · '); };
+    const tod = all.filter(p => p.date === t);
+    tb.replaceChildren(...(tod.length ? tod.map(p => { const c = el('div', 'pl-tcard'); c.append(el('span', 'pl-k', 'Today'), el('span', 'pl-t', label(p)), el('span', 'pl-d', det(p) || '')); const bs = el('div', 'pl-tb'); act(p).forEach(([x, fn], i) => { const b = el('button', i ? 'tb-btn' : 'tb-btn pl-go', x); b.type = 'button'; b.onclick = fn; bs.append(b); }); c.append(bs); return c; }) : [(() => { const c = el('div', 'pl-tcard pl-rest'); c.append(el('span', 'pl-k', 'Today'), el('span', 'pl-t', 'Nothing planned'), el('span', 'pl-d', 'Plan something below, or enjoy the rest day.')); return c; })()]));
+    const nx = all.filter(p => p.date !== t);
+    if (nx.length) nb.replaceChildren(...nx.map(p => row(rel(p.date), label(p), det(p), act(p))));
+    else empty(nb, 'Nothing else planned in the next 7 days.');
+  }
+  function draw() { try { banner(); } catch (e) { console.error('banner', e); } const top = window.RF && window.RF.top && window.RF.top(); if (top === 'trends-home') { runHome(); liftHome(); } if (top === 'plan-home') planHome(); }
   dash.onData(draw); window.addEventListener('rf-tab', draw); window.addEventListener('griffin-data', () => setTimeout(draw, 300));
   window.GriffinHome = { draw, upcoming };
 })();
