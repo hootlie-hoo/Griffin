@@ -561,3 +561,10 @@ body.gs-on{overflow:hidden}
 .tr-view>.rf-pane{display:flex;flex-direction:column;gap:var(--cds-gap-lg)}
 .tr-view>.rf-pane[hidden]{display:none}
 @media (min-width:641px){.tr-bar{top:64px;border-radius:14px;border:1px solid var(--color-border-line);padding:8px;margin:0}.tr-bar{flex-direction:row;align-items:center;flex-wrap:wrap}.tr-bar .tr-seg{width:220px;flex:0 0 220px}}
+/* One typeface: Inter everywhere (12-02) */
+html,body,.rf,button,input,select,textarea,svg text{font-family:var(--font-anthropic-sans)}
+body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;font-feature-settings:'cv11','ss01'}
+.hx-word{font-weight:650;letter-spacing:-.02em}
+.cal-nav h3,.gf-head h2,.gf-empty h2,.dt-head h2,.rx-head h2,.hm-t,.co-h b,.lr-row b,.rx-race .t{font-weight:650;letter-spacing:-.02em}
+.st .val,.rf-kpi .val,.rc .tm,.bc .tm,.lp-v span,.rx-num,.sd-kv{font-weight:650;letter-spacing:-.025em;font-variant-numeric:tabular-nums}
+.hx h1:not(.hx-wk-t){font-weight:650;letter-spacing:-.025em}

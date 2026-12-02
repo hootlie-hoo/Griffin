@@ -138,3 +138,22 @@
   const who = () => { const u = window.GriffinCloud && GriffinCloud.state && GriffinCloud.state.user; const av = document.getElementById('hx-av'); if (av) av.textContent = u && (u.displayName || u.email) ? (u.displayName || u.email).trim()[0].toUpperCase() : 'G'; };
   if (window.GriffinCloud && GriffinCloud.ready) GriffinCloud.ready.then(who).catch(() => {}); setTimeout(who, 2000);
 })();
+
+// Auto-update: when the app comes back to the screen, check for a newer build and reload (the phone's home-screen app
+// otherwise keeps an old copy). Skips while a sheet or form is open so nothing typed is lost.
+(function () {
+  const mine = (document.querySelector('meta[name=griffin-build]') || {}).content; if (!mine) return;
+  let last = 0;
+  async function check() {
+    if (Date.now() - last < 60e3) return; last = Date.now();
+    try {
+      const t = await (await fetch(location.pathname + '?b=' + Date.now(), { cache: 'no-store' })).text();
+      const m = t.match(/name="griffin-build" content="([^"]+)"/); if (!m || m[1] === mine) return;
+      const busy = (window.RF && RF.sheet && RF.sheet()) || document.querySelector('.cal-modal:not([hidden]), .gf-modal:not([hidden])') || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
+      if (busy) { window.RF && RF.toast && RF.toast('A new version of Griffin is ready. It loads next time you open the app.'); return; }
+      location.reload();
+    } catch (e) {}
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+  setTimeout(check, 4000);
+})();
