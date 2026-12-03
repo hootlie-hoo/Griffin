@@ -34,7 +34,7 @@
   window.RF = { toast, today, addDays, monday, fp, pd, cleanAxis, grid, measure, fail, tipFor, showTip, esc, legend, h, fmtD, hms, zc, pill };
 
   // Nav: four tabs (Calendar | Nutrition | Trends | Wellness). Planning starts from a calendar day. Every other screen opens as a sheet over the current tab.
-  const TABS = ['calendar', 'nutrition', 'trends-home', 'wellness'];
+  const TABS = ['calendar', 'trends-home', 'nutrition', 'wellness'];
   const TAB_OF = { nutrition: 'nutrition', calendar: 'calendar', plan: 'calendar', 'plan-home': 'calendar', trends: 'trends-home', 'trends-home': 'trends-home', wellness: 'wellness', run: 'trends-home', lift: 'trends-home', 'run-home': 'trends-home', 'lift-home': 'trends-home' };
   const SPORT_OF = { run: 'run', 'run-home': 'run', 'run-plan': 'run', fitness: 'run', races: 'run', log: 'run', lift: 'lift', 'lift-home': 'lift', 'lift-plan': 'lift', 'lift-log': 'lift', 'lift-progress': 'lift', 'lift-muscles': 'lift', 'lift-sessions': 'lift' };
   const TITLE = { 'run-plan': 'Plan a run', 'lift-plan': 'Plan a lift', 'lift-log': 'Log a lift', fitness: 'Fitness and form', races: 'Races and blocks', recap: 'Recap', log: 'Activity log', 'lift-progress': 'Progress by lift', 'lift-muscles': 'Muscles', 'lift-sessions': 'Sessions', session: 'Session', integrations: 'Integrations' };
