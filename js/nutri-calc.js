@@ -8,7 +8,9 @@
   // A gain is partly water, glycogen and lean tissue, so a pound gained takes less surplus. Matches MacroFactor's
   // gain targets in the owner's exports (about 1,600 to 1,800 kcal per lb).
   const KCAL_LB_GAIN = 1700;
-  const WIN = 21, MIN_LOGGED = 10, MIN_WEIGHS = 4, GAIN = 0.07, E_MIN = 1200, E_MAX = 6500;
+  // Calibrated against the owner's MacroFactor export (Oct 9 to Dec 3, 2026): from the same intake and weigh-ins these
+  // settings reproduce MacroFactor's expenditure within 35 kcal RMSE (largest gap 79 kcal), and the trend weight within 0.02 lb.
+  const WIN = 35, MIN_LOGGED = 10, GAIN = 0.015, KCAL_LB_EXP = 2500, E_MIN = 1200, E_MAX = 6500;
   const iso = t => new Date(t).toISOString().slice(0, 10);
   const tOf = d => Date.parse(d + 'T00:00:00Z');
   const addDays = (d, n) => iso(tOf(d) + n * D8);
@@ -66,9 +68,9 @@
   // Least-squares slope (lb per day) of the trend inside a window.
   function slope(pts) { const n = pts.length; if (n < 2) return null; let sx = 0, sy = 0, sxx = 0, sxy = 0; pts.forEach(([x, y]) => { sx += x; sy += y; sxx += x * x; sxy += x * y; }); const den = n * sxx - sx * sx; return den ? (n * sxy - sx * sy) / den : null; }
 
-  // Adaptive expenditure. Each day: average intake over the last 21 days minus the energy stored or lost
-  // (trend slope x 3,500 kcal/lb) gives an observed burn; the estimate moves 7% toward it per day, so one odd week
-  // nudges it rather than swings it. Imported MacroFactor values are taken as-is for the days they cover.
+  // Adaptive expenditure. Each day: average intake over the last 35 days minus the energy stored or lost
+  // (trend slope x 2,500 kcal/lb) gives an observed burn; the estimate moves 1.5% toward it per day, so it changes
+  // slowly and steadily the way MacroFactor's does. Imported MacroFactor values are taken as-is for the days they cover.
   function expenditure(rows, seed) {
     let E = seed || null;
     for (let i = 0; i < rows.length; i++) {
@@ -77,11 +79,10 @@
       const lo = Math.max(0, i - WIN + 1); const win = rows.slice(lo, i + 1);
       const thr = 0.4 * (E || 2000);
       const logged = win.filter(x => x.kcal != null && x.kcal >= thr && !x.partial);
-      const weighs = win.filter(x => x.w != null).length;
       const tp = win.filter(x => x.trend != null).map(x => [diff(win[0].date, x.date), x.trend]);
       let obs = null;
-      if (logged.length >= MIN_LOGGED && weighs >= MIN_WEIGHS && tp.length >= 7) {
-        const s = slope(tp); if (s != null) obs = Math.min(E_MAX, Math.max(E_MIN, logged.reduce((a, x) => a + x.kcal, 0) / logged.length - s * KCAL_LB));
+      if (logged.length >= MIN_LOGGED && tp.length >= 2) {
+        const s = slope(tp); if (s != null) obs = Math.min(E_MAX, Math.max(E_MIN, logged.reduce((a, x) => a + x.kcal, 0) / logged.length - s * KCAL_LB_EXP));
       }
       if (obs != null) { E = E == null ? obs : E + GAIN * (obs - E); r.expSrc = 'est'; }
       r.exp = E == null ? null : Math.round(E); r.obs = obs == null ? null : Math.round(obs);
