@@ -42,7 +42,17 @@
   }
   const DS = ['runs', 'reps', 'daily', 'races', 'blocks', 'marathon_splits', 'activities', 'lifts', 'lift_legs', 'wellness'];
   // On sign-in: cloud wins where it has data; anything only on this device is uploaded (first sign-in migrates local data).
+  // Device copies (IndexedDB datasets, settings, AI key) are not per account. Remember which account they belong to,
+  // so a second person signing in on the same browser never has the first person's data uploaded into their account.
+  const OWNER = 'griffin-owner';
+  async function wipeDevice() {
+    try { await GriffinStore.clear(); } catch (e) { console.warn('clear device data', e); }
+    Object.keys(localStorage).filter(k => k === 'griffin-settings' || k === OWNER || k.startsWith('griffin-coros')).forEach(k => localStorage.removeItem(k));
+  }
   async function pull(uid) {
+    const owner = localStorage.getItem(OWNER), foreign = !!owner && owner !== uid;
+    if (foreign) await wipeDevice();
+    localStorage.setItem(OWNER, uid);
     const prefs = state.fs.doc('data/users/' + uid + '/prefs_settings'); const ps = await prefs.get();
     const local = GriffinStore.localSettings();
     if (ps.exists) { const c = JSON.parse(ps.data().json || '{}'); localStorage.setItem('griffin-settings', JSON.stringify({ ...c, ai: local.ai || {} })); }
@@ -53,7 +63,7 @@
       else { const l = await GriffinStore.idbGet('ds:' + name); if (Array.isArray(l) && l.length) await putDs(uid, name, l); }
     }
     const lp = GriffinStore.localPlan(); const keys = Object.keys(lp);
-    if (keys.length && !localStorage.getItem('griffin-migrated-' + uid)) {
+    if (keys.length && !foreign && !localStorage.getItem('griffin-migrated-' + uid)) {
       for (let i = 0; i < keys.length; i += 400) { const b = state.fs.batch(); keys.slice(i, i + 400).forEach(k => b.set(state.fs.doc(k.replace('data/users/local/', 'data/users/' + uid + '/')), lp[k], { merge: true })); await b.commit(); }
     }
     localStorage.setItem('griffin-migrated-' + uid, '1');
@@ -67,7 +77,13 @@
     try { await state.auth.signInWithPopup(p); location.reload(); }
     catch (e) { if (/popup|cancelled|blocked/i.test(e.code || '')) await state.auth.signInWithRedirect(p); else throw e; }
   }
-  async function signOut() { if (state.auth) await state.auth.signOut(); location.reload(); }
+  // Signing out removes this account's copies from the browser (datasets, settings, AI key, COROS sign-in, Firestore cache).
+  async function signOut() {
+    if (state.auth) await state.auth.signOut();
+    await wipeDevice();
+    if (state.fs) { try { await state.fs.terminate(); await state.fs.clearPersistence(); } catch (e) { console.warn('clear cache', e); } }
+    location.reload();
+  }
   function localOnly() { localStorage.setItem(MODE, 'local'); location.reload(); }
   // Google Drive token for backups: asks once for the drive.file scope (files Griffin creates only).
   async function driveToken() {
