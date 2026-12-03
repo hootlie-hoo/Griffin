@@ -7,7 +7,6 @@
   const DIST = { flat: 'Same every day', training: 'More on training days', custom: 'Custom by weekday' };
   const RATES = [0.1, 0.25, 0.44, 0.5, 0.75, 1.0];
   const st = { view: 'today', date: today(), range: 91 };
-  try { const v = localStorage.getItem('griffin-nutri-view'); if (['today', 'progress', 'plan'].includes(v)) st.view = v; } catch (e) {}
   const r0 = v => Math.round(+v || 0), r1 = v => Math.round((+v || 0) * 10) / 10;
   const fmtK = v => v == null ? '—' : r0(v).toLocaleString('en-US');
   const sgn = v => (v > 0 ? '+' : v < 0 ? '−' : '±') + Math.abs(r1(v));
@@ -443,7 +442,7 @@
   }
 
   // ---------- wiring ----------
-  document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-nv]'); if (!b) return; st.view = b.dataset.nv; try { localStorage.setItem('griffin-nutri-view', st.view); } catch (err) {} render(); });
+  document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-nv]'); if (!b) return; st.view = b.dataset.nv; render(); });
   let typing = false;
   document.addEventListener('focusin', e => { typing = !!(e.target.closest && e.target.closest('#nutrition') && /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)); });
   document.addEventListener('focusout', () => { typing = false; });

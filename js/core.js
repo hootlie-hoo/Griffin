@@ -105,7 +105,8 @@
     if (a && pane(a)) { show(a); return; }
     apply();
   };
-  fromHash(); window.addEventListener('hashchange', () => { if (!state.stack.length && !skip) fromHash(); });
+  // A fresh load always opens on Calendar with every toggle at its first option; links only steer navigation within a running page.
+  apply(); link(); window.addEventListener('hashchange', () => { if (!state.stack.length && !skip) fromHash(); });
   window.RF.sport = () => state.sport;
   window.RF.top = () => state.tab;
   window.RF.sheet = sheetId;
