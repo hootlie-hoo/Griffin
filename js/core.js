@@ -33,14 +33,14 @@
   let toastT = null; const toast = t => { let el = document.getElementById('rf-toast'); if (!el) { el = h('div', { id: 'rf-toast', class: 'rf-toast', role: 'status', 'aria-live': 'polite' }); document.body.appendChild(el); } el.textContent = t; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, 5000); };
   window.RF = { toast, today, addDays, monday, fp, pd, cleanAxis, grid, measure, fail, tipFor, showTip, esc, legend, h, fmtD, hms, zc, pill };
 
-  // Nav: four tabs (Calendar | Plan | Trends | Wellness). Every other screen opens as a sheet over the current tab.
-  const TABS = ['calendar', 'plan-home', 'trends-home', 'wellness'];
-  const TAB_OF = { calendar: 'calendar', plan: 'plan-home', 'plan-home': 'plan-home', trends: 'trends-home', 'trends-home': 'trends-home', wellness: 'wellness', run: 'trends-home', lift: 'trends-home', 'run-home': 'trends-home', 'lift-home': 'trends-home' };
+  // Nav: five tabs (Calendar | Plan | Nutrition | Trends | Wellness). Every other screen opens as a sheet over the current tab.
+  const TABS = ['calendar', 'plan-home', 'nutrition', 'trends-home', 'wellness'];
+  const TAB_OF = { nutrition: 'nutrition', calendar: 'calendar', plan: 'plan-home', 'plan-home': 'plan-home', trends: 'trends-home', 'trends-home': 'trends-home', wellness: 'wellness', run: 'trends-home', lift: 'trends-home', 'run-home': 'trends-home', 'lift-home': 'trends-home' };
   const SPORT_OF = { run: 'run', 'run-home': 'run', 'run-plan': 'run', fitness: 'run', races: 'run', log: 'run', lift: 'lift', 'lift-home': 'lift', 'lift-plan': 'lift', 'lift-log': 'lift', 'lift-progress': 'lift', 'lift-muscles': 'lift', 'lift-sessions': 'lift' };
   const TITLE = { 'run-plan': 'Plan a run', 'lift-plan': 'Plan a lift', 'lift-log': 'Log a lift', fitness: 'Fitness and form', races: 'Races and blocks', recap: 'Recap', log: 'Activity log', 'lift-progress': 'Progress by lift', 'lift-muscles': 'Muscles', 'lift-sessions': 'Sessions', session: 'Session', integrations: 'Integrations' };
   const SUBS = { run: ['overview', 'fitness', 'races', 'recap', 'log'], lift: ['overview', 'lift-progress', 'lift-muscles', 'lift-sessions', 'recap'] };
   const isSub = (id, sp) => id !== 'overview' && SUBS[sp].includes(id);
-  const HASH = { calendar: 'calendar', 'plan-home': 'plan', 'trends-home': 'trends', wellness: 'wellness' };
+  const HASH = { nutrition: 'nutrition', calendar: 'calendar', 'plan-home': 'plan', 'trends-home': 'trends', wellness: 'wellness' };
   const state = { tab: 'calendar', sport: 'run', stack: [], sub: { run: 'overview', lift: 'overview' } };
   const trView = document.getElementById('tr-view');
   const mainBtns = [...document.querySelectorAll('.rf-main button')];
