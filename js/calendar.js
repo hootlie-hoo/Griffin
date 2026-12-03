@@ -3,7 +3,8 @@
   const $ = id => document.getElementById(id);
   const ZONES = ['E', 'M', 'T', 'I', 'R'];
   const PTS = { E: 0.2, M: 0.4, T: 0.6, I: 1.0, R: 1.5 };
-  const KINDS = [['run', 'Run'], ['race', 'Race'], ['lift', 'Lift'], ['rest', 'Rest'], ['other', 'Other']];
+  const KINDS = [['run', 'Run'], ['race', 'Race'], ['lift', 'Lift'], ['other', 'Other']];
+  const kindsFor = k => k === 'rest' ? [...KINDS, ['rest', 'Rest']] : KINDS; // Rest is no longer offered; older rest entries still edit
   const UNITS = ['mi', 'km', 'm', 'min', 'sec'];
   const iso = d => d.toISOString().slice(0, 10);
   const addDays = (s, n) => iso(new Date(Date.parse(s + 'T00:00:00Z') + n * 864e5));
@@ -60,7 +61,7 @@
     intervals: { title: 'Intervals', steps: [{ reps: 1, dist: 2, unit: 'mi', zone: 'E' }, { reps: 5, dist: 1000, unit: 'm', zone: 'I', rdist: 3, runit: 'min', rzone: 'E' }, { reps: 1, dist: 2, unit: 'mi', zone: 'E' }] },
     reps: { title: 'Repetitions', steps: [{ reps: 1, dist: 2, unit: 'mi', zone: 'E' }, { reps: 8, dist: 200, unit: 'm', zone: 'R', rdist: 200, runit: 'm', rzone: 'E' }, { reps: 1, dist: 2, unit: 'mi', zone: 'E' }] },
     mpace: { title: 'M-pace run', steps: [{ reps: 1, dist: 2, unit: 'mi', zone: 'E' }, { reps: 1, dist: 8, unit: 'mi', zone: 'M' }, { reps: 1, dist: 1, unit: 'mi', zone: 'E' }] },
-    lift: { kind: 'lift', title: 'Lift', steps: [] }, rest: { kind: 'rest', title: 'Rest', steps: [] }
+    lift: { kind: 'lift', title: 'Lift', steps: [] }
   };
 
   async function write(fn) { let ok = true; try { const c = await dash.ctx(); if (!c) throw new Error('signed out'); await fn(c.db, c.uid); } catch (e) { ok = false; } document.querySelectorAll('.cal-unsaved').forEach(p => { p.hidden = ok; }); return ok; }
@@ -309,7 +310,7 @@
     const P = paces(); const sh = sheet(); sh.replaceChildren(); const isRun = ed.kind === 'run' || ed.kind === 'race';
     if (ed.kind === 'lift' && !ed.id && window.RFLiftPlan) return liftPick();
     const tpl = h('select', { 'aria-label': 'Start from a template', onchange: e => { const t = TEMPLATES[e.target.value]; if (!t) return; ed.kind = t.kind || 'run'; ed.title = t.title; ed.steps = JSON.parse(JSON.stringify(t.steps)); renderEditor(); } }, h('option', { value: '', text: 'Start from a template' }), Object.entries(TEMPLATES).map(([k, t]) => h('option', { value: k, text: t.title })));
-    const kind = h('select', { onchange: e => { ed.kind = e.target.value; renderEditor(); } }, KINDS.map(([v, l]) => h('option', { value: v, text: l }))); kind.value = ed.kind;
+    const kind = h('select', { onchange: e => { ed.kind = e.target.value; renderEditor(); } }, kindsFor(ed.kind).map(([v, l]) => h('option', { value: v, text: l }))); kind.value = ed.kind;
     sh.append(h('div', { class: 'cal-sh-head' }, h('h3', { text: ed.id ? 'Edit planned workout' : 'Plan a workout' }), tpl), ed.id ? null : kindChips(),
       h('div', { class: 'cal-form' }, h('label', null, 'Date', h('input', { type: 'date', value: ed.date || '', oninput: e => { ed.date = e.target.value; } })), h('label', null, 'Type', kind), h('label', { class: 'wide' }, 'Title', h('input', { type: 'text', value: ed.title, placeholder: autoTitle(ed, P), oninput: e => { ed.title = e.target.value; } }))));
     if (isRun) {
