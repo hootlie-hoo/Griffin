@@ -735,6 +735,7 @@
     const el = $('ll-hint'); if (!el) return;
     const ios = /iphone|ipad/i.test(navigator.userAgent), standalone = window.navigator.standalone || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
     el.hidden = !(ios && !standalone) || localStorage.getItem('griffin-hint-off') === '1';
+    const off = $('ll-hint-off'); if (off && !off.dataset.on) { off.dataset.on = '1'; off.addEventListener('click', () => { localStorage.setItem('griffin-hint-off', '1'); el.hidden = true; }); }
   }
 
   // ---------- wiring ----------
