@@ -330,6 +330,7 @@
       sh.append(copyRow(cleanRowFromEd));
     }
     acts.append(h('button', { class: 'tb-btn', type: 'button', text: 'Cancel', onclick: closeModal }));
+    if (!ed.id && ed.kind === 'run' && window.RFRunPlan && window.RFRunPlan.open) { const d = ed.date; acts.append(h('button', { class: 'tb-btn', type: 'button', text: 'Build from scratch', onclick: () => { closeModal(); window.RFRunPlan.open(d); } })); }
     acts.append(h('button', { class: 'tb-btn primary', type: 'button', text: 'Save', onclick: () => saveEd() }));
     sh.append(acts); updSum();
   }

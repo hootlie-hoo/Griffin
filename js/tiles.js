@@ -79,7 +79,7 @@
       sets7: { label: 'Sets, last 7 days', f: c => { const a = c.sets(addD(c.t, -6), c.t), b = c.sets(addD(c.t, -13), addD(c.t, -7)); const [d, k] = cmp(a, b, 1, String); return T(String(a), 'sets', b ? d + ' vs prior 7 days' : 'Logged sets', k, 'lift-muscles'); } },
       sets28: { label: 'Sets, last 4 weeks', f: c => { const a = c.sets(addD(c.t, -27), c.t), n = c.sessions(addD(c.t, -27), c.t); return T(String(a), 'sets', n ? n0(a / n) + ' per session' : '', '', 'lift-muscles'); } },
       last: { label: 'Last session', wide: 1, f: c => { const p = c.liftPlans.filter(done).sort((a, b) => b.date.localeCompare(a.date))[0]; return p ? T(p.title || 'Strength', '', fd(p.date) + (setsOf(p) ? ' · ' + setsOf(p) + ' sets' : ''), '', 'lift-sessions') : T('—', '', 'Nothing logged yet', '', 'lift-log'); } },
-      next: { label: 'Next lift', wide: 1, f: c => { const x = c.upcoming(p => kindOf(p) === 'lift')[0]; return T(x ? c.label(x) : 'Nothing planned', '', x ? rel(x.date) : 'Plan one in Lift > Plan', '', x ? 'lift-log' : 'lift-plan'); } },
+      next: { label: 'Next lift', wide: 1, f: c => { const x = c.upcoming(p => kindOf(p) === 'lift')[0]; return T(x ? c.label(x) : 'Nothing planned', '', x ? rel(x.date) : 'Plan one from the Calendar', '', x ? 'lift-log' : 'lift-plan'); } },
       mins: { label: 'Session length', f: c => { const y = c.t.slice(0, 4); const a = c.acts.filter(x => x.sport === 'training' && x.date.startsWith(y) && +x.duration_s > 0); const m = a.length ? a.reduce((s, x) => s + +x.duration_s, 0) / a.length / 60 : null; return T(m ? n0(m) : '—', m ? 'min' : '', 'Average this year', '', 'lift-sessions'); } }
     }
   };

@@ -71,13 +71,12 @@
 
   // Adaptive expenditure. Each day: average intake over the last 35 days minus the energy stored or lost
   // (trend slope x 2,500 kcal/lb) gives an observed burn; the estimate moves 1.5% toward it per day, so it changes
-  // slowly and steadily the way MacroFactor's does. It runs continuously over the whole history. Imported MacroFactor
-  // values are kept for reference only (r.mfExp): MacroFactor restarts from a generic guess when you join, which put a
-  // false 500 kcal drop into the series on the switch from Cronometer.
+  // slowly and steadily the way MacroFactor's does. Imported MacroFactor values are taken as-is for the days they cover.
   function expenditure(rows, seed) {
     let E = seed || null;
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
+      if (r.mfExp) { E = r.mfExp; r.exp = E; r.expSrc = 'mf'; continue; }
       const lo = Math.max(0, i - WIN + 1); const win = rows.slice(lo, i + 1);
       const thr = 0.4 * (E || 2000);
       const logged = win.filter(x => x.kcal != null && x.kcal >= thr && !x.partial);

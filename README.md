@@ -40,7 +40,7 @@ pullups 8+2k 7 6
 - A date line (`11/28`, `Nov 28`) starts a new day, so you can paste old notes and log weeks at once.
 - Every line shows what it matched and your last result. Tap a line to change the exercise.
 
-**Run > Plan** builds runs from components (tap or drag), shows the session shape, and saves favorites next to a starter library.
+**Planning starts on the Calendar.** Tap a day (or its +) to plan a run, race, lift or other session. For a run, edit the steps in place or tap **Build from scratch** to open the run builder: components you tap or drag in, the session shape, and favorites next to a starter library. For a lift, pick a template or recent session, or tap **Build from scratch** for the lift builder. **Log a lift** sits in the Calendar toolbar.
 
 ## Accounts (Google sign-in, per-user storage)
 
