@@ -82,7 +82,8 @@
     planBy.forEach(v => v.sort((a, b) => (+a.order || 0) - (+b.order || 0)));
     if (WK.status === 'ok' && Array.isArray(WK.data)) WK.data.forEach(r => wk.set(r.week, r));
     if (WS.status === 'ok') WS.data.forEach(r => wmeta.set(r.id, r));
-    return { runsBy, dayBy, planBy, wk, wmeta, otherBy, last };
+    const wlBy = new Map(((dash.data('wellness') || {}).data || []).map(r => [r.date, r]));
+    return { runsBy, dayBy, planBy, wk, wmeta, otherBy, last, wlBy };
   }
   const findPlan = id => { for (const v of S.planBy.values()) { const p = v.find(x => x.id === id); if (p) return p; } return null; };
   function range() { if (view === 'week') { const a = monday(anchor); return { a, z: addDays(a, 6) }; } const f = anchor.slice(0, 8) + '01'; const lastDay = iso(new Date(Date.UTC(+anchor.slice(0, 4), +anchor.slice(5, 7), 0))); return { a: monday(f), z: addDays(monday(lastDay), 6) }; }
@@ -106,6 +107,7 @@
     const curM = anchor.slice(0, 7);
     for (let wk = a; wk <= z; wk = addDays(wk, 7)) { for (let i = 0; i < 7; i++) { const d = addDays(wk, i); g.appendChild(dayCell(d, P, view === 'month' && d.slice(0, 7) !== curM, d === today)); } if (view === 'month') g.appendChild(weekCell(wk, false)); }
     wrap.appendChild(g); if (view === 'week') wrap.appendChild(weekCell(a, true));
+    if (S.wlBy.size) wrap.appendChild(h('div', { class: 'cal-wl-key', 'aria-hidden': 'true' }, h('span', { class: 'h', text: 'HRV (ms)' }), h('span', { class: 'r', text: 'Resting HR (bpm)' }), h('span', { class: 's', text: 'Hours asleep' })));
   }
   // Planned minutes: stored minutes for runs, else a "60 min" style figure in the title or notes.
   function planMin(p) { if (((p.kind || 'run') === 'run' || p.kind === 'lift') && +p.planned_min > 0) return +p.planned_min; const m = String((p.title || '') + ' ' + (p.notes || '')).match(/(\d+(?:\.\d+)?)\s*(?:min|mins|minutes)\b/i); return m ? +m[1] : 0; }
@@ -222,6 +224,14 @@
   function dayCell(d, P, out, isToday) {
     const cell = h('div', { class: 'cal-day' + (out ? ' out' : '') + (isToday ? ' today' : ''), tabindex: '0', 'aria-label': fmtD(d, '%A %-d %B %Y') });
     cell.appendChild(h('div', { class: 'cal-dh' }, h('span', { class: 'cal-dn', text: view === 'week' ? fmtD(d, '%a %-d %b') : (d.endsWith('-01') && innerWidth > 760 ? fmtD(d, '%-d %b') : String(+d.slice(8))) }), h('button', { class: 'cal-add', type: 'button', text: '+', 'aria-label': 'Plan a workout on ' + fmtD(d), onclick: e => { e.stopPropagation(); if (clip) { pasteTo(d); return; } openEditor(null, d); } })));
+    const wr = S.wlBy && S.wlBy.get(d);
+    if (wr && (wr.hrv != null || wr.rhr != null || wr.sleep_min != null)) {
+      const parts = [];
+      if (wr.hrv != null) parts.push(h('span', { class: 'h', title: 'HRV ' + wr.hrv + ' ms' }, h('i', { text: 'HRV' }), String(wr.hrv)));
+      if (wr.rhr != null) parts.push(h('span', { class: 'r', title: 'Resting HR ' + wr.rhr + ' bpm' }, h('i', { text: 'RHR' }), String(wr.rhr)));
+      if (wr.sleep_min != null) parts.push(h('span', { class: 's', title: 'Asleep ' + Math.floor(wr.sleep_min / 60) + 'h ' + (wr.sleep_min % 60) + 'm' }, (wr.sleep_min / 60).toFixed(1) + 'h'));
+      cell.appendChild(h('div', { class: 'cal-wl', 'aria-label': [wr.hrv != null ? 'HRV ' + wr.hrv : '', wr.rhr != null ? 'resting HR ' + wr.rhr : '', wr.sleep_min != null ? (wr.sleep_min / 60).toFixed(1) + ' hours asleep' : ''].filter(Boolean).join(', ') }, parts));
+    }
     const M = matchDay(d, P);
     M.merged.forEach(m => cell.appendChild(mergedChip(m, P)));
     M.runs.forEach(r => {
