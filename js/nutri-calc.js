@@ -38,7 +38,8 @@
     const out = [];
     for (let d = ds[0]; d <= end; d = addDays(d, 1)) {
       const doc = by.get(d); const i = intake(doc);
-      out.push({ date: d, kcal: i ? i.kcal : null, p: i ? i.p : null, c: i ? i.c : null, f: i ? i.f : null, fib: i ? i.fib : null, w: doc ? num(doc.weight) : null, mfExp: doc ? num(doc.mf_exp) : null, partial: !!(doc && doc.partial) });
+      const tg = doc && doc.target && +doc.target.kcal > 0 ? doc.target : null;
+      out.push({ date: d, kcal: i ? i.kcal : null, p: i ? i.p : null, c: i ? i.c : null, f: i ? i.f : null, fib: i ? i.fib : null, w: doc ? num(doc.weight) : null, mfExp: doc ? num(doc.mf_exp) : null, partial: !!(doc && doc.partial), tgt: tg ? { kcal: +tg.kcal, p: +tg.p || 0, c: +tg.c || 0, f: +tg.f || 0, src: tg.src || '' } : null });
     }
     return out;
   }
@@ -70,12 +71,13 @@
 
   // Adaptive expenditure. Each day: average intake over the last 35 days minus the energy stored or lost
   // (trend slope x 2,500 kcal/lb) gives an observed burn; the estimate moves 1.5% toward it per day, so it changes
-  // slowly and steadily the way MacroFactor's does. Imported MacroFactor values are taken as-is for the days they cover.
+  // slowly and steadily the way MacroFactor's does. It runs continuously over the whole history. Imported MacroFactor
+  // values are kept for reference only (r.mfExp): MacroFactor restarts from a generic guess when you join, which put a
+  // false 500 kcal drop into the series on the switch from Cronometer.
   function expenditure(rows, seed) {
     let E = seed || null;
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
-      if (r.mfExp) { E = r.mfExp; r.exp = E; r.expSrc = 'mf'; continue; }
       const lo = Math.max(0, i - WIN + 1); const win = rows.slice(lo, i + 1);
       const thr = 0.4 * (E || 2000);
       const logged = win.filter(x => x.kcal != null && x.kcal >= thr && !x.partial);
@@ -97,9 +99,22 @@
     return expenditure(rows, seed);
   }
 
-  // Goal maths. ratePct is percent of body weight per week; kind is lose | maintain | gain.
-  function goalDelta(goal, lb) { if (!goal || goal.kind === 'maintain' || !lb) return 0; const wk = (+goal.ratePct || 0) / 100 * lb; return goal.kind === 'lose' ? -wk * KCAL_LB / 7 : wk * KCAL_LB_GAIN / 7; }
-  function lbPerWeek(goal, lb) { if (!goal || goal.kind === 'maintain') return 0; return (goal.kind === 'lose' ? -1 : 1) * (+goal.ratePct || 0) / 100 * lb; }
+  // Goal maths. A rate is set one of three ways (goal.rateMode): pct = percent of body weight per week (ratePct),
+  // lb = pounds per week (rateLb), kcal = calories a day above or below expenditure (rateKcal). goal.kcalPerLb sizes a
+  // pound of change (default 1,700 for a gain, 3,500 for a cut). kind is lose | maintain | gain.
+  const kplOf = g => +(g && g.kcalPerLb) || (g && g.kind === 'lose' ? KCAL_LB : KCAL_LB_GAIN);
+  function lbPerWeek(goal, lb) {
+    const g = goal; if (!g || g.kind === 'maintain') return 0; const sg = g.kind === 'lose' ? -1 : 1; const m = g.rateMode || 'pct';
+    if (m === 'lb') return sg * Math.abs(+g.rateLb || 0);
+    if (m === 'kcal') return sg * Math.abs(+g.rateKcal || 0) * 7 / kplOf(g);
+    return sg * (+g.ratePct || 0) / 100 * (lb || 0);
+  }
+  function goalDelta(goal, lb) {
+    const g = goal; if (!g || g.kind === 'maintain') return 0;
+    if ((g.rateMode || 'pct') === 'kcal') return (g.kind === 'lose' ? -1 : 1) * Math.abs(+g.rateKcal || 0);
+    if (!lb && g.rateMode !== 'lb') return 0;
+    return lbPerWeek(g, lb) * kplOf(g) / 7;
+  }
 
   // Average daily program from expenditure and goal.
   function program(prefs, E, lb, date) {
@@ -111,18 +126,40 @@
     return { at: date, exp: Math.round(E), trend: Math.round(lb * 10) / 10, avg, protein, fatPct: Math.round(fatPct * 1000) / 1000 };
   }
 
+  // Default macro split for a program, as percent of calories: protein from g per lb, fat from fatPct, carbs the rest.
+  function baseSplit(prog) {
+    const avg = prog.avg || 1; let p = Math.round(prog.protein * 4 / avg * 100); let f = Math.round((prog.fatPct || 0.27) * 100);
+    p = Math.min(100, Math.max(0, p)); f = Math.min(100 - p, Math.max(0, f)); return { p, c: 100 - p - f, f };
+  }
+  // Per-weekday plan: share of the week's calories (percent, the 7 add to 100) and macro split (percent, adds to 100).
+  function dayPlan(prefs, prog) {
+    const P = prefs || {}; const b = baseSplit(prog); const out = {};
+    const legacy = P.weekday ? WD.map(w => +P.weekday[w] || 1) : null; const ls = legacy ? legacy.reduce((a, x) => a + x, 0) : 0;
+    WD.forEach((w, i) => {
+      const d = (P.days || {})[w] || {};
+      const share = +d.share > 0 ? +d.share : legacy ? legacy[i] / ls * 100 : 100 / 7;
+      const sp = isFinite(+d.p) && d.p !== '' && d.p != null && isFinite(+d.f) && d.f != null ? { p: +d.p, c: +d.c || 0, f: +d.f } : b;
+      out[w] = { share, ...sp };
+    });
+    const tot = WD.reduce((a, w) => a + out[w].share, 0) || 1; WD.forEach(w => { out[w].share = out[w].share * 100 / tot; });
+    WD.forEach(w => { const o = out[w]; const t = o.p + o.c + o.f; if (t > 0 && Math.abs(t - 100) > 0.01) { o.p = o.p * 100 / t; o.c = o.c * 100 / t; o.f = o.f * 100 / t; } });
+    return out;
+  }
   // Split a program's weekly calories across days. loads: { 'YYYY-MM-DD': minutes of training } for the week.
   // training: more on longer training days (7 kcal per minute above the week's average, all as carbs);
-  // custom: fixed weekday shares; flat: the same every day. The week's total never changes.
+  // custom: each weekday's share of the week and its own macro split; flat: the same every day. The week's total never changes.
   function weekTargets(prog, prefs, weekStart, loads) {
     const P = prefs || {}; const dist = P.distrib || 'flat'; const out = {};
     const dates = WD.map((_, i) => addDays(weekStart, i));
+    if (dist === 'custom') {
+      const dp = dayPlan(P, prog); const k = WD.map(w => prog.avg * 7 * dp[w].share / 100); const fix = prog.avg * 7 / k.reduce((a, b) => a + b, 0);
+      dates.forEach((d, i) => { const w = WD[i]; const kcal = r10(k[i] * fix); const s = dp[w]; out[d] = { kcal, p: Math.round(kcal * s.p / 400), c: Math.round(kcal * s.c / 400), f: Math.round(kcal * s.f / 900) }; });
+      return out;
+    }
     let k = dates.map(() => prog.avg);
     if (dist === 'training') {
       const L = dates.map(d => +(loads || {})[d] || 0); const mean = L.reduce((a, b) => a + b, 0) / 7;
       k = L.map(l => Math.min(prog.avg * 1.35, Math.max(prog.avg * 0.82, prog.avg + 7 * (l - mean))));
-    } else if (dist === 'custom' && P.weekday) {
-      const s = WD.map(w => +P.weekday[w] || 1); const mean = s.reduce((a, b) => a + b, 0) / 7; k = s.map(x => prog.avg * x / mean);
     }
     const fix = prog.avg * 7 / k.reduce((a, b) => a + b, 0); k = k.map(x => r10(x * fix));
     dates.forEach((d, i) => { const kcal = k[i]; const p = prog.protein; const f = Math.round(prog.avg * prog.fatPct / 9); out[d] = { kcal, p, f, c: Math.max(0, Math.round((kcal - p * 4 - f * 9) / 4)) }; });
@@ -147,6 +184,6 @@
     return out;
   }
 
-  const api = { intake, series, trend, expenditure, mifflin, build, program, weekTargets, progress, goalDelta, lbPerWeek, addDays, diff, monday, wdOf, WD, KCAL_LB, KCAL_LB_GAIN };
+  const api = { intake, series, trend, expenditure, mifflin, build, program, weekTargets, dayPlan, baseSplit, kplOf, progress, goalDelta, lbPerWeek, addDays, diff, monday, wdOf, WD, KCAL_LB, KCAL_LB_GAIN };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.NutriCalc = api;
 })(typeof window !== 'undefined' ? window : globalThis);
