@@ -224,15 +224,16 @@
   }
   function dayCell(d, P, out, isToday) {
     const cell = h('div', { class: 'cal-day' + (out ? ' out' : '') + (isToday ? ' today' : ''), tabindex: '0', 'aria-label': fmtD(d, '%A %-d %B %Y') });
-    cell.appendChild(h('div', { class: 'cal-dh' }, h('span', { class: 'cal-dn', text: view === 'week' ? fmtD(d, '%a %-d %b') : (d.endsWith('-01') && innerWidth > 760 ? fmtD(d, '%-d %b') : String(+d.slice(8))) }), h('button', { class: 'cal-add', type: 'button', text: '+', 'aria-label': 'Plan a workout on ' + fmtD(d), onclick: e => { e.stopPropagation(); if (clip) { pasteTo(d); return; } openEditor(null, d); } })));
-    const wr = S.wlBy && S.wlBy.get(d);
+    // HRV, resting HR and sleep sit in the date row, so days with and without them line up
+    const wr = S.wlBy && S.wlBy.get(d); let wl = null;
     if (wr && (wr.hrv != null || wr.rhr != null || wr.sleep_min != null)) {
       const parts = [];
       if (wr.hrv != null) parts.push(h('span', { class: 'h', title: 'HRV ' + wr.hrv + ' ms' }, h('i', { text: 'HRV' }), String(wr.hrv)));
       if (wr.rhr != null) parts.push(h('span', { class: 'r', title: 'Resting HR ' + wr.rhr + ' bpm' }, h('i', { text: 'RHR' }), String(wr.rhr)));
       if (wr.sleep_min != null) parts.push(h('span', { class: 's', title: 'Asleep ' + Math.floor(wr.sleep_min / 60) + 'h ' + (wr.sleep_min % 60) + 'm' }, (wr.sleep_min / 60).toFixed(1) + 'h'));
-      cell.appendChild(h('div', { class: 'cal-wl', 'aria-label': [wr.hrv != null ? 'HRV ' + wr.hrv : '', wr.rhr != null ? 'resting HR ' + wr.rhr : '', wr.sleep_min != null ? (wr.sleep_min / 60).toFixed(1) + ' hours asleep' : ''].filter(Boolean).join(', ') }, parts));
+      wl = h('span', { class: 'cal-wl', 'aria-label': [wr.hrv != null ? 'HRV ' + wr.hrv : '', wr.rhr != null ? 'resting HR ' + wr.rhr : '', wr.sleep_min != null ? (wr.sleep_min / 60).toFixed(1) + ' hours asleep' : ''].filter(Boolean).join(', ') }, parts);
     }
+    cell.appendChild(h('div', { class: 'cal-dh' }, h('span', { class: 'cal-dn', text: view === 'week' ? fmtD(d, '%a %-d %b') : (d.endsWith('-01') && innerWidth > 760 ? fmtD(d, '%-d %b') : String(+d.slice(8))) }), wl, h('button', { class: 'cal-add', type: 'button', text: '+', 'aria-label': 'Plan a workout on ' + fmtD(d), onclick: e => { e.stopPropagation(); if (clip) { pasteTo(d); return; } openEditor(null, d); } })));
     const M = matchDay(d, P);
     M.merged.forEach(m => cell.appendChild(mergedChip(m, P)));
     M.runs.forEach(r => {
