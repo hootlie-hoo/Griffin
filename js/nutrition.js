@@ -12,7 +12,6 @@
   const sgn = v => (v > 0 ? '+' : v < 0 ? '−' : '±') + Math.abs(r1(v));
   const clone = o => JSON.parse(JSON.stringify(o));
   const newId = () => 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-  const usdaKey = () => { try { return localStorage.getItem('griffin-usda-key') || 'DEMO_KEY'; } catch (e) { return 'DEMO_KEY'; } };
 
   // ---------- data ----------
   const days = () => (dash.data('nday').data || []);
@@ -150,7 +149,7 @@
   }
   function foodRow(f, onpick) {
     const s = f.servings && f.servings[0]; const k = s ? f.per100.kcal * s.g / 100 : f.per100.kcal;
-    return h('button', { class: 'nu-item', type: 'button', onclick: () => onpick(f) }, h('span', { class: 'nu-in' }, h('b', { text: f.name }), h('small', { text: [f.brand, s ? s.label + (s.label !== 'g' && s.g && s.label !== 'serving' ? ' (' + r0(s.g) + ' g)' : '') : '100 g', f.src === 'usda' ? 'USDA' : f.src === 'off' ? 'Open Food Facts' : f.recipe ? 'Recipe' : ''].filter(Boolean).join(' · ') })), h('span', { class: 'nu-k', text: fmtK(k) }));
+    return h('button', { class: 'nu-item', type: 'button', onclick: () => onpick(f) }, h('span', { class: 'nu-in' }, h('b', { text: f.name }), h('small', { text: [f.brand, s ? s.label + (s.label !== 'g' && s.g && s.label !== 'serving' && !/\d\s*(g|ml)\b/i.test(s.label) ? ' (' + r0(s.g) + ' g)' : '') : '100 g', f.source || (f.recipe ? 'Recipe' : '')].filter(Boolean).join(' · ') })), h('span', { class: 'nu-k', text: fmtK(k) }));
   }
   function mineTab(pane, d, meal) {
     const q = h('input', { type: 'search', class: 'lbx-q', placeholder: 'Filter your foods', 'aria-label': 'Filter your foods', autocomplete: 'off' });
@@ -169,7 +168,10 @@
       list.replaceChildren(...res.items.map(f => foodRow(f, x => portion(pane, d, meal, x))));
     };
     let t; q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(go, 450); }); q.addEventListener('keydown', e => { if (e.key === 'Enter') { clearTimeout(t); go(); } });
-    pane.append(q, msg, list, h('p', { class: 'rf-note', text: 'Results from USDA FoodData Central and Open Food Facts. Check packaged foods against the label.' })); setTimeout(() => q.focus(), 30);
+    const note = h('p', { class: 'rf-note nu-cat-note' });
+    const paintCat = () => { if (!note.isConnected && pane.isConnected) return; const S = catState; note.textContent = S.status === 'loading' ? 'Loading the food library' + (S.total ? ' (' + Math.round(S.got / S.total * 100) + '% of ' + (S.total / 1048576).toFixed(1) + ' MB)' : '') + '. This happens once; after that it opens from your browser cache.' : S.status === 'error' ? 'The food library could not load. Check your connection and try again.' : (S.meta ? S.meta.n.toLocaleString('en-US') + ' foods' : 'Food library') + ' from openCalory (USDA, Canadian Nutrient File, Open Food Facts and curated packs), searched on this device. Data under the Open Database License. Check packaged foods against the label.'; };
+    window.addEventListener('griffin-foodcat', paintCat); cat('load').catch(() => {}); paintCat();
+    pane.append(q, msg, list, note); setTimeout(() => q.focus(), 30);
   }
   function quickTab(pane, d, meal) {
     const f = (id, lab, ph) => h('label', { class: 'gf-f' }, lab, h('input', { id, type: id === 'nq-name' ? 'text' : 'number', inputmode: id === 'nq-name' ? 'text' : 'decimal', placeholder: ph }));
@@ -201,7 +203,7 @@
     const units = [...(f.servings || []).filter(s => s.label !== 'g'), { label: 'g', g: 1 }, { label: 'oz', g: 28.35 }];
     pane.replaceChildren();
     const qty = h('input', { type: 'number', step: 'any', inputmode: 'decimal', id: 'nu-qty', 'aria-label': 'Amount', value: String(item ? item.qty : 1) });
-    const unit = h('select', { id: 'nu-unit', 'aria-label': 'Unit' }, units.map((u, i) => h('option', { value: String(i), text: u.label + (u.label !== 'g' && u.label !== 'oz' && u.g ? ' (' + r0(u.g) + ' g)' : ''), selected: item ? u.label === item.unit : i === 0 })));
+    const unit = h('select', { id: 'nu-unit', 'aria-label': 'Unit' }, units.map((u, i) => h('option', { value: String(i), text: u.label + (u.label !== 'g' && u.label !== 'oz' && u.g && !/\d\s*(g|ml)\b/i.test(u.label) ? ' (' + r0(u.g) + ' g)' : ''), selected: item ? u.label === item.unit : i === 0 })));
     if (item && !units.some(u => u.label === item.unit)) { qty.value = String(item.g || 100); unit.value = String(units.findIndex(u => u.label === 'g')); }
     const read = h('div', { class: 'nu-read' });
     const calc = () => { const u = units[+unit.value]; const g = (+qty.value || 0) * u.g; const m = k => (f.per100[k] || 0) * g / 100; return { g, u, kcal: r0(m('kcal')), p: r1(m('p')), c: r1(m('c')), f: r1(m('f')), fib: r1(m('fib')) }; };
@@ -236,34 +238,29 @@
   function slug(s) { return 'f_' + String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60); }
   function remember(f) { const id = f.id && f.id.startsWith('f_') ? f.id : slug(f.name + ' ' + (f.brand || '')); const old = foods().find(x => x.id === id) || {}; put('nutrition/foods/' + id, { name: f.name, brand: f.brand || '', per100: f.per100, servings: (f.servings || []).slice(0, 4), src: f.src || old.src || '', recipe: !!(f.recipe || old.recipe), used: (old.used || 0) + 1, last: today() }).catch(() => {}); }
 
-  // ---------- food search (USDA FoodData Central + Open Food Facts) ----------
-  const title = s => String(s || '').toLowerCase().replace(/(^|[\s,(/-])([a-z])/g, (m, a, b) => a + b.toUpperCase());
-  async function usda(q) {
-    const u = 'https://api.nal.usda.gov/fdc/v1/foods/search?api_key=' + encodeURIComponent(usdaKey()) + '&pageSize=15&dataType=' + encodeURIComponent('Foundation,SR Legacy,Branded') + '&query=' + encodeURIComponent(q);
-    const r = await fetch(u); if (r.status === 429) throw new Error('USDA limit reached (add your own free key under Plan)'); if (!r.ok) throw new Error('USDA ' + r.status);
-    const j = await r.json();
-    return (j.foods || []).map(x => {
-      const nv = (nums, ids) => { const n = (x.foodNutrients || []).find(z => nums.includes(String(z.nutrientNumber)) || ids.includes(z.nutrientId)); return n ? +n.value || 0 : null; };
-      let kcal = nv(['208'], [1008]); if (kcal == null) kcal = nv(['958', '957'], [2048, 2047]); if (kcal == null) return null;
-      const per100 = { kcal: r1(kcal), p: r1(nv(['203'], [1003])), c: r1(nv(['205'], [1005])), f: r1(nv(['204'], [1004])), fib: r1(nv(['291'], [1079])) };
-      const sv = [];
-      if (x.servingSize && /^(g|grm|ml|mlt)$/i.test(x.servingSizeUnit || '')) sv.push({ label: x.householdServingFullText || (r0(x.servingSize) + ' ' + String(x.servingSizeUnit).toLowerCase()), g: +x.servingSize });
-      (x.foodMeasures || []).forEach(m => { if (m.gramWeight > 0 && m.disseminationText && sv.length < 4 && m.disseminationText !== 'Quantity not specified') sv.push({ label: m.disseminationText, g: +m.gramWeight }); });
-      sv.push({ label: '100 g', g: 100 });
-      return { name: title(x.description), brand: title(x.brandName || x.brandOwner || ''), per100, servings: sv, src: 'usda', generic: x.dataType !== 'Branded' };
-    }).filter(Boolean).sort((a, b) => (b.generic ? 1 : 0) - (a.generic ? 1 : 0));
+  // ---------- food search: openCalory's food library (ODbL-1.0), searched on the device in a worker ----------
+  const CAT_URL = 'data/foods.tsv.gz?v=2026.11.25';
+  let worker = null, wseq = 0; const waits = new Map(); let catState = { status: 'idle', got: 0, total: 0, meta: null };
+  function cat(type, q, limit) {
+    if (!worker) {
+      worker = new Worker('js/foodcat-worker.js'); catState.status = 'loading';
+      worker.onmessage = e => { const m = e.data; if (m.type === 'progress') { catState.got = m.got; catState.total = m.total; window.dispatchEvent(new Event('griffin-foodcat')); return; } const w = waits.get(m.id); if (!w) return; waits.delete(m.id); if (m.ok) { if (m.meta) { catState.meta = m.meta; } catState.status = 'ready'; w.res(m); } else { catState.status = 'error'; w.rej(new Error(m.error)); } window.dispatchEvent(new Event('griffin-foodcat')); };
+      worker.onerror = e => { catState.status = 'error'; waits.forEach(w => w.rej(new Error(e.message || 'Food library failed to load'))); waits.clear(); window.dispatchEvent(new Event('griffin-foodcat')); };
+    }
+    const id = ++wseq; return new Promise((res, rej) => { waits.set(id, { res, rej }); worker.postMessage({ id, type, q, limit, url: new URL(CAT_URL, location.href).href }); });
   }
-  const offMap = x => { const n = x.nutriments || {}; const k = n['energy-kcal_100g'] != null ? +n['energy-kcal_100g'] : (n['energy_100g'] != null ? +n['energy_100g'] / 4.184 : null); if (k == null || !x.product_name) return null; const sv = []; if (+x.serving_quantity > 0) sv.push({ label: x.serving_size || (r0(x.serving_quantity) + ' g'), g: +x.serving_quantity }); sv.push({ label: '100 g', g: 100 }); return { name: String(x.product_name).trim(), brand: (Array.isArray(x.brands) ? x.brands : String(x.brands || '').split(','))[0] ? String((Array.isArray(x.brands) ? x.brands : String(x.brands || '').split(','))[0]).replace(/^[a-z]{2}:/, '').trim() : '', per100: { kcal: r1(k), p: r1(n.proteins_100g), c: r1(n.carbohydrates_100g), f: r1(n.fat_100g), fib: r1(n.fiber_100g) }, servings: sv, src: 'off', code: x.code }; };
   const OFF_F = 'code,product_name,brands,nutriments,serving_size,serving_quantity';
-  async function off(q) { const r = await fetch('https://search.openfoodfacts.org/search?page_size=15&fields=' + OFF_F + '&q=' + encodeURIComponent(q)); if (!r.ok) throw new Error('Open Food Facts ' + r.status); const j = await r.json(); return (j.hits || []).map(offMap).filter(Boolean); }
+  const offMap = x => { const n = x.nutriments || {}; const k = n['energy-kcal_100g'] != null ? +n['energy-kcal_100g'] : (n['energy_100g'] != null ? +n['energy_100g'] / 4.184 : null); if (k == null || !x.product_name) return null; const sv = []; if (+x.serving_quantity > 0) sv.push({ label: x.serving_size || (r0(x.serving_quantity) + ' g'), g: +x.serving_quantity }); sv.push({ label: '100 g', g: 100 }); const br = (Array.isArray(x.brands) ? x.brands : String(x.brands || '').split(','))[0]; return { name: String(x.product_name).trim(), brand: br ? String(br).replace(/^[a-z]{2}:/, '').trim() : '', per100: { kcal: r1(k), p: r1(n.proteins_100g), c: r1(n.carbohydrates_100g), f: r1(n.fat_100g), fib: r1(n.fiber_100g) }, servings: sv, src: 'off', source: 'Open Food Facts (online)', code: x.code }; };
   async function offCode(code) { const r = await fetch('https://world.openfoodfacts.org/api/v2/product/' + encodeURIComponent(code) + '.json?fields=' + OFF_F); if (!r.ok) throw new Error('Open Food Facts ' + r.status); const j = await r.json(); const f = j.product ? offMap({ ...j.product, code }) : null; return f ? [f] : []; }
+  // Text searches the library. A barcode number checks the library first, then Open Food Facts online.
   async function searchFoods(q) {
-    const tasks = /^\d{8,14}$/.test(q) ? [['Open Food Facts', offCode(q)]] : [['USDA', usda(q)], ['Open Food Facts', off(q)]];
-    const res = await Promise.allSettled(tasks.map(t => t[1])); const items = [], errors = [];
-    res.forEach((r, i) => { if (r.status === 'fulfilled') items.push(...r.value); else errors.push(tasks[i][0] + (r.reason && r.reason.message && /limit/.test(r.reason.message) ? ' (' + r.reason.message + ')' : '')); });
-    // interleave sources so both show near the top
-    const a = items.filter(x => x.src === 'usda'), b = items.filter(x => x.src !== 'usda'); const mix = []; for (let i = 0; i < Math.max(a.length, b.length); i++) { if (a[i]) mix.push(a[i]); if (b[i]) mix.push(b[i]); }
-    return { items: mix, errors };
+    const errors = [];
+    if (/^\d{8,14}$/.test(q)) {
+      let items = []; try { items = (await cat('code', q)).items; } catch (e) { errors.push('food library'); }
+      if (!items.length) { try { items = await offCode(q); } catch (e) { errors.push('Open Food Facts'); } }
+      return { items, errors };
+    }
+    try { return { items: (await cat('search', q, 40)).items, errors }; } catch (e) { return { items: [], errors: ['food library (' + (e.message || e) + ')'] }; }
   }
 
   // ---------- Progress ----------
@@ -366,7 +363,7 @@
       h('p', { class: 'rf-note', text: 'Used only to estimate expenditure before Griffin has enough logged days and weigh-ins. After that your data takes over.' }),
       h('div', { class: 'gf-grid' }, F('Sex', sel('np-sex', [['Male', 'Male'], ['Female', 'Female']], pf.sex || 'Male')), F('Birthday', h('input', { id: 'np-birth', type: 'date', value: pf.birth || '' })), F('Height (in)', inp('np-h', pf.heightIn, '70')), F('Activity outside training', sel('np-act', [[1.35, 'Mostly sitting'], [1.55, 'Some walking'], [1.75, 'On my feet'], [1.95, 'Very active']], pf.activity || 1.55)), F('Known expenditure (kcal)', inp('np-seed', P.seedExp, 'optional'), 'From another app, if you have one.')));
     const saveRow = h('div', { class: 'gf-row nu-save' }, h('button', { class: 'tb-btn primary', type: 'button', text: 'Save plan', onclick: () => savePlan(M) }), h('span', { class: 'rf-note', id: 'np-msg', role: 'status' }));
-    body.append(goalCard, progCard, weekCard, profCard, saveRow, importCard(), keyCard());
+    body.append(goalCard, progCard, weekCard, profCard, saveRow, importCard());
     const upd = () => {
       const D = readPlan(M); const mode = D.mode; $('np-manual').hidden = mode !== 'manual'; $('np-wd').hidden = D.distrib !== 'custom' || mode === 'manual';
       $('np-dist-note').textContent = D.distrib === 'training' ? 'Adds about 7 kcal per training minute above your weekly average (from your planned runs and lifts), all as carbs. The weekly total stays the same.' : D.distrib === 'custom' ? 'Each weekday\'s share of your weekly calories. 1 is an average day; 1.1 is 10% more.' : '';
@@ -378,7 +375,7 @@
       const mx = Math.max(...Object.values(wkT).map(t => t.kcal)); const L = loads(monday(today()));
       weekBox.replaceChildren(...Object.entries(wkT).map(([d, t]) => h('div', { class: 'nu-wcol' + (d === today() ? ' today' : '') }, h('span', { class: 'nu-wk', text: (t.kcal / 1000).toFixed(1) + 'k' }), h('i', { style: 'height:' + Math.max(8, t.kcal / mx * 90).toFixed(0) + 'px', class: L[d] ? 'run' : '' }), h('b', { text: C.wdOf(d) }), h('small', { text: 'P' + t.p + ' C' + t.c + ' F' + t.f }), L[d] ? h('small', { text: r0(L[d]) + ' min' }) : null)));
     };
-    body.querySelectorAll('input,select').forEach(el => { if (!el.closest('#nu-import') && !el.closest('#nu-key')) { el.addEventListener('input', upd); el.addEventListener('change', upd); } });
+    body.querySelectorAll('input,select').forEach(el => { if (!el.closest('#nu-import')) { el.addEventListener('input', upd); el.addEventListener('change', upd); } });
     upd();
   }
   function readPlan(M) {
@@ -433,21 +430,13 @@
     const p = B.prefs; if (Object.keys(p).length) { const P = { ...prefs() }; ['profile', 'goal', 'weekday', 'macros', 'distrib', 'program'].forEach(k => { if (p[k]) P[k] = p[k]; }); if (!P.mode) P.mode = 'coached'; map['prefs_nutrition'] = P; }
     await putMany(map);
   }
-  function keyCard() {
-    let cur = ''; try { cur = localStorage.getItem('griffin-usda-key') || ''; } catch (e) {}
-    const k = h('input', { type: 'password', id: 'nu-usda', autocomplete: 'off', spellcheck: 'false', placeholder: cur ? 'Saved on this device' : 'Paste a free api.data.gov key (optional)' });
-    return h('div', { class: 'rf-card', id: 'nu-key' }, h('div', { class: 'rf-card-h' }, h('div', null, h('p', { class: 'eyebrow', text: 'Food search' }), h('h3', { text: 'USDA key' }))),
-      h('p', { class: 'rf-note', text: 'Search works without a key, but the shared demo key allows only a few dozen searches an hour. A free personal key from api.data.gov/signup lifts that to 1,000 an hour. It stays on this device and is removed when you sign out.' }),
-      h('div', { class: 'int-key' }, k, h('button', { class: 'tb-btn primary', type: 'button', text: 'Save key', onclick: () => { try { if (k.value.trim()) localStorage.setItem('griffin-usda-key', k.value.trim()); else localStorage.removeItem('griffin-usda-key'); } catch (e) {} k.value = ''; toast('USDA key saved on this device.'); render(); } }), cur ? h('button', { class: 'tb-btn', type: 'button', text: 'Remove', onclick: () => { try { localStorage.removeItem('griffin-usda-key'); } catch (e) {} render(); } }) : null));
-  }
-
   // ---------- wiring ----------
   document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-nv]'); if (!b) return; st.view = b.dataset.nv; render(); });
   let typing = false;
   document.addEventListener('focusin', e => { typing = !!(e.target.closest && e.target.closest('#nutrition') && /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)); });
   document.addEventListener('focusout', () => { typing = false; });
   dash.onData(() => { if (typing && st.view === 'plan') return; render(); });
-  window.addEventListener('rf-tab', render);
+  window.addEventListener('rf-tab', () => { render(); if (window.RF.top && RF.top() === 'nutrition' && catState.status === 'idle') setTimeout(() => cat('load').catch(() => {}), 1500); });
   let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (st.view === 'progress') render(); }, 200); });
   window.GriffinNutrition = { render, model, searchFoods, _st: st };
 })();
