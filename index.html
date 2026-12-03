@@ -9,18 +9,18 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Griffin">
 <meta name="theme-color" content="#ffffff">
-<meta name="griffin-build" content="build?v=1796337746">
+<meta name="griffin-build" content="build?v=1796400000">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <title>Griffin</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="tokens.css?v=1796337746">
-<link rel="stylesheet" href="app.css?v=1796337746">
-<link rel="stylesheet" href="calendar.css?v=1796337746">
-<link rel="stylesheet" href="liftplan.css?v=1796337746">
-<link rel="stylesheet" href="griffin.css?v=1796337746">
-<link rel="stylesheet" href="nutrition.css?v=1796337746">
+<link rel="stylesheet" href="tokens.css?v=1796400000">
+<link rel="stylesheet" href="app.css?v=1796400000">
+<link rel="stylesheet" href="calendar.css?v=1796400000">
+<link rel="stylesheet" href="liftplan.css?v=1796400000">
+<link rel="stylesheet" href="griffin.css?v=1796400000">
+<link rel="stylesheet" href="nutrition.css?v=1796400000">
 </head>
 <body>
 <div id="dash-root">
@@ -50,7 +50,6 @@
   <nav class="rf-nav" aria-label="Sections">
     <div class="rf-main" role="tablist" aria-label="Main">
       <button role="tab" type="button" data-top="calendar"><svg class="rf-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg><span>Calendar</span></button>
-      <button role="tab" type="button" data-top="plan"><svg class="rf-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/><rect x="3.5" y="3.5" width="17" height="17" rx="4"/></svg><span>Plan</span></button>
       <button role="tab" type="button" data-top="nutrition"><svg class="rf-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7c-1.6-2.4-6.5-2.2-7 2.6-.5 4.6 2.6 10.4 5.3 10.4 1 0 1.2-.6 1.7-.6s.7.6 1.7.6c2.7 0 5.8-5.8 5.3-10.4C18.5 4.8 13.6 4.6 12 7z"/><path d="M12 7c0-2 1-3.5 3-4"/></svg><span>Nutrition</span></button>
       <button role="tab" type="button" data-top="trends"><svg class="rf-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18l5-6 4 3 7-9"/><path d="M15 6h5v5"/></svg><span>Trends</span></button>
       <button role="tab" type="button" data-top="wellness"><svg class="rf-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7.5-4.6-7.5-10.1A4.2 4.2 0 0 1 12 7.4a4.2 4.2 0 0 1 7.5 2.5C19.5 15.4 12 20 12 20z"/></svg><span>Wellness</span></button>
@@ -67,16 +66,6 @@
   </div>
 
   <div class="cal-modal" id="cal-modal" hidden><div class="cal-sheet" id="cal-sheet" role="dialog" aria-modal="true" aria-label="Workout details"></div></div>
-
-  <section class="rf-pane" id="plan-home" hidden>
-    <div class="pl-today" id="pl-today"></div>
-    <div class="pl-acts">
-      <button type="button" class="pl-act" data-go="run-plan" data-sp="run"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="14.5" cy="4.5" r="2"/><path d="M8 21l3-6 3 3v-6l-3-1-3 3M14 12l3 2 3-1"/></svg><span>Plan a run</span></button>
-      <button type="button" class="pl-act" data-go="lift-plan" data-sp="lift"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 7v10M17.5 7v10M3.5 9.5v5M20.5 9.5v5M6.5 12h11"/></svg><span>Plan a lift</span></button>
-      <button type="button" class="pl-act" data-go="lift-log" data-sp="lift"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg><span>Log a lift</span></button>
-    </div>
-    <div class="rf-card"><div class="rf-card-h"><div><p class="eyebrow">Next 7 days</p><h3>Coming up</h3></div></div><div class="hm-list" id="pl-next"></div></div>
-  </section>
 
   <section class="rf-pane" id="nutrition" hidden>
     <div class="nu-top"><div class="seg" role="group" aria-label="Nutrition view"><button type="button" data-nv="today">Today</button><button type="button" data-nv="progress">Progress</button><button type="button" data-nv="plan">Plan</button></div></div>
@@ -126,6 +115,7 @@
         <div class="cal-nav">
           <div class="cal-seg" role="group" aria-label="Calendar view"><button id="cal-v-month" type="button" aria-pressed="true">Month</button><button id="cal-v-week" type="button" aria-pressed="false">Week</button></div>
           <button class="tb-btn" id="cal-paces-btn" type="button">Paces</button>
+          <button class="tb-btn" type="button" data-go="lift-log" data-sp="lift">Log a lift</button>
         </div>
       </div>
       <p class="rf-note" id="cal-asof">Loading your training log&hellip;</p>
@@ -430,33 +420,33 @@
   <form class="co-f" id="co-form"><textarea id="co-in" rows="1" placeholder="Ask, plan a run, or paste a workout&hellip;" aria-label="Message"></textarea><button class="tb-btn primary" type="submit">Send</button></form>
 </div>
 
-<script src="js/d3.min.js?v=1796337746"></script>
-<script src="js/config.js?v=1796337746"></script>
-<script src="js/store.js?v=1796337746"></script>
-<script src="js/cloud.js?v=1796337746"></script>
-<script src="js/ai.js?v=1796337746"></script>
-<script src="js/dash.js?v=1796337746"></script>
-<script src="js/core.js?v=1796337746"></script>
-<script src="js/calcs.js?v=1796337746"></script>
-<script src="js/calendar.js?v=1796337746"></script>
-<script src="js/trends.js?v=1796337746"></script>
-<script src="js/recap.js?v=1796337746"></script>
-<script src="js/races.js?v=1796337746"></script>
-<script src="js/log.js?v=1796337746"></script>
-<script src="js/lift.js?v=1796337746"></script>
-<script src="js/exlib.js?v=1796337746"></script>
-<script src="js/liftplan.js?v=1796337746"></script><script src="js/liftflow.js?v=1796337746"></script><script src="js/wellness.js?v=1796337746"></script><script src="js/coros.js?v=1796337746"></script>
-<script src="js/runplan.js?v=1796337746"></script>
-<script src="js/backup.js?v=1796337746"></script>
-<script src="js/setup.js?v=1796337746"></script>
-<script src="js/tiles.js?v=1796337746"></script>
-<script src="js/home.js?v=1796337746"></script>
-<script src="js/garmin.js?v=1796337746"></script>
-<script src="js/brain.js?v=1796337746"></script>
-<script src="js/coach.js?v=1796337746"></script>
-<script src="js/session.js?v=1796337746"></script>
-<script src="js/nutri-calc.js?v=1796337746"></script>
-<script src="js/nutri-import.js?v=1796337746"></script>
-<script src="js/nutrition.js?v=1796337746"></script>
+<script src="js/d3.min.js?v=1796400000"></script>
+<script src="js/config.js?v=1796400000"></script>
+<script src="js/store.js?v=1796400000"></script>
+<script src="js/cloud.js?v=1796400000"></script>
+<script src="js/ai.js?v=1796400000"></script>
+<script src="js/dash.js?v=1796400000"></script>
+<script src="js/core.js?v=1796400000"></script>
+<script src="js/calcs.js?v=1796400000"></script>
+<script src="js/calendar.js?v=1796400000"></script>
+<script src="js/trends.js?v=1796400000"></script>
+<script src="js/recap.js?v=1796400000"></script>
+<script src="js/races.js?v=1796400000"></script>
+<script src="js/log.js?v=1796400000"></script>
+<script src="js/lift.js?v=1796400000"></script>
+<script src="js/exlib.js?v=1796400000"></script>
+<script src="js/liftplan.js?v=1796400000"></script><script src="js/liftflow.js?v=1796400000"></script><script src="js/wellness.js?v=1796400000"></script><script src="js/coros.js?v=1796400000"></script>
+<script src="js/runplan.js?v=1796400000"></script>
+<script src="js/backup.js?v=1796400000"></script>
+<script src="js/setup.js?v=1796400000"></script>
+<script src="js/tiles.js?v=1796400000"></script>
+<script src="js/home.js?v=1796400000"></script>
+<script src="js/garmin.js?v=1796400000"></script>
+<script src="js/brain.js?v=1796400000"></script>
+<script src="js/coach.js?v=1796400000"></script>
+<script src="js/session.js?v=1796400000"></script>
+<script src="js/nutri-calc.js?v=1796400000"></script>
+<script src="js/nutri-import.js?v=1796400000"></script>
+<script src="js/nutrition.js?v=1796400000"></script>
 </body>
 </html>
