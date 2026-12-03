@@ -47,7 +47,7 @@
   const OWNER = 'griffin-owner';
   async function wipeDevice() {
     try { await GriffinStore.clear(); } catch (e) { console.warn('clear device data', e); }
-    Object.keys(localStorage).filter(k => k === 'griffin-settings' || k === OWNER || k.startsWith('griffin-coros')).forEach(k => localStorage.removeItem(k));
+    Object.keys(localStorage).filter(k => k === 'griffin-settings' || k === OWNER || k.startsWith('griffin-coros') || k === 'griffin-usda-key' || k === 'griffin-nutri-view').forEach(k => localStorage.removeItem(k));
   }
   async function pull(uid) {
     const owner = localStorage.getItem(OWNER), foreign = !!owner && owner !== uid;
