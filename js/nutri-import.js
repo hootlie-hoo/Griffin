@@ -119,9 +119,23 @@
         B.prefs.weekday = Object.fromEntries(Object.entries(wk).map(([k, x]) => [k, Math.round(x.kcal / avg * 1000) / 1000]));
         B.prefs.macros = { proteinPerLb: lb ? Math.round(vals[0].p / lb * 100) / 100 : 0.9, fatPct: Math.round(vals.reduce((a, x) => a + x.f * 9 / x.kcal, 0) / vals.length * 1000) / 1000 };
         B.prefs.distrib = vals.some(x => Math.abs(x.kcal - avg) > 20) ? 'custom' : 'flat';
+        // per weekday: share of the week and macro split, each adding to 100
+        const tot = vals.reduce((a, x) => a + x.kcal, 0) * 7 / vals.length;
+        B.prefs.days = Object.fromEntries(Object.entries(wk).filter(([, x]) => x.kcal).map(([k, x]) => { const p = Math.round(x.p * 4 / x.kcal * 100), f = Math.round(x.f * 9 / x.kcal * 100); return [k, { share: Math.round(x.kcal / tot * 10000) / 100, p, f, c: Math.max(0, 100 - p - f) }]; }));
         B.prefs.program = { at: last, exp: n(cur[0]['Expenditure (kcal)']), trend: lb, avg: Math.round(avg), protein: vals[0].p, fatPct: B.prefs.macros.fatPct };
         got.push('your current program (' + Math.round(avg) + ' kcal a day on average)');
       }
+    }
+    // the targets MacroFactor gave each day: every program update holds until the next one
+    if (ps.length) {
+      const WDN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+      const ups = {}; ps.forEach(o => { const u = dateOf(o['Program Update Date']); const k = n(o['Calories (kcal)']); if (!u || !k) return; (ups[u] = ups[u] || {})[o['Program Weekday']] = { kcal: k, p: n(o['Protein (g)']) || 0, c: n(o['Carbs (g)']) || 0, f: n(o['Fat (g)']) || 0 }; });
+      const us = Object.keys(ups).sort(); const last = Object.keys(B.days).sort().pop(); let nT = 0;
+      if (us.length && last) for (let d = us[0], i = 0; d <= last; d = new Date(Date.parse(d + 'T00:00:00Z') + 864e5).toISOString().slice(0, 10)) {
+        while (i + 1 < us.length && us[i + 1] <= d) i++;
+        const t = ups[us[i]][WDN[new Date(d + 'T00:00:00Z').getUTCDay()]]; if (t) { day(B, d).target = { ...t, src: 'macrofactor' }; nT++; }
+      }
+      if (nT) got.push(nT + ' days of MacroFactor targets');
     }
     return got;
   }

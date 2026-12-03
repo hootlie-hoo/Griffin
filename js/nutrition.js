@@ -4,8 +4,7 @@
   const { h, toast, today, addDays, monday, fmtD } = window.RF; const C = window.NutriCalc;
   const $ = id => document.getElementById(id);
   const MEALS = ['Breakfast', 'Lunch', 'Dinner', 'Snacks'];
-  const DIST = { flat: 'Same every day', training: 'More on training days', custom: 'Custom by weekday' };
-  const RATES = [0.1, 0.25, 0.44, 0.5, 0.75, 1.0];
+  const DIST = { flat: 'Same every day', training: 'Follow training', custom: 'Custom' };
   const st = { view: 'today', date: today(), range: 91 };
   const r0 = v => Math.round(+v || 0), r1 = v => Math.round((+v || 0) * 10) / 10;
   const fmtK = v => v == null ? '—' : r0(v).toLocaleString('en-US');
@@ -48,6 +47,15 @@
     return out;
   }
   const targetsFor = (M, d) => M.prog ? C.weekTargets(M.prog, M.P, monday(d), loads(monday(d)))[d] : null;
+  // a past day shows the target it had (stored on the day); today and later use the current plan
+  const targetOn = (M, d) => { const r = M.by.get(d); return d < today() ? (r && r.tgt) || null : targetsFor(M, d); };
+  // keep today's target on today's record, so the history of targets survives plan changes
+  let lastTg = '';
+  function storeToday(M) {
+    const T = today(); const tg = targetsFor(M, T); if (!tg) return; const key = T + JSON.stringify(tg); if (key === lastTg) return; lastTg = key;
+    const doc = dayDoc(T); const o = doc && doc.target; if (o && o.kcal === tg.kcal && o.p === tg.p && o.c === tg.c && o.f === tg.f) return;
+    const nd = { ...(doc || { items: [] }) }; delete nd.id; nd.target = { ...tg, src: 'griffin' }; saveDay(T, nd);
+  }
   const planFor = d => (dash.data('plan').data || []).filter(p => p.date === d && p.kind !== 'rest');
 
   // ---------- shell ----------
@@ -55,7 +63,7 @@
     const pane = $('nutrition'); if (!pane || pane.hidden) return;
     const D = dash.data('nday'), PR = dash.data('nprefs');
     if (D.status !== 'ok' || PR.status !== 'ok') return;
-    const M = model();
+    const M = model(); storeToday(M);
     pane.querySelectorAll('[data-nv]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.nv === st.view)));
     const body = $('nu-body'); body.replaceChildren();
     if (!days().length && !M.P.goal) body.append(welcome());
@@ -78,50 +86,98 @@
     return box;
   }
 
-  // ---------- Today ----------
+  // ---------- Today: food log (layout follows openCalory's log page, MIT) ----------
+  const LS = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } } };
+  st.logView = LS.get('griffin-nutri-log') === 'time' ? 'time' : 'meals'; st.sel = null; st.open = null;
+  const mealNow = () => { const hr = new Date().getHours(); return hr < 11 ? 'Breakfast' : hr < 15 ? 'Lunch' : hr < 21 ? 'Dinner' : 'Snacks'; };
+  const clock = t => +t > 0 ? new Date(+t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
   function todayView(body, M) {
     const d = st.date; const doc = dayDoc(d) || { date: d, items: [] }; const it = C.intake(doc) || { kcal: 0, p: 0, c: 0, f: 0, fib: 0 };
-    const tg = targetsFor(M, d);
-    const nav = h('div', { class: 'nu-dnav' },
-      h('button', { class: 'tb-btn', type: 'button', 'aria-label': 'Previous day', text: '‹', onclick: () => { st.date = addDays(st.date, -1); render(); } }),
-      h('b', { text: d === today() ? 'Today, ' + fmtD(d, '%-d %b') : fmtD(d, '%a %-d %b %Y') }),
-      h('button', { class: 'tb-btn', type: 'button', 'aria-label': 'Next day', text: '›', onclick: () => { st.date = addDays(st.date, 1); render(); } }),
-      d !== today() ? h('button', { class: 'tb-btn', type: 'button', text: 'Today', onclick: () => { st.date = today(); render(); } }) : null);
-    body.append(nav);
-    // summary
-    const left = tg ? tg.kcal - it.kcal : null; const pct = tg ? Math.min(1, it.kcal / tg.kcal) : 0; const C2 = 2 * Math.PI * 52;
-    const ring = h('div', { class: 'nu-ring', role: 'img', 'aria-label': fmtK(it.kcal) + ' of ' + (tg ? fmtK(tg.kcal) : '?') + ' kcal' });
-    ring.innerHTML = '<svg viewBox="0 0 128 128"><circle cx="64" cy="64" r="52" class="nu-ring-bg"/><circle cx="64" cy="64" r="52" class="nu-ring-fg' + (left != null && left < 0 ? ' over' : '') + '" stroke-dasharray="' + C2.toFixed(1) + '" stroke-dashoffset="' + (C2 * (1 - pct)).toFixed(1) + '" transform="rotate(-90 64 64)"/></svg>';
-    ring.append(h('div', { class: 'nu-ring-t' }, h('b', { text: left == null ? fmtK(it.kcal) : fmtK(Math.abs(left)) }), h('span', { text: left == null ? 'kcal eaten' : left >= 0 ? 'kcal left' : 'kcal over' })));
-    const bar = (lab, v, t, cls) => h('div', { class: 'nu-mac' }, h('span', { class: 'nu-mac-l', text: lab }), h('div', { class: 'nu-bar' }, h('i', { class: cls, style: 'width:' + (t ? Math.min(100, v / t * 100) : 0).toFixed(1) + '%' })), h('span', { class: 'nu-mac-v', text: r0(v) + (t ? ' / ' + r0(t) + ' g' : ' g') }));
+    const tg = targetOn(M, d); const items = (doc.items || []);
+    if (st.sel && st.sel.date !== d) st.sel = null;
+    // header: date and day switcher
+    const dIn = h('input', { type: 'date', class: 'nu-dpick', 'aria-label': 'Choose date', value: d, onchange: e => { if (e.target.value) { st.date = e.target.value; render(); } } });
+    body.append(h('div', { class: 'nu-lhead' },
+      h('div', { class: 'nu-lhead-t' }, h('label', { class: 'nu-dlab' }, h('span', { text: d === today() ? 'Today, ' + fmtD(d, '%b %-d') : fmtD(d, '%a, %b %-d') + (d.slice(0, 4) !== today().slice(0, 4) ? ' ' + d.slice(0, 4) : '') }), dIn), h('h2', { text: 'Food log' })),
+      h('div', { class: 'nu-lhead-b' },
+        d !== today() ? h('button', { class: 'nu-pill', type: 'button', text: 'Today', onclick: () => { st.date = today(); render(); } }) : null,
+        h('button', { class: 'nu-circ', type: 'button', 'aria-label': 'Previous day', text: '‹', onclick: () => { st.date = addDays(st.date, -1); render(); } }),
+        h('button', { class: 'nu-circ', type: 'button', 'aria-label': 'Next day', text: '›', onclick: () => { st.date = addDays(st.date, 1); render(); } }))));
+    const grid = h('div', { class: 'nu-log' }); body.append(grid);
+    // left: what's eaten against the day's target
+    const left = tg ? r0(tg.kcal - it.kcal) : null;
+    const meter = (lab, v, t, cls) => h('div', { class: 'nu-m ' + cls }, h('span', { class: 'nu-m-l', text: lab }), h('span', { class: 'nu-m-v' }, h('b', { text: r0(v) }), t ? h('small', { text: '/' + r0(t) + 'g' }) : h('small', { text: 'g' })), h('div', { class: 'nu-bar' }, h('i', { class: cls, style: 'width:' + (t ? Math.min(100, v / t * 100) : 0).toFixed(1) + '%' })));
     const pl = planFor(d); const plTxt = pl.map(p => (p.title || (p.kind === 'lift' ? 'Lift' : 'Run')) + (+p.planned_mi ? ' ' + r1(p.planned_mi) + ' mi' : '')).join(', ');
-    const tgAvg = M.prog ? M.prog.avg : null;
-    const train = tg && tgAvg && M.P.distrib !== 'flat' && Math.abs(tg.kcal - tgAvg) >= 20 ? (tg.kcal > tgAvg ? '+' : '−') + Math.abs(tg.kcal - tgAvg) + ' kcal vs your daily average' : '';
-    body.append(h('div', { class: 'rf-card nu-sum' }, ring,
-      h('div', { class: 'nu-sum-r' },
-        h('p', { class: 'eyebrow', text: 'Eaten / target' }), h('div', { class: 'nu-big' }, fmtK(it.kcal), h('small', { text: tg ? ' / ' + fmtK(tg.kcal) + ' kcal' : ' kcal' })),
-        bar('Protein', it.p, tg && tg.p, 'p'), bar('Carbs', it.c, tg && tg.c, 'c'), bar('Fat', it.f, tg && tg.f, 'f'),
-        h('p', { class: 'rf-note', text: 'Fiber ' + r0(it.fib) + ' g' + (doc.intake && !(doc.items || []).length ? ' · imported total (' + (doc.intake.src || 'import') + ')' : '') }),
-        !tg ? h('p', { class: 'rf-note', text: 'Set a goal under Plan to get daily targets.' }) : null)));
-    if (plTxt || train) body.append(h('div', { class: 'nu-train' }, plTxt ? h('b', { text: plTxt }) : null, train ? h('span', { text: (plTxt ? ' · ' : 'Target ') + train }) : null));
-    // weigh-in
+    const tgAvg = M.prog ? M.prog.avg : null; const diffK = tg && tgAvg ? tg.kcal - tgAvg : 0;
     const r = M.by.get(d); const wIn = h('input', { type: 'number', step: '0.1', inputmode: 'decimal', id: 'nu-w', 'aria-label': 'Weight in lb', placeholder: 'lb', value: doc.weight != null ? String(doc.weight) : '' });
-    body.append(h('div', { class: 'rf-card nu-weigh' }, h('div', null, h('p', { class: 'eyebrow', text: 'Weigh-in' }), h('span', { class: 'nu-trend', text: r && r.trend ? 'Trend ' + r1(r.trend) + ' lb' : 'Weigh in most mornings for a steady trend.' })),
-      h('div', { class: 'gf-row' }, wIn, h('button', { class: 'tb-btn primary', type: 'button', text: 'Save', onclick: async () => { const v = +wIn.value; const nd = { ...(dayDoc(d) || { items: [] }) }; delete nd.id; if (v > 0) { nd.weight = r1(v); nd.weight_src = 'griffin'; } else delete nd.weight; await saveDay(d, nd); toast(v > 0 ? 'Weight saved.' : 'Weight cleared.'); } }))));
-    // meals
-    const items = (doc.items || []);
-    const wrap = h('div', { class: 'nu-meals' });
-    MEALS.forEach(m => {
+    grid.append(h('aside', { class: 'nu-aside' },
+      h('div', { class: 'rf-card nu-cons' },
+        h('div', { class: 'nu-cons-h' }, h('div', null, h('span', { class: 'nu-cap', text: 'Daily consumed' }), h('div', { class: 'nu-big' }, fmtK(it.kcal), h('small', { text: tg ? ' / ' + fmtK(tg.kcal) + ' kcal' : ' kcal' }))),
+          left != null ? h('span', { class: 'nu-left' + (left < 0 ? ' over' : ''), text: left < 0 ? '+' + fmtK(-left) + ' over' : fmtK(left) + ' left' }) : null),
+        h('div', { class: 'nu-bar nu-bar-k' }, h('i', { class: 'k' + (left != null && left < 0 ? ' over' : ''), style: 'width:' + (tg ? Math.min(100, it.kcal / tg.kcal * 100) : 0).toFixed(1) + '%' })),
+        h('div', { class: 'nu-ms' }, meter('Protein', it.p, tg && tg.p, 'p'), meter('Carbs', it.c, tg && tg.c, 'c'), meter('Fat', it.f, tg && tg.f, 'f')),
+        h('div', { class: 'nu-fib' }, h('span', { text: 'Fiber' }), h('b', { text: r0(it.fib) + 'g' })),
+        doc.intake && !items.length ? h('p', { class: 'rf-note', text: 'Imported total (' + (doc.intake.src || 'import') + '). Logging food here replaces it for this day.' }) : null,
+        !tg ? h('p', { class: 'rf-note', text: 'Set a goal under Plan to get daily targets.' }) : null),
+      plTxt || Math.abs(diffK) >= 20 ? h('div', { class: 'nu-train' }, plTxt ? h('b', { text: plTxt }) : null, Math.abs(diffK) >= 20 ? h('span', { text: (plTxt ? ' · ' : 'Target ') + (diffK > 0 ? '+' : '−') + Math.abs(diffK) + ' kcal vs your daily average' }) : null) : null,
+      h('div', { class: 'rf-card nu-weigh' }, h('div', null, h('span', { class: 'nu-cap', text: 'Weigh-in' }), h('span', { class: 'nu-trend', text: r && r.trend ? 'Trend ' + r1(r.trend) + ' lb' : 'Weigh in most mornings.' })),
+        h('div', { class: 'gf-row' }, wIn, h('button', { class: 'tb-btn primary', type: 'button', text: 'Save', onclick: async () => { const v = +wIn.value; const nd = { ...(dayDoc(d) || { items: [] }) }; delete nd.id; if (v > 0) { nd.weight = r1(v); nd.weight_src = 'griffin'; } else delete nd.weight; await saveDay(d, nd); toast(v > 0 ? 'Weight saved.' : 'Weight cleared.'); } })))));
+    // right: logged entries
+    const sec = h('section', { class: 'nu-entries', 'aria-labelledby': 'nu-ent-h' }); grid.append(sec);
+    const prev = dayDoc(addDays(d, -1)); const prevN = prev ? (prev.items || []).length : 0; const sel = st.sel;
+    const seg = h('div', { class: 'nu-seg', role: 'group', 'aria-label': 'Group entries' }, [['meals', 'Meals'], ['time', 'Timeline']].map(([k, l]) => h('button', { type: 'button', text: l, 'aria-pressed': String(st.logView === k), onclick: () => { st.logView = k; LS.set('griffin-nutri-log', k); render(); } })));
+    sec.append(h('div', { class: 'nu-ent-h' },
+      h('div', { class: 'nu-ent-t' }, h('h3', { id: 'nu-ent-h', text: 'Logged entries' }), items.length ? h('span', { text: items.length + (items.length === 1 ? ' item' : ' items') }) : null),
+      h('div', { class: 'nu-acts' }, seg,
+        items.length ? h('button', { class: 'nu-pill', type: 'button', 'aria-pressed': String(!!sel), text: sel ? 'Cancel' : 'Select', onclick: () => { st.sel = sel ? null : { date: d, ids: new Set() }; render(); } }) : null,
+        !sel ? h('button', { class: 'nu-pill', type: 'button', text: 'Copy from date', onclick: () => copyFrom(d) }) : null,
+        !sel && prevN ? h('button', { class: 'nu-pill', type: 'button', text: 'Copy yesterday (' + prevN + ')', onclick: async () => { await addItems(d, prev.items.map(x => ({ ...x }))); toast('Copied ' + prevN + ' items from yesterday.'); } }) : null,
+        !sel ? h('button', { class: 'nu-pill solid', type: 'button', text: '+ Add', 'data-add': '1', onclick: () => openAdd(d, mealNow()) }) : null)));
+    if (!items.length && st.logView !== 'meals') {
+      sec.append(h('div', { class: 'rf-card nu-empty' }, h('b', { text: 'No entries logged yet' }), h('p', { class: 'rf-note', text: 'Search the food library, type a barcode, or copy a day you already logged.' }),
+        h('div', { class: 'gf-row' }, h('button', { class: 'nu-pill solid', type: 'button', text: '+ Log food', onclick: () => openAdd(d, mealNow()) }))));
+      return;
+    }
+    const row = x => {
+      const on = sel && sel.ids.has(x.id); const open = !sel && st.open === x.id;
+      const li = h('li', { class: 'nu-row' + (on ? ' on' : '') + (open ? ' open' : '') });
+      const main = h('div', { class: 'nu-row-m' },
+        sel ? h('input', { type: 'checkbox', checked: on, 'aria-label': 'Select ' + x.name, onchange: () => { on ? sel.ids.delete(x.id) : sel.ids.add(x.id); render(); } }) : null,
+        h('button', { class: 'nu-row-b', type: 'button', 'aria-expanded': sel ? null : String(open), onclick: () => { if (sel) { on ? sel.ids.delete(x.id) : sel.ids.add(x.id); } else st.open = open ? null : x.id; render(); } },
+          h('span', { class: 'nu-row-n', text: x.name }),
+          h('span', { class: 'nu-row-s' }, h('span', { text: [portionText(x), clock(x.t)].filter(Boolean).join(' · ') }), st.logView === 'time' ? h('span', { class: 'nu-mpill', text: x.meal || 'Snacks' }) : null)),
+        h('span', { class: 'nu-row-k' }, h('b', { text: fmtK(x.kcal) + ' kcal' }), h('small', null, h('span', { class: 'p', text: r0(x.p) + 'P' }), ' · ', h('span', { class: 'c', text: r0(x.c) + 'C' }), ' · ', h('span', { class: 'f', text: r0(x.f) + 'F' }))),
+        !sel ? h('button', { class: 'nu-trash', type: 'button', 'aria-label': 'Delete ' + x.name, onclick: async () => { await removeItem(d, x.id); toast('Deleted ' + x.name + '.'); } }, trashIco()) : null);
+      li.append(main);
+      if (open) li.append(h('div', { class: 'nu-row-x' },
+        h('span', null, 'Fiber ', h('b', { text: r1(x.fib) + 'g' }), x.g && x.unit !== 'g' ? ' · ' + r0(x.g) + ' g' : '', x.brand ? ' · ' + x.brand : '', ' · ', h('em', { text: srcName(x) })),
+        h('span', { class: 'gf-row' }, h('button', { class: 'nu-pill', type: 'button', text: 'Edit', onclick: () => openEdit(d, x) }), h('button', { class: 'nu-pill', type: 'button', text: 'Log again', onclick: async () => { const y = { ...x }; delete y.id; await addItems(d, [y]); toast('Logged ' + x.name + ' again.'); } }))));
+      return li;
+    };
+    if (st.logView === 'time') sec.append(h('ul', { class: 'rf-card nu-rows' }, items.slice().sort((a, b) => (b.t || 0) - (a.t || 0)).map(row)));
+    else MEALS.forEach(m => {
       const mi = items.filter(x => (x.meal || 'Snacks') === m); const k = mi.reduce((a, x) => a + (+x.kcal || 0), 0);
-      wrap.append(h('div', { class: 'rf-card nu-meal' },
-        h('div', { class: 'nu-meal-h' }, h('h3', { text: m }), h('span', { class: 'nu-k', text: mi.length ? fmtK(k) + ' kcal' : '' }), h('button', { class: 'tb-btn', type: 'button', text: '+ Add', onclick: () => openAdd(d, m) })),
-        mi.length ? h('div', { class: 'nu-items' }, mi.map(x => h('button', { class: 'nu-item', type: 'button', onclick: () => openEdit(d, x) }, h('span', { class: 'nu-in' }, h('b', { text: x.name }), h('small', { text: portionText(x) + ' · P ' + r0(x.p) + ' C ' + r0(x.c) + ' F ' + r0(x.f) })), h('span', { class: 'nu-k', text: fmtK(x.kcal) })))) : null));
+      sec.append(h('div', { class: 'rf-card nu-meal', 'data-meal': m }, h('div', { class: 'nu-meal-h' }, h('h4', { text: m }), h('span', { class: 'nu-k', text: mi.length ? fmtK(k) + ' kcal' : '' }), !sel ? h('button', { class: 'nu-circ sm', type: 'button', 'aria-label': 'Add to ' + m, text: '+', onclick: () => openAdd(d, m) }) : null),
+        mi.length ? h('ul', { class: 'nu-rows' }, mi.map(row)) : null));
     });
-    body.append(wrap);
-    const prev = dayDoc(addDays(d, -1));
-    body.append(h('div', { class: 'gf-row nu-foot' },
-      prev && (prev.items || []).length ? h('button', { class: 'tb-btn', type: 'button', text: 'Copy yesterday\'s food', onclick: async () => { const nd = { ...(dayDoc(d) || {}) }; delete nd.id; nd.items = [...(nd.items || []), ...prev.items.map(x => ({ ...x, id: newId(), t: Date.now() }))]; delete nd.intake; await saveDay(d, nd); toast('Copied ' + prev.items.length + ' items.'); } }) : null,
-      doc.intake && !items.length ? h('span', { class: 'rf-note', text: 'Logging food here replaces the imported total for this day.' }) : null));
+    if (sel && sel.ids.size) {
+      const picked = items.filter(x => sel.ids.has(x.id)); const to = h('input', { type: 'date', 'aria-label': 'Copy to date', value: addDays(d, 1) });
+      sec.append(h('div', { class: 'nu-selbar', role: 'region', 'aria-label': 'Selected entries' },
+        h('b', { text: picked.length + ' selected · ' + fmtK(picked.reduce((a, x) => a + (+x.kcal || 0), 0)) + ' kcal' }),
+        h('span', { class: 'gf-row' }, to, h('button', { class: 'nu-pill solid', type: 'button', text: 'Copy to date', onclick: async () => { if (!to.value) return; await addItems(to.value, picked.map(x => ({ ...x }))); toast('Copied ' + picked.length + ' to ' + fmtD(to.value, '%a %-d %b') + '.'); st.sel = null; render(); } }),
+          h('button', { class: 'nu-pill', type: 'button', text: 'Delete selected', onclick: async () => { const nd = cur(d); nd.items = nd.items.filter(x => !sel.ids.has(x.id)); st.sel = null; await saveDay(d, nd); toast('Deleted ' + picked.length + ' entries.'); } }))));
+    }
+  }
+  const SRCN = { catalog: 'Food library', off: 'Open Food Facts', ai: 'AI estimate', import: 'Imported', usda: 'USDA' };
+  const srcName = x => x.unit === 'quick' ? 'Quick add' : (SRCN[x.src] || 'My food');
+  function trashIco() { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>'; return s; }
+  function copyFrom(d) {
+    const from = h('input', { type: 'date', id: 'nu-cfrom', 'aria-label': 'Copy from', value: addDays(d, -1), max: today() });
+    const info = h('p', { class: 'rf-note', role: 'status' }); const go = h('button', { class: 'tb-btn primary', type: 'button', text: 'Copy' });
+    const upd = () => { const x = dayDoc(from.value); const n = x ? (x.items || []).length : 0; info.textContent = n ? n + ' items, ' + fmtK((x.items || []).reduce((a, y) => a + (+y.kcal || 0), 0)) + ' kcal' : 'No food logged on that day.'; go.disabled = !n; };
+    from.addEventListener('change', upd);
+    go.onclick = async () => { const x = dayDoc(from.value); if (!x || !(x.items || []).length) return; await addItems(d, x.items.map(y => ({ ...y }))); toast('Copied ' + x.items.length + ' items.'); closeModal(); };
+    shell('Copy food to ' + fmtD(d, '%a %-d %b'), [h('div', { class: 'nu-add' }, h('label', { class: 'gf-f' }, 'From', from), info, h('div', { class: 'gf-row' }, go))]); upd();
   }
   const portionText = x => x.unit === 'quick' ? 'Quick add' : (r1(x.qty) + ' ' + x.unit + (x.unit !== 'g' && x.g ? ' (' + r0(x.g) + ' g)' : ''));
 
@@ -269,7 +325,7 @@
     if (!pr) { body.append(h('div', { class: 'rf-card' }, h('p', { class: 'rf-note', text: 'Weigh in a few times (Today) or import your history (Plan) to see progress.' }))); return; }
     const kp = (lab, val, det, cls) => h('div', { class: 'rf-kpi' }, h('span', { class: 'lab', text: lab }), h('span', { class: 'val', text: val }), h('span', { class: 'det' + (cls ? ' ' + cls : ''), text: det }));
     const wk7 = M.rows.slice(-7).filter(r => r.kcal != null); const avg7 = wk7.length ? wk7.reduce((a, r) => a + r.kcal, 0) / wk7.length : null;
-    const tgts = M.rows.slice(-7).map(r => targetsFor(M, r.date)).filter(Boolean); const tg7 = tgts.length ? tgts.reduce((a, t) => a + t.kcal, 0) / tgts.length : null;
+    const tgts = M.rows.slice(-7).map(r => targetOn(M, r.date)).filter(Boolean); const tg7 = tgts.length ? tgts.reduce((a, t) => a + t.kcal, 0) / tgts.length : null;
     const goodDir = v => !g || g.kind === 'maintain' ? '' : ((g.kind === 'gain') === (v > 0) ? 'up' : 'down');
     body.append(h('div', { class: 'rf-kpis' },
       kp('Trend weight', r1(pr.trend) + ' lb', pr.d7 != null ? sgn(pr.d7) + ' lb in 7 days' + (pr.scale ? ' · scale ' + r1(pr.scale) : '') : '', pr.d7 != null ? goodDir(pr.d7) : ''),
@@ -282,7 +338,7 @@
     const wl = h('div', { class: 'rf-legend' }); const el = h('div', { class: 'rf-legend' });
     body.append(h('div', { class: 'rf-card' }, h('div', { class: 'rf-card-h' }, h('div', null, h('p', { class: 'eyebrow', text: 'Weight' }), h('h3', { text: g && g.kind !== 'maintain' && pr.etaNow ? 'At this pace you reach ' + r1(g.goalLb) + ' lb around ' + fmtD(pr.etaNow, '%-d %b') : 'Scale and trend weight' })), rng), wl, wc));
     body.append(h('div', { class: 'rf-card' }, h('div', { class: 'rf-card-h' }, h('div', null, h('p', { class: 'eyebrow', text: 'Energy' }), h('h3', { text: 'Expenditure and intake' }))), el, ec,
-      h('details', { class: 'rf-how' }, h('summary', { text: 'How expenditure is estimated' }), h('p', { class: 'rf-note', text: 'Each day Griffin takes your average intake over the last five weeks and subtracts the energy that went into or came out of body weight (trend weight change × 2,500 kcal per lb). The estimate moves 1.5% of the way toward that each day, so it changes slowly and steadily. It needs at least 10 logged days in the window; otherwise it holds. These settings were tuned so that, from the same food and weigh-ins, Griffin reproduces MacroFactor\'s expenditure within about 35 kcal. Imported MacroFactor values are used as-is for the days they cover, and Griffin continues from the last one.' }))));
+      h('details', { class: 'rf-how' }, h('summary', { text: 'How expenditure is estimated' }), h('p', { class: 'rf-note', text: 'Each day Griffin takes your average intake over the last five weeks and subtracts the energy that went into or came out of body weight (trend weight change × 2,500 kcal per lb). The estimate moves 1.5% of the way toward that each day, so it changes slowly and steadily. It needs at least 10 logged days in the window; otherwise it holds. These settings were tuned so that, from the same food and weigh-ins, Griffin reproduces MacroFactor\'s expenditure within about 35 kcal. Imported MacroFactor values are used as-is for the days they cover, and Griffin continues from the last one. MacroFactor starts every new account from a generic estimate and raises it over its first weeks, so the drop in October is MacroFactor starting up, not a change in you. The target line shows the target each day actually had, from MacroFactor\'s program history when imported and from Griffin after that.' }))));
     requestAnimationFrame(() => { drawWeight(wc, wl, M); drawEnergy(ec, el, M); });
     body.append(weeklyTable(M));
   }
@@ -321,7 +377,7 @@
     el.replaceChildren(); const [a, b] = win(M); const rows = M.rows.filter(r => r.date >= a && r.date <= b); if (!rows.length) return;
     const W = Math.max(300, el.clientWidth || 640), H = 240, m = { l: 46, r: 14, t: 12, b: 26 };
     const roll = rows.map((r, i) => { const w = rows.slice(Math.max(0, i - 6), i + 1).filter(z => z.kcal != null); return { date: r.date, v: w.length >= 3 ? w.reduce((s, z) => s + z.kcal, 0) / w.length : null }; });
-    const tg = M.prog ? rows.filter(r => r.date >= M.prog.at).map(r => ({ date: r.date, v: (targetsFor(M, r.date) || {}).kcal })) : [];
+    const tg = rows.map(r => { const t = targetOn(M, r.date); return { date: r.date, v: t ? t.kcal : null }; }); const tgOn = tg.some(t => t.v != null);
     const vals = [...rows.map(r => r.kcal), ...rows.map(r => r.exp), ...tg.map(t => t.v)].filter(v => v != null); if (!vals.length) return;
     const x = d3.scaleUtc().domain([tt(a), tt(b)]).range([m.l, W - m.r]); const y = d3.scaleLinear().domain([Math.min(1500, d3.min(vals)), d3.max(vals) * 1.05]).nice(4).range([H - m.b, m.t]);
     const svg = d3.select(el).append('svg').attr('viewBox', `0 0 ${W} ${H}`).attr('width', '100%').attr('height', H).attr('class', 'nu-svg');
@@ -329,8 +385,8 @@
     const bw = Math.max(1, (W - m.l - m.r) / Math.max(1, C.diff(a, b)) - 1);
     svg.append('g').selectAll('rect').data(rows.filter(r => r.kcal != null)).join('rect').attr('x', r => x(tt(r.date)) - bw / 2).attr('width', bw).attr('y', r => y(r.kcal)).attr('height', r => y.range()[0] - y(r.kcal)).attr('class', 'nu-ibar');
     const line = (pts, cls, curve) => svg.append('path').attr('class', cls).attr('d', d3.line().defined(p => p.v != null).curve(curve || d3.curveMonotoneX).x(p => x(tt(p.date))).y(p => y(p.v))(pts));
-    line(roll, 'nu-roll'); line(rows.map(r => ({ date: r.date, v: r.exp })), 'nu-exp'); if (tg.length) line(tg, 'nu-tgt', d3.curveStepAfter);
-    RF.legend(lg, [['Expenditure', 'var(--gr)'], ['Intake, 7-day average', 'var(--c2)'], ['Daily intake', 'var(--cds-chart-muted)']].concat(tg.length ? [['Target', 'var(--color-ok)']] : []));
+    line(roll, 'nu-roll'); line(rows.map(r => ({ date: r.date, v: r.exp })), 'nu-exp'); if (tgOn) line(tg, 'nu-tgt', d3.curveStepAfter);
+    RF.legend(lg, [['Expenditure', 'var(--gr)'], ['Intake, 7-day average', 'var(--c2)'], ['Daily intake', 'var(--cds-chart-muted)']].concat(tgOn ? [['Target (as set each day)', 'var(--color-ok)']] : []));
   }
   function weeklyTable(M) {
     const wk = new Map(); M.rows.forEach(r => { const k = monday(r.date); const o = wk.get(k) || { k, kc: [], ex: [], t0: null, t1: null }; if (r.kcal != null) o.kc.push(r.kcal); if (r.exp) o.ex.push(r.exp); if (r.trend != null) { if (o.t0 == null) o.t0 = r.trend; o.t1 = r.trend; } wk.set(k, o); });
@@ -340,65 +396,143 @@
       h('div', { class: 'rf-tbl-wrap' }, h('table', null, h('thead', null, h('tr', null, h('th', { text: 'Week of' }), h('th', { class: 'num', text: 'Intake' }), h('th', { class: 'num', text: 'Expenditure' }), h('th', { class: 'num', text: 'Balance' }), h('th', { class: 'num', text: 'Trend lb' }), h('th', { class: 'num', text: 'Logged' }))), body)));
   }
 
-  // ---------- Plan ----------
+  // ---------- Plan (weekly targets editor follows openCalory's goals form, MIT) ----------
+  const RATE_M = { pct: ['% of body weight a week', [0.1, 0.25, 0.44, 0.5, 0.75, 1]], lb: ['lb a week', [0.25, 0.5, 0.75, 1, 1.5]], kcal: ['kcal a day', [100, 150, 250, 350, 500]] };
+  const MAC = [['p', 'Protein', 4], ['c', 'Carbs', 4], ['f', 'Fat', 9]];
+  // keep a day's macro split at 100%: the edited field holds, carbs (or fat, when carbs is edited) takes up the rest
+  function split100(s, k, v) {
+    const o = { p: +s.p || 0, c: +s.c || 0, f: +s.f || 0 }; o[k] = Math.max(0, Math.min(100, Math.round(+v || 0)));
+    const absorb = k === 'c' ? 'f' : 'c'; const other = ['p', 'c', 'f'].find(x => x !== k && x !== absorb);
+    o[absorb] = 100 - o[k] - o[other]; if (o[absorb] < 0) { o[other] = 100 - o[k]; o[absorb] = 0; }
+    return o;
+  }
+  // set one weekday's share of the week; the other days scale so the 7 still add to 100%
+  function share100(days, w, share) {
+    const s = Math.max(1, Math.min(60, +share || 0)); const rest = C.WD.filter(x => x !== w); const was = rest.reduce((a, x) => a + days[x].share, 0) || 1;
+    const out = {}; C.WD.forEach(x => { out[x] = { ...days[x], share: x === w ? s : days[x].share * (100 - s) / was }; }); return out;
+  }
   function planView(body, M) {
-    const P = M.P; const g = P.goal || { kind: 'maintain', ratePct: 0.25 }; const mac = P.macros || {}; const pf = P.profile || {};
+    const P = M.P; const g = P.goal || { kind: 'maintain' }; const mac = P.macros || {}; const pf = P.profile || {};
     const F = (lab, el, note) => h('label', { class: 'gf-f' }, lab, el, note ? h('small', { text: note }) : null);
     const sel = (id, opts, v) => h('select', { id }, opts.map(([k, l]) => h('option', { value: String(k), text: l, selected: String(k) === String(v) })));
     const inp = (id, v, ph, step) => h('input', { id, type: 'number', step: step || 'any', inputmode: 'decimal', value: v == null ? '' : String(v), placeholder: ph || '' });
     const lb = M.lb || g.startLb || 0;
-    const rateOpts = RATES.map(r => [r, r + '% a week' + (lb ? ' (' + r1(r / 100 * lb) + ' lb)' : '')]);
-    const summary = h('p', { class: 'nu-plan-sum', role: 'status' });
-    const goalCard = h('div', { class: 'rf-card' }, h('div', { class: 'rf-card-h' }, h('div', null, h('p', { class: 'eyebrow', text: 'Goal' }), h('h3', { text: 'Weight goal' }))),
-      h('div', { class: 'gf-grid' }, F('Direction', sel('np-kind', [['lose', 'Lose weight'], ['maintain', 'Maintain'], ['gain', 'Gain weight']], g.kind)), F('Goal weight (lb)', inp('np-goal', g.goalLb, lb ? r1(lb) : '')), F('Rate', sel('np-rate', rateOpts, RATES.includes(+g.ratePct) ? g.ratePct : 0.25), 'Gains are sized at 1,700 kcal per lb and cuts at 3,500, so a slower gain stays leaner and a slower cut keeps more muscle.'), F('Started', h('input', { id: 'np-start', type: 'date', value: g.start || today() }), 'Starting weight ' + (g.startLb ? r1(g.startLb) + ' lb' : 'is your trend on this day'))),
-      summary);
+    const rm = g.rateMode || 'pct'; const rv = rm === 'lb' ? g.rateLb : rm === 'kcal' ? g.rateKcal : (g.ratePct != null ? g.ratePct : 0.25);
+    // draft of the weekly layout, edited in place
+    const dr = { distrib: P.distrib || 'flat', days: null, pick: C.wdOf(today()) };
+    const hero = h('div', { class: 'rf-card nu-phero', role: 'status' });
+    const rateV = inp('np-rate-v', rv, '', 'any'); const rateM = sel('np-rate-m', Object.entries(RATE_M).map(([k, [l]]) => [k, l]), rm);
+    const chips = h('div', { class: 'chips nu-rchips' }); const eq = h('small', { class: 'nu-eq' });
+    const goalCard = h('div', { class: 'rf-card' }, h('div', { class: 'rf-card-h' }, h('div', null, h('p', { class: 'eyebrow', text: 'Goal' }), h('h3', { text: 'Weight goal and rate' }))),
+      h('div', { class: 'gf-grid' }, F('Direction', sel('np-kind', [['lose', 'Lose weight'], ['maintain', 'Maintain'], ['gain', 'Gain weight']], g.kind)), F('Goal weight (lb)', inp('np-goal', g.goalLb, lb ? r1(lb) : '')), F('Started', h('input', { id: 'np-start', type: 'date', value: g.start || today() }), 'Starting weight ' + (g.startLb ? r1(g.startLb) + ' lb' : 'is your trend on this day'))),
+      h('div', { class: 'nu-rate' }, h('span', { class: 'nu-cap', text: 'Rate' }), h('div', { class: 'gf-row' }, rateV, rateM), chips, eq),
+      h('div', { class: 'gf-grid' }, F('Energy per lb of change (kcal)', inp('np-kpl', g.kcalPerLb, '', '50'), 'Leave blank for 1,700 on a gain (part of a gain is water, glycogen and muscle) or 3,500 on a cut. Only used when the rate is in % or lb.')));
+    const bars = h('div', { class: 'nu-sbars', role: 'img' }); const tbl = h('div', { class: 'nu-dtbl' }); const wkNote = h('p', { class: 'rf-note' });
+    const dseg = h('div', { class: 'nu-seg', role: 'group', 'aria-label': 'Spread across the week' }, Object.entries(DIST).map(([k, l]) => h('button', { type: 'button', 'data-dist': k, text: l, onclick: () => { dr.distrib = k; upd(); } })));
+    const weekCard = h('div', { class: 'rf-card' }, h('div', { class: 'rf-card-h' }, h('div', null, h('p', { class: 'eyebrow', text: 'This week' }), h('h3', { text: 'Daily targets' })), dseg), bars,
+      h('div', { class: 'rf-legend nu-mleg' }, MAC.map(([k, l]) => h('span', { class: k, text: l }))), wkNote, tbl);
     const progCard = h('div', { class: 'rf-card' }, h('div', { class: 'rf-card-h' }, h('div', null, h('p', { class: 'eyebrow', text: 'Targets' }), h('h3', { text: 'How targets are set' }))),
-      h('div', { class: 'gf-grid' }, F('Mode', sel('np-mode', [['coached', 'Coached: adapts weekly'], ['manual', 'Manual: fixed targets']], P.mode || 'coached')), F('Protein (g per lb)', inp('np-prot', mac.proteinPerLb != null ? mac.proteinPerLb : 0.9, '0.9', '0.05')), F('Fat (% of calories)', inp('np-fat', mac.fatPct != null ? Math.round(mac.fatPct * 100) : 27, '27', '1')), F('Spread across the week', sel('np-dist', Object.entries(DIST), P.distrib || 'flat')), F('Check-in day', sel('np-ci', C.WD.map(w => [w, w]), P.checkin || 'Sun'))),
-      h('div', { class: 'gf-grid', id: 'np-manual' }, F('Calories', inp('np-mk', (P.manual || {}).kcal, 'kcal')), F('Protein (g)', inp('np-mp', (P.manual || {}).p)), F('Fat (g)', inp('np-mf', (P.manual || {}).f))),
-      h('div', { class: 'nu-wd', id: 'np-wd' }, C.WD.map(w => F(w, inp('np-wd-' + w, P.weekday && P.weekday[w] != null ? P.weekday[w] : 1, '1', '0.01')))),
-      h('p', { class: 'rf-note', id: 'np-dist-note' }));
-    const weekBox = h('div', { class: 'nu-week', id: 'np-week' });
-    const weekCard = h('div', { class: 'rf-card' }, h('div', { class: 'rf-card-h' }, h('div', null, h('p', { class: 'eyebrow', text: 'This week' }), h('h3', { text: 'Daily targets with these settings' }))), weekBox);
+      h('div', { class: 'gf-grid' }, F('Mode', sel('np-mode', [['coached', 'Coached: adapts weekly'], ['manual', 'Manual: fixed calories']], P.mode || 'coached')), F('Check-in day', sel('np-ci', C.WD.map(w => [w, w]), P.checkin || 'Sun')), F('Protein (g per lb)', inp('np-prot', mac.proteinPerLb != null ? mac.proteinPerLb : 0.9, '0.9', '0.05')), F('Fat (% of calories)', inp('np-fat', mac.fatPct != null ? Math.round(mac.fatPct * 100) : 27, '27', '1'))),
+      h('p', { class: 'rf-note', id: 'np-base' }),
+      h('div', { class: 'gf-grid', id: 'np-manual' }, F('Calories a day', inp('np-mk', (P.manual || {}).kcal, 'kcal')), F('Protein (g)', inp('np-mp', (P.manual || {}).p)), F('Fat (g)', inp('np-mf', (P.manual || {}).f))));
     const profCard = h('div', { class: 'rf-card' }, h('div', { class: 'rf-card-h' }, h('div', null, h('p', { class: 'eyebrow', text: 'Starting estimate' }), h('h3', { text: 'Profile' }))),
       h('p', { class: 'rf-note', text: 'Used only to estimate expenditure before Griffin has enough logged days and weigh-ins. After that your data takes over.' }),
       h('div', { class: 'gf-grid' }, F('Sex', sel('np-sex', [['Male', 'Male'], ['Female', 'Female']], pf.sex || 'Male')), F('Birthday', h('input', { id: 'np-birth', type: 'date', value: pf.birth || '' })), F('Height (in)', inp('np-h', pf.heightIn, '70')), F('Activity outside training', sel('np-act', [[1.35, 'Mostly sitting'], [1.55, 'Some walking'], [1.75, 'On my feet'], [1.95, 'Very active']], pf.activity || 1.55)), F('Known expenditure (kcal)', inp('np-seed', P.seedExp, 'optional'), 'From another app, if you have one.')));
-    const saveRow = h('div', { class: 'gf-row nu-save' }, h('button', { class: 'tb-btn primary', type: 'button', text: 'Save plan', onclick: () => savePlan(M) }), h('span', { class: 'rf-note', id: 'np-msg', role: 'status' }));
-    body.append(goalCard, progCard, weekCard, profCard, saveRow, importCard());
-    const upd = () => {
-      const D = readPlan(M); const mode = D.mode; $('np-manual').hidden = mode !== 'manual'; $('np-wd').hidden = D.distrib !== 'custom' || mode === 'manual';
-      $('np-dist-note').textContent = D.distrib === 'training' ? 'Adds about 7 kcal per training minute above your weekly average (from your planned runs and lifts), all as carbs. The weekly total stays the same.' : D.distrib === 'custom' ? 'Each weekday\'s share of your weekly calories. 1 is an average day; 1.1 is 10% more.' : '';
-      const gk = D.goal.kind; ['np-goal', 'np-rate'].forEach(id => { $(id).disabled = gk === 'maintain'; });
-      if (!M.E || !M.lb) { summary.textContent = 'Import history or weigh in and log a few days so Griffin can estimate your expenditure.'; weekBox.replaceChildren(); return; }
-      const prog = C.program(D, M.E, M.lb, today()); const wkT = C.weekTargets(prog, D, monday(today()), loads(monday(today())));
-      const perWk = C.lbPerWeek(D.goal, M.lb); const left = D.goal.goalLb ? D.goal.goalLb - M.lb : 0; const eta = perWk && left && Math.sign(perWk) === Math.sign(left) ? addDays(today(), Math.ceil(Math.abs(left / perWk) * 7)) : null;
-      summary.textContent = 'Expenditure ' + fmtK(M.E) + ' kcal. ' + (gk === 'maintain' ? 'Maintaining' : (gk === 'gain' ? 'Gaining ' : 'Losing ') + r1(Math.abs(perWk)) + ' lb a week') + ' means about ' + fmtK(prog.avg) + ' kcal a day on average, ' + prog.protein + ' g protein.' + (eta ? ' At that rate you reach ' + r1(D.goal.goalLb) + ' lb around ' + fmtD(eta, '%-d %b %Y') + '.' : '') + (M.prog && !M.live && mode !== 'manual' ? ' Your current targets average ' + fmtK(M.prog.avg) + ' kcal and update at the next check-in, or when you save.' : '');
-      const mx = Math.max(...Object.values(wkT).map(t => t.kcal)); const L = loads(monday(today()));
-      weekBox.replaceChildren(...Object.entries(wkT).map(([d, t]) => h('div', { class: 'nu-wcol' + (d === today() ? ' today' : '') }, h('span', { class: 'nu-wk', text: (t.kcal / 1000).toFixed(1) + 'k' }), h('i', { style: 'height:' + Math.max(8, t.kcal / mx * 90).toFixed(0) + 'px', class: L[d] ? 'run' : '' }), h('b', { text: C.wdOf(d) }), h('small', { text: 'P' + t.p + ' C' + t.c + ' F' + t.f }), L[d] ? h('small', { text: r0(L[d]) + ' min' }) : null)));
+    const saveRow = h('div', { class: 'gf-row nu-save' }, h('button', { class: 'tb-btn primary', type: 'button', text: 'Save plan', onclick: () => savePlan(M, dr) }), h('span', { class: 'rf-note', id: 'np-msg', role: 'status' }));
+    body.append(hero, goalCard, weekCard, progCard, profCard, saveRow, importCard());
+    const E = M.E || 2500, L0 = M.lb || lb || 165;
+    const drawChips = () => { const m = rateM.value; chips.replaceChildren(...RATE_M[m][1].map(v => h('button', { class: 'chip', type: 'button', text: (m === 'kcal' ? '±' : '') + v, 'aria-pressed': String(+rateV.value === v), onclick: () => { rateV.value = String(v); upd(); } }))); };
+    const drawTable = (D, prog, wkT) => {
+      tbl.replaceChildren(); if (dr.distrib !== 'custom') return;
+      const head = h('div', { class: 'nu-dr nu-dr-h' }, ['Day', 'kcal', 'Week %', 'P %', 'C %', 'F %', ''].map(t => h('span', { text: t })));
+      const rows = C.WD.map((w, i) => {
+        const s = dr.days[w]; const dt = addDays(monday(today()), i); const t = wkT[dt]; const tot = s.p + s.c + s.f;
+        const num = (k, v, aria, on) => h('input', { type: 'number', inputmode: 'numeric', step: k === 'kcal' ? '10' : '1', value: String(v), 'aria-label': w + ' ' + aria, 'data-k': k, onchange: e => on(e.target.value) });
+        return h('div', { class: 'nu-dr' + (dr.pick === w ? ' pick' : ''), 'data-wd': w, onclick: e => { if (e.target.tagName !== 'INPUT') { dr.pick = w; upd(); } } },
+          h('b', { text: w }),
+          num('kcal', t.kcal, 'calories', v => { dr.days = share100(dr.days, w, (+v || 0) / (prog.avg * 7) * 100); dr.pick = w; upd(); }),
+          h('span', { class: 'nu-share', text: r1(s.share) + '%' }),
+          ...MAC.map(([k, l]) => num(k, Math.round(s[k]), l + ' percent', v => { dr.days = { ...dr.days, [w]: { ...s, ...split100(s, k, v) } }; dr.pick = w; upd(); })),
+          h('span', { class: 'nu-tot' + (Math.round(tot) === 100 ? ' ok' : ' bad'), text: Math.round(tot) + '%', title: 'P ' + t.p + ' g · C ' + t.c + ' g · F ' + t.f + ' g' }));
+      });
+      const sumS = C.WD.reduce((a, w) => a + dr.days[w].share, 0); const sumK = Object.values(wkT).reduce((a, t) => a + t.kcal, 0);
+      const foot = h('div', { class: 'nu-dr nu-dr-f' }, h('b', { text: 'Week' }), h('span', { text: fmtK(sumK) }), h('span', { class: 'nu-tot' + (Math.round(sumS) === 100 ? ' ok' : ' bad'), text: Math.round(sumS) + '%' }), h('span', { class: 'nu-dr-avg', text: 'Average ' + fmtK(sumK / 7) + ' kcal a day' }));
+      const pk = dr.days[dr.pick];
+      const presets = h('div', { class: 'gf-row nu-presets' },
+        h('button', { class: 'nu-pill', type: 'button', text: 'Even', onclick: () => { C.WD.forEach(w => { dr.days[w] = { ...dr.days[w], share: 100 / 7 }; }); upd(); } }),
+        h('button', { class: 'nu-pill', type: 'button', text: 'Higher weekend (+250 Sat, Sun)', onclick: () => { const a = prog.avg; const k = C.WD.map(w => w === 'Sat' || w === 'Sun' ? a + 250 : a - 500 / 5); const s = k.reduce((x, y) => x + y, 0); C.WD.forEach((w, i) => { dr.days[w] = { ...dr.days[w], share: k[i] / s * 100 }; }); upd(); } }),
+        h('button', { class: 'nu-pill', type: 'button', text: 'From this week\'s training', onclick: () => { const t = C.weekTargets(prog, { ...D, distrib: 'training' }, monday(today()), loads(monday(today()))); const ks = Object.values(t).map(x => x.kcal); const s = ks.reduce((x, y) => x + y, 0); C.WD.forEach((w, i) => { dr.days[w] = { ...dr.days[w], share: ks[i] / s * 100 }; }); upd(); } }),
+        h('button', { class: 'nu-pill', type: 'button', text: 'Use ' + dr.pick + '\'s split every day', onclick: () => { C.WD.forEach(w => { dr.days[w] = { ...dr.days[w], p: pk.p, c: pk.c, f: pk.f }; }); upd(); } }),
+        h('button', { class: 'nu-pill', type: 'button', text: 'Reset splits', onclick: () => { const b = C.baseSplit(prog); C.WD.forEach(w => { dr.days[w] = { ...dr.days[w], ...b }; }); upd(); } }));
+      tbl.append(presets, head, ...rows, foot);
     };
-    body.querySelectorAll('input,select').forEach(el => { if (!el.closest('#nu-import')) { el.addEventListener('input', upd); el.addEventListener('change', upd); } });
+    const drawBars = (wkT) => {
+      const L = loads(monday(today())); const mx = Math.max(...Object.values(wkT).map(t => t.kcal), 1);
+      bars.setAttribute('aria-label', 'Daily targets this week: ' + Object.entries(wkT).map(([d, t]) => C.wdOf(d) + ' ' + t.kcal + ' kcal').join(', '));
+      bars.replaceChildren(...Object.entries(wkT).map(([d, t]) => {
+        const w = C.wdOf(d); const tot = t.p * 4 + t.c * 4 + t.f * 9 || 1; const H = Math.max(40, t.kcal / mx * 170);
+        return h('button', { class: 'nu-sb' + (d === today() ? ' today' : '') + (dr.distrib === 'custom' && dr.pick === w ? ' pick' : ''), type: 'button', 'data-wd': w, title: w + ': ' + t.kcal + ' kcal, P ' + t.p + ' g, C ' + t.c + ' g, F ' + t.f + ' g', onclick: () => { if (dr.distrib !== 'custom') { dr.distrib = 'custom'; } dr.pick = w; upd(); setTimeout(() => { const el = tbl.querySelector('[data-wd="' + w + '"] input'); if (el) el.focus(); }, 30); } },
+          h('span', { class: 'nu-sb-k', text: fmtK(t.kcal) }),
+          h('span', { class: 'nu-sb-col', style: 'height:' + H.toFixed(0) + 'px' }, h('i', { class: 'f', style: 'flex:' + (t.f * 9 / tot).toFixed(3) }), h('i', { class: 'c', style: 'flex:' + (t.c * 4 / tot).toFixed(3) }), h('i', { class: 'p', style: 'flex:' + (t.p * 4 / tot).toFixed(3) })),
+          h('b', { text: w }), h('small', { text: t.p + 'P · ' + t.c + 'C · ' + t.f + 'F' }), L[d] ? h('small', { class: 'nu-sb-run', text: r0(L[d]) + ' min' }) : null);
+      }));
+    };
+    const upd = () => {
+      const D = readPlan(M, dr); const mode = D.mode; $('np-manual').hidden = mode !== 'manual';
+      dseg.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.dist === dr.distrib)));
+      const gk = D.goal.kind; ['np-goal', 'np-rate-v', 'np-rate-m', 'np-kpl'].forEach(id => { $(id).disabled = gk === 'maintain'; });
+      $('np-kpl').placeholder = gk === 'lose' ? '3500' : '1700';
+      drawChips();
+      const prog = C.program(D, E, L0, today()); if (!dr.days) dr.days = C.dayPlan(D, prog);
+      const b = C.baseSplit(prog); $('np-base').textContent = 'Default split: protein ' + b.p + '%, carbs ' + b.c + '%, fat ' + b.f + '% of calories (adds to 100%). ' + (dr.distrib === 'custom' ? 'In Custom, each day keeps its own split below.' : '');
+      const wkT = C.weekTargets(prog, { ...D, days: dr.days }, monday(today()), loads(monday(today())));
+      const perWk = C.lbPerWeek(D.goal, L0); const dK = Math.round(C.goalDelta(D.goal, L0));
+      eq.textContent = gk === 'maintain' ? 'Maintaining: targets match expenditure.' : '= ' + sgn(perWk) + ' lb a week (' + r1(Math.abs(perWk) / L0 * 100) + '% of body weight) = ' + (dK >= 0 ? '+' : '−') + fmtK(Math.abs(dK)) + ' kcal a day vs expenditure';
+      wkNote.textContent = dr.distrib === 'training' ? 'Adds about 7 kcal per training minute above your weekly average (from planned runs and lifts), all as carbs. The weekly total stays the same.' : dr.distrib === 'custom' ? 'Tap a bar or edit a row. Changing a day\'s calories moves the other days so the week still adds to 100%; changing a macro moves carbs (or fat, when you change carbs) so the day adds to 100%.' : 'Same calories and macros every day. Pick Custom to set each day.';
+      drawBars(wkT); drawTable(D, prog, wkT);
+      const left = D.goal.goalLb ? D.goal.goalLb - L0 : 0; const eta = perWk && left && Math.sign(perWk) === Math.sign(left) ? addDays(today(), Math.ceil(Math.abs(left / perWk) * 7)) : null;
+      const avgM = k => Object.values(wkT).reduce((a, t) => a + t[k], 0) / 7;
+      hero.replaceChildren(h('p', { class: 'eyebrow', text: M.E ? 'Your plan' : 'Your plan (estimated until you log a few days)' }),
+        h('div', { class: 'nu-big' }, fmtK(prog.avg), h('small', { text: ' kcal a day on average' })),
+        h('div', { class: 'nu-hchips' }, MAC.map(([k, l, kc]) => h('span', { class: 'nu-hc ' + k }, h('b', { text: r0(avgM(k)) + 'g' }), ' ' + l + ' · ' + Math.round(avgM(k) * kc / prog.avg * 100) + '%'))),
+        h('p', { class: 'rf-note', text: 'Expenditure ' + fmtK(E) + ' kcal. ' + (gk === 'maintain' ? 'Maintaining.' : (gk === 'gain' ? 'Gaining ' : 'Losing ') + r1(Math.abs(perWk)) + ' lb a week (' + (dK >= 0 ? '+' : '−') + fmtK(Math.abs(dK)) + ' kcal a day).') + (eta ? ' Reach ' + r1(D.goal.goalLb) + ' lb around ' + fmtD(eta, '%-d %b %Y') + '.' : '') + (M.prog && !M.live && mode !== 'manual' && Math.abs(M.prog.avg - prog.avg) >= 10 ? ' Current targets average ' + fmtK(M.prog.avg) + ' kcal until you save or the next check-in.' : '') }));
+    };
+    // switching units keeps the same rate, restated
+    let rmPrev = rm;
+    rateM.addEventListener('change', () => {
+      const m = rateM.value; const G = readPlan(M, dr).goal; const was = { ...G, rateMode: rmPrev, ratePct: +rateV.value, rateLb: +rateV.value, rateKcal: +rateV.value };
+      const wk = Math.abs(C.lbPerWeek({ ...was, kind: G.kind === 'maintain' ? 'gain' : G.kind }, L0));
+      rateV.value = String(m === 'pct' ? Math.round(wk / L0 * 10000) / 100 : m === 'lb' ? Math.round(wk * 100) / 100 : Math.round(wk * C.kplOf(G) / 7 / 10) * 10);
+      rmPrev = m; upd();
+    });
+    body.querySelectorAll('input,select').forEach(el => { if (!el.closest('#nu-import') && !el.closest('.nu-dtbl') && el !== rateM) { el.addEventListener('input', upd); el.addEventListener('change', upd); } });
     upd();
   }
-  function readPlan(M) {
+  function readPlan(M, dr) {
     const v = id => $(id) ? $(id).value : ''; const n = id => { const x = +v(id); return isFinite(x) && v(id) !== '' ? x : null; };
     const P = { ...M.P }; const old = P.goal || {};
     const kind = v('np-kind'); const start = v('np-start') || today();
     const startRow = M.rows.filter(r => r.date <= start && r.trend != null).pop();
-    P.goal = { kind, goalLb: kind === 'maintain' ? null : n('np-goal'), ratePct: kind === 'maintain' ? 0 : +v('np-rate'), start, startLb: old.start === start && old.startLb ? old.startLb : (startRow ? r1(startRow.trend) : (M.lb ? r1(M.lb) : null)) };
-    P.mode = v('np-mode') || 'coached'; P.macros = { proteinPerLb: n('np-prot') || 0.9, fatPct: (n('np-fat') || 27) / 100 }; P.distrib = v('np-dist') || 'flat'; P.checkin = v('np-ci') || 'Sun';
+    const rm = v('np-rate-m') || 'pct'; const rv = Math.abs(n('np-rate-v') || 0);
+    P.goal = { kind, goalLb: kind === 'maintain' ? null : n('np-goal'), rateMode: rm, ratePct: rm === 'pct' ? rv : null, rateLb: rm === 'lb' ? rv : null, rateKcal: rm === 'kcal' ? rv : null, kcalPerLb: n('np-kpl'), start, startLb: old.start === start && old.startLb ? old.startLb : (startRow ? r1(startRow.trend) : (M.lb ? r1(M.lb) : null)) };
+    if (kind === 'maintain') { P.goal.ratePct = 0; }
+    P.mode = v('np-mode') || 'coached'; P.macros = { proteinPerLb: n('np-prot') || 0.9, fatPct: (n('np-fat') || 27) / 100 }; P.distrib = dr ? dr.distrib : (P.distrib || 'flat'); P.checkin = v('np-ci') || 'Sun';
     P.manual = { kcal: n('np-mk'), p: n('np-mp'), f: n('np-mf') };
-    P.weekday = Object.fromEntries(C.WD.map(w => [w, n('np-wd-' + w) || 1]));
+    if (dr && dr.days) { P.days = Object.fromEntries(C.WD.map(w => { const s = dr.days[w]; const p = Math.round(s.p), f = Math.round(s.f); return [w, { share: Math.round(s.share * 100) / 100, p, f, c: Math.max(0, 100 - p - f) }]; })); delete P.weekday; }
     P.profile = { sex: v('np-sex') || 'Male', birth: v('np-birth') || null, heightIn: n('np-h'), activity: +v('np-act') || 1.55 }; P.seedExp = n('np-seed');
     return P;
   }
-  async function savePlan(M) {
-    const P = readPlan(M);
-    if (P.goal.kind !== 'maintain' && !(P.goal.goalLb > 0)) { $('np-msg').textContent = 'Enter a goal weight.'; return; }
-    if (P.goal.kind !== 'maintain' && M.lb && Math.sign(P.goal.goalLb - M.lb) !== (P.goal.kind === 'gain' ? 1 : -1)) { $('np-msg').textContent = 'That goal weight is on the wrong side of your current trend (' + r1(M.lb) + ' lb).'; return; }
-    if (P.mode === 'manual' && !(P.manual.kcal > 0)) { $('np-msg').textContent = 'Enter your calorie target for manual mode.'; return; }
+  async function savePlan(M, dr) {
+    const P = readPlan(M, dr); const msg = $('np-msg');
+    if (P.goal.kind !== 'maintain' && !(P.goal.goalLb > 0)) { msg.textContent = 'Enter a goal weight.'; return; }
+    if (P.goal.kind !== 'maintain' && !(C.lbPerWeek(P.goal, M.lb || 165))) { msg.textContent = 'Enter a rate above zero.'; return; }
+    if (P.goal.kind !== 'maintain' && M.lb && Math.sign(P.goal.goalLb - M.lb) !== (P.goal.kind === 'gain' ? 1 : -1)) { msg.textContent = 'That goal weight is on the wrong side of your current trend (' + r1(M.lb) + ' lb).'; return; }
+    if (P.mode === 'manual' && !(P.manual.kcal > 0)) { msg.textContent = 'Enter your calorie target for manual mode.'; return; }
+    if (P.days) { const bad = C.WD.filter(w => { const s = P.days[w]; return s.p + s.c + s.f !== 100; }); const sh = C.WD.reduce((a, w) => a + P.days[w].share, 0); if (bad.length || Math.abs(sh - 100) > 0.5) { msg.textContent = bad.length ? 'Macros for ' + bad.join(', ') + ' do not add to 100%.' : 'Daily shares add to ' + r1(sh) + '%, not 100%.'; return; } }
     // the saved program starts now, from today's expenditure (recomputed with the new profile/seed)
     const rows = C.build(days(), P, today()); const last = rows[rows.length - 1];
     if (last && last.exp && last.trend) P.program = C.program(P, last.exp, last.trend, today());
-    await savePrefs(P); $('np-msg').textContent = 'Saved. ' + (P.program ? 'Targets average ' + fmtK(P.program.avg) + ' kcal a day.' : '');
+    await savePrefs(P); const done = 'Plan saved. ' + (P.program ? 'Targets average ' + fmtK(P.program.avg) + ' kcal a day.' : ''); toast(done); if ($('np-msg')) $('np-msg').textContent = done;
   }
   function importCard() {
     const fi = h('input', { type: 'file', id: 'nu-file', multiple: true, accept: '.xlsx,.csv', hidden: true });
@@ -423,6 +557,7 @@
       if (d.intake && !(nd.items || []).length) nd.intake = d.intake;
       if (d.weight && nd.weight_src !== 'griffin') { nd.weight = d.weight; nd.weight_src = 'import'; }
       ['mf_exp', 'mf_trend', 'partial'].forEach(k => { if (d[k] != null) nd[k] = d[k]; });
+      if (d.target && !(nd.target && nd.target.src === 'griffin')) nd.target = d.target;
       map['nutrition/days/' + d.date] = nd;
     });
     const have = new Set(foods().map(f => f.id));
