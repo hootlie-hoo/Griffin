@@ -178,5 +178,7 @@
   function draw() { if (!window.Plan || !visible()) return; wire(); const pb = $('rp-push'); if (pb) pb.hidden = true; renderSide(); renderCanvas(); }
   dash.onData(() => { if (window.Plan && visible()) { renderSide(); if (!W.steps.length) renderCanvas(); } }); window.addEventListener('rf-tab', draw);
   let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (visible()) profile(P().paces()); }, 150); });
-  window.RFRunPlan = { load: (steps, title) => { W.steps = clone(steps); W.title = title || ''; if ($('rp-title')) $('rp-title').value = W.title; if (window.RF.show) window.RF.show('run-plan', 'run'); renderCanvas(); } };
+  // open an empty builder for a day picked on the calendar
+  function open(date) { W = { date: '', title: '', notes: '', steps: [], favId: null }; if (window.RF.show) window.RF.show('run-plan', 'run'); wire(); $('rp-date').value = /^\d{4}-\d{2}-\d{2}$/.test(date || '') ? date : P().todayISO(); $('rp-title').value = ''; $('rp-notes').value = ''; msg(''); renderCanvas(); }
+  window.RFRunPlan = { open, load: (steps, title) => { W.steps = clone(steps); W.title = title || ''; if ($('rp-title')) $('rp-title').value = W.title; if (window.RF.show) window.RF.show('run-plan', 'run'); renderCanvas(); } };
 })();
