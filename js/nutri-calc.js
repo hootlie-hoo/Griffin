@@ -4,7 +4,10 @@
 // in openCalory (MIT License, Copyright (c) 2026 openCalory Contributors, github.com/NathanP278/openCalory).
 (function (root) {
   const D8 = 864e5;
-  const KCAL_LB = 3500; // energy in a pound of body-weight change
+  const KCAL_LB = 3500; // energy in a pound of body-weight change (used to read weight change and to size deficits)
+  // A gain is partly water, glycogen and lean tissue, so a pound gained takes less surplus. Matches MacroFactor's
+  // gain targets in the owner's exports (about 1,600 to 1,800 kcal per lb).
+  const KCAL_LB_GAIN = 1700;
   const WIN = 21, MIN_LOGGED = 10, MIN_WEIGHS = 4, GAIN = 0.07, E_MIN = 1200, E_MAX = 6500;
   const iso = t => new Date(t).toISOString().slice(0, 10);
   const tOf = d => Date.parse(d + 'T00:00:00Z');
@@ -94,7 +97,7 @@
   }
 
   // Goal maths. ratePct is percent of body weight per week; kind is lose | maintain | gain.
-  function goalDelta(goal, lb) { if (!goal || goal.kind === 'maintain' || !lb) return 0; const wk = (+goal.ratePct || 0) / 100 * lb; return (goal.kind === 'lose' ? -1 : 1) * wk * KCAL_LB / 7; }
+  function goalDelta(goal, lb) { if (!goal || goal.kind === 'maintain' || !lb) return 0; const wk = (+goal.ratePct || 0) / 100 * lb; return goal.kind === 'lose' ? -wk * KCAL_LB / 7 : wk * KCAL_LB_GAIN / 7; }
   function lbPerWeek(goal, lb) { if (!goal || goal.kind === 'maintain') return 0; return (goal.kind === 'lose' ? -1 : 1) * (+goal.ratePct || 0) / 100 * lb; }
 
   // Average daily program from expenditure and goal.
@@ -143,6 +146,6 @@
     return out;
   }
 
-  const api = { intake, series, trend, expenditure, mifflin, build, program, weekTargets, progress, goalDelta, lbPerWeek, addDays, diff, monday, wdOf, WD, KCAL_LB };
+  const api = { intake, series, trend, expenditure, mifflin, build, program, weekTargets, progress, goalDelta, lbPerWeek, addDays, diff, monday, wdOf, WD, KCAL_LB, KCAL_LB_GAIN };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.NutriCalc = api;
 })(typeof window !== 'undefined' ? window : globalThis);
