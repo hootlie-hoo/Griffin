@@ -147,7 +147,7 @@
   const METRICS = {
     sleep: { label: () => V.sleepBy === 'score' ? 'Sleep score' : 'Sleep', key: () => V.sleepBy === 'score' ? 'sleep_score' : 'sleep_min', color: 'var(--c4)', good: 1, f: v => V.sleepBy === 'score' ? Math.round(v) + '' : hm(v), unit: () => V.sleepBy === 'score' ? '' : '' },
     hrv: { label: () => 'Sleep HRV', key: () => 'hrv', color: 'var(--c2)', good: 1, f: v => Math.round(v) + ' ms' },
-    rhr: { label: () => 'Resting HR', key: () => 'rhr', color: 'var(--c1)', good: -1, f: v => Math.round(v) + ' bpm' }
+    rhr: { label: () => 'Resting HR', key: () => 'rhr', color: 'var(--c0)', good: -1, f: v => Math.round(v) + ' bpm' }
   };
   const hm = v => { const m = Math.round(v); return Math.floor(m / 60) + 'h ' + String(m % 60).padStart(2, '0') + 'm'; };
   const fmt = d => new Date(d + 'T12:00:00Z').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
@@ -197,7 +197,7 @@
       const lab = document.createElement('span'); lab.className = 'lab'; lab.textContent = M.label() + ', period average';
       const val = document.createElement('span'); val.className = 'val'; val.textContent = cur == null ? '—' : M.f(cur);
       const det = document.createElement('span'); det.className = 'det';
-      if (cur != null && prev != null) { const diff = cur - prev; const better = Math.sign(diff) === M.good; det.className += Math.abs(diff) < 1e-9 ? '' : better ? ' up' : ' down'; det.textContent = (diff >= 0 ? '+' : '−') + (key === 'sleep_min' ? hm(Math.abs(diff)) : Math.abs(diff).toFixed(1)) + ' vs prior ' + len + ' days'; }
+      if (cur != null && prev != null) { const diff = cur - prev; det.textContent = (diff >= 0 ? '+' : '−') + (key === 'sleep_min' ? hm(Math.abs(diff)) : Math.abs(diff).toFixed(1)) + ' vs prior ' + len + ' days'; }
       else det.textContent = 'No prior period to compare';
       if (last) det.textContent += ' · latest ' + M.f(last[key]) + ' (' + new Date(last.date + 'T12:00:00Z').toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' }) + ')';
       el.append(lab, val, det); box.append(el);
@@ -234,8 +234,8 @@
       svg.append('g').attr('class', 'wl-axis').attr('transform', `translate(0,${H - 4})`).selectAll('text').data(x.ticks(Math.max(2, Math.floor(W / 110)))).join('text').attr('x', d => x(d)).attr('text-anchor', 'middle').text(d => d3.utcFormat(x1 - x0 > 400 * DAY ? '%b %Y' : '%-d %b')(d));
       if (band.length) svg.append('path').attr('class', 'wl-band').attr('d', d3.area().curve(d3.curveStepAfter).x(p => x(p.t)).y0(p => y(p.lo)).y1(p => y(p.hi))(band));
       if (V.pts || !rl.length) svg.append('g').selectAll('circle').data(pts).join('circle').attr('cx', p => x(p.t)).attr('cy', p => y(p.v)).attr('r', pts.length > 200 ? 1.6 : 2.4).attr('fill', M.color).attr('opacity', rl.length ? 0.35 : 0.9);
-      if (!rl.length && pts.length > 1) svg.append('path').attr('fill', 'none').attr('stroke', M.color).attr('stroke-width', 1.2).attr('opacity', .6).attr('d', d3.line().defined((p, i) => i === 0 || p.t - pts[i - 1].t <= 2 * DAY).x(p => x(p.t)).y(p => y(p.v))(pts));
-      if (rl.length) svg.append('path').attr('fill', 'none').attr('stroke', M.color).attr('stroke-width', 2.2).attr('d', d3.line().curve(d3.curveMonotoneX).defined((p, i) => i === 0 || p.t - rl[i - 1].t <= DAY).x(p => x(p.t)).y(p => y(p.v))(rl));
+      if (!rl.length && pts.length > 1) svg.append('path').attr('fill', 'none').attr('stroke', M.color).attr('stroke-width', 1.2).attr('opacity', .6).attr('d', d3.line().x(p => x(p.t)).y(p => y(p.v))(pts));
+      if (rl.length) svg.append('path').attr('fill', 'none').attr('stroke', M.color).attr('stroke-width', 2.2).attr('d', d3.line().curve(d3.curveMonotoneX).x(p => x(p.t)).y(p => y(p.v))(rl));
       const cross = svg.append('line').attr('class', 'wl-cross').attr('y1', mt).attr('y2', H - mb).attr('opacity', 0);
       charts.push({ svg, cross, k, key, roll, M });
     }
