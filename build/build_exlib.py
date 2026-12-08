@@ -1,7 +1,9 @@
 """Build js/exlib.js from free-exercise-db (Unlicense, github.com/yuhonas/free-exercise-db).
 Drops stretching / foam-roll entries, keeps names, equipment, mechanic, force, level and muscle mappings,
 then appends a few kettlebell / ring variations that the dataset lacks (tagged src 'griffin')."""
-import json, re, sys
+import json, os, re, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from exlib_extra import EXTRA, ALIAS  # common lifts the dataset lacks, and gym-name search aliases
 
 src, out = sys.argv[1], sys.argv[2]
 raw = json.load(open(src))
@@ -61,10 +63,17 @@ for name, eq, mech, force, pri, sec, _ in CUSTOM:
     seen.add(sid)
     rows.append([sid, name, EQ.index(eq), mech, force, 0, 1, [MUS.index(m) for m in pri], [MUS.index(m) for m in sec], 1])
 
+for name, eq, mech, force, lv, pri, sec in EXTRA:
+    sid = slug(name)
+    if sid in seen:
+        continue
+    seen.add(sid)
+    rows.append([sid, name, EQ.index(eq), mech, force, 0, lv, [MUS.index(m) for m in pri], [MUS.index(m) for m in sec], 1])
+
 rows.sort(key=lambda r: r[1].lower())
 js = ('// Exercise library: free-exercise-db (public domain, Unlicense; github.com/yuhonas/free-exercise-db),\n'
-      '// stretching removed, plus a few kettlebell / ring variations (last field 1 = added by Griffin).\n'
+      '// stretching removed, plus kettlebell / ring variations and common gym lifts (last field 1 = added by Griffin); alias = extra search names.\n'
       '// Row: [id, name, equipment, mechanic 1 compound / 2 isolation, force 1 push / 2 pull / 3 static, category, level, primary[], secondary[], custom]\n'
-      'window.GriffinExLib = ' + json.dumps({'muscles': MUS, 'equipment': EQ, 'categories': CAT, 'levels': LV, 'rows': rows}, separators=(',', ':')) + ';\n')
+      'window.GriffinExLib = ' + json.dumps({'muscles': MUS, 'equipment': EQ, 'categories': CAT, 'levels': LV, 'rows': rows, 'alias': {k: v for k, v in ALIAS.items() if k in seen}}, separators=(',', ':')) + ';\n')
 open(out, 'w').write(js)
 print(len(rows), 'exercises,', len(js) // 1024, 'KB')
