@@ -17,7 +17,8 @@ window.GriffinConfig = {
   // support: donation page (Ko-fi or Buy Me a Coffee). Empty hides the footer button.
   support: { url: '' },
   // features: switches for tabs that are still being built. nutrition: true brings back the Nutrition tab (code is kept in js/nutrition.js).
-  features: { nutrition: false },
+  // avatar: true turns on the avatar builder (Menu > Avatar) and the on-screen buddy (beta, code in js/avatar.js).
+  features: { nutrition: false, avatar: false },
   // COROS: self-service MCP + OAuth (no approval). clientId was registered for this address; other addresses register themselves.
   coros: { clientId: '8c93e895-f3d1-4935-96c8-bf7c8e943842', redirect: 'https://hootlie-hoo.github.io/Griffin/' }
 };

@@ -1,0 +1,158 @@
+/* Avatar companion (js/avatar.js). Everything moves with CSS transforms on SVG groups; origins are set inline per group. */
+.av svg *{transform-box:view-box}
+.av-svg{display:block;width:100%;height:auto;overflow:visible}
+.av-arm,.av-leg,.av-head,.av-fig{transition:transform .35s cubic-bezier(.2,.8,.2,1)}
+.av-arm-l{transform:rotate(6deg)}.av-arm-r{transform:rotate(-6deg)}
+.av-p{display:none}
+.av-f{display:none}
+.av[data-face=n] .av-f-n,.av[data-face=h] .av-f-h,.av[data-face=c] .av-f-c,.av[data-face=y] .av-f-y,.av[data-face=s] .av-f-s,.av[data-face=o] .av-f-o{display:inline}
+.av-f-n .av-eyes{transform-origin:60px 45.5px}
+
+/* idle: breathing and blinking */
+.av[data-pose=idle] .av-fig{animation:av-breathe 3.6s ease-in-out infinite}
+.av-f-n .av-eyes{animation:av-blink 4.8s infinite}
+.av-pet{transform-origin:128px 145px;animation:av-hop 3.2s ease-in-out infinite}
+@keyframes av-breathe{50%{transform:translateY(1.2px)}}
+@keyframes av-blink{0%,93%,100%{transform:none}95%{transform:scaleY(.1)}}
+@keyframes av-hop{0%,70%,100%{transform:none}78%{transform:translateY(-4px) scaleY(1.05)}86%{transform:scaleY(.94)}}
+
+/* rest: nap under a blanket */
+.av[data-pose=nap] .av-fig{transform:translate(16px,22px) rotate(-90deg)}
+.av[data-pose=nap] .av-p-nap,.av[data-pose=nap] .av-p-z{display:inline}
+.av[data-pose=nap] .av-p-z{transform:translate(-52px,64px)}
+.av[data-pose=nap] .av-shadow{opacity:0}
+.av-p-z text{animation:av-z 2.4s ease-in-out infinite;opacity:0}
+.av-p-z .av-z2{animation-delay:.5s}.av-p-z .av-z3{animation-delay:1s}
+@keyframes av-z{0%{opacity:0;transform:translateY(4px)}30%,70%{opacity:1}100%{opacity:0;transform:translateY(-8px)}}
+
+/* rest: dozing off standing up, then snapping awake */
+.av[data-pose=doze] .av-head{animation:av-doze 5.2s ease-in-out forwards}
+.av[data-pose=doze] .av-fig{animation:av-sag 5.2s ease-in-out forwards}
+.av[data-pose=doze] .av-p-z{display:inline;animation:av-zoff 5.2s forwards}
+.av[data-pose=doze] .av-arm-l{transform:rotate(2deg)}.av[data-pose=doze] .av-arm-r{transform:rotate(-2deg)}
+@keyframes av-doze{0%{transform:none}18%,70%{transform:rotate(17deg) translateY(3px)}73%{transform:rotate(-6deg) translateY(-3px)}80%,100%{transform:none}}
+@keyframes av-sag{0%{transform:none}18%,70%{transform:translateY(3px)}73%{transform:translateY(-5px)}80%,100%{transform:none}}
+@keyframes av-zoff{0%,69%{opacity:1}71%,100%{opacity:0}}
+
+/* yawn and stretch */
+.av[data-pose=yawn] .av-arm-l{animation:av-stretch-l 3.6s ease-in-out}
+.av[data-pose=yawn] .av-arm-r{animation:av-stretch-r 3.6s ease-in-out}
+.av[data-pose=yawn] .av-fig{animation:av-tall 3.6s ease-in-out}
+@keyframes av-stretch-l{0%,100%{transform:rotate(6deg)}25%,75%{transform:rotate(165deg)}}
+@keyframes av-stretch-r{0%,100%{transform:rotate(-6deg)}25%,75%{transform:rotate(-165deg)}}
+@keyframes av-tall{0%,100%{transform:none}25%,75%{transform:scaleY(1.04) translateY(-2px)}}
+
+/* lift: the bar bends */
+.av[data-pose=noodle] .av-arm-l,.av[data-pose=noodle] .av-arm-r{transform:none}
+.av[data-pose=noodle] .av-p-bar,.av[data-pose=noodle] .av-p-bar2,.av[data-pose=noodle] .av-p-sweat{display:inline}
+.av[data-pose=noodle] .av-fig,.av[data-pose=noodle] .av-p-bar,.av[data-pose=noodle] .av-p-bar2{animation:av-heave .9s ease-in-out infinite}
+.av[data-pose=noodle] .av-p-bar{animation:av-heave .9s ease-in-out infinite,av-show1 5.2s steps(1) forwards}
+.av[data-pose=noodle] .av-p-bar2{animation:av-heave .9s ease-in-out infinite,av-show2 5.2s steps(1) forwards}
+.av[data-pose=noodle] .av-flush{animation:av-flush 1.8s ease-in-out infinite}
+@keyframes av-heave{50%{transform:translateY(-5px)}}
+@keyframes av-show1{0%{opacity:1}35%,100%{opacity:0}}
+@keyframes av-show2{0%{opacity:0}35%,100%{opacity:1}}
+@keyframes av-flush{50%{opacity:.22}}
+
+/* lift: dumbbell raises */
+.av[data-pose=curl] .av-p-db{display:inline}
+.av[data-pose=curl] .av-arm-l{animation:av-curl-l 1.2s ease-in-out infinite}
+.av[data-pose=curl] .av-arm-r{animation:av-curl-r 1.2s ease-in-out infinite;animation-delay:-.6s}
+@keyframes av-curl-l{0%,100%{transform:rotate(8deg)}50%{transform:rotate(118deg)}}
+@keyframes av-curl-r{0%,100%{transform:rotate(-8deg)}50%{transform:rotate(-118deg)}}
+
+/* lift: double biceps */
+.av[data-pose=flex] .av-arm-l{transform:rotate(112deg)}.av[data-pose=flex] .av-arm-r{transform:rotate(-112deg)}
+.av[data-pose=flex] .av-p-bump,.av[data-pose=flex] .av-p-spark{display:inline}
+.av[data-pose=flex] .av-fig{animation:av-pump .7s ease-in-out infinite}
+.av[data-pose=flex] .av-p-spark{animation:av-twinkle .7s ease-in-out infinite}
+@keyframes av-pump{50%{transform:scale(1.04)}}
+@keyframes av-twinkle{50%{opacity:.25}}
+
+/* run: high knees in place */
+.av[data-pose=run] .av-p-speed,.av[data-pose=run] .av-p-sweat,.av[data-pose=sprint] .av-p-speed{display:inline}
+.av[data-pose=run] .av-fig,.av[data-pose=sprint] .av-fig{animation:av-bob .2s ease-in-out infinite alternate}
+.av[data-pose=run] .av-leg-l,.av[data-pose=sprint] .av-leg-l{animation:av-knee .4s ease-in-out infinite}
+.av[data-pose=run] .av-leg-r,.av[data-pose=sprint] .av-leg-r{animation:av-knee .4s ease-in-out infinite;animation-delay:-.2s}
+.av[data-pose=run] .av-arm-l,.av[data-pose=sprint] .av-arm-l{animation:av-swing-l .4s ease-in-out infinite}
+.av[data-pose=run] .av-arm-r,.av[data-pose=sprint] .av-arm-r{animation:av-swing-r .4s ease-in-out infinite}
+.av[data-pose=run] .av-p-speed,.av[data-pose=sprint] .av-p-speed{animation:av-twinkle .3s linear infinite}
+.av[data-pose=run] .av-pet,.av[data-pose=sprint] .av-pet{animation:av-hop .45s ease-in-out infinite}
+@keyframes av-bob{to{transform:translateY(-3px)}}
+@keyframes av-knee{0%,100%{transform:none}50%{transform:translateY(-6px) scaleY(.72)}}
+@keyframes av-swing-l{0%,100%{transform:rotate(-30deg)}50%{transform:rotate(30deg)}}
+@keyframes av-swing-r{0%,100%{transform:rotate(-30deg)}50%{transform:rotate(30deg)}}
+
+/* run: sprints off and comes back */
+.av[data-pose=sprint] .av-svg{animation:av-dash 5.2s ease-in-out forwards}
+@keyframes av-dash{0%,8%{transform:none;opacity:1}38%{transform:translateX(240px);opacity:0}48%{transform:translateX(-240px);opacity:0}70%,100%{transform:none;opacity:1}}
+
+/* run: checks the watch */
+.av[data-pose=watch] .av-arm-l{transform:rotate(-112deg)}
+.av[data-pose=watch] .av-p-watch{display:inline}
+.av[data-pose=watch] .av-head{animation:av-tilt 4.2s ease-in-out}
+@keyframes av-tilt{0%,100%{transform:none}20%,50%{transform:rotate(-8deg)}62%,85%{transform:rotate(7deg)}}
+
+/* wave */
+.av[data-pose=wave] .av-arm-r{animation:av-wave .5s ease-in-out infinite alternate}
+@keyframes av-wave{from{transform:rotate(-135deg)}to{transform:rotate(-165deg)}}
+
+@media (prefers-reduced-motion:reduce){.av *,.av .av-svg{animation:none!important;transition:none!important}.av .av-p-bar{display:none}}
+
+/* ---------- on-screen companion ---------- */
+.avc{position:fixed;left:14px;bottom:14px;z-index:55;width:112px;pointer-events:none}
+.avc>*,.avc>.avc-me,.avc>.avc-x{pointer-events:auto}
+.avc-me{all:unset;display:block;width:100%;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.avc-me:focus-visible{outline:2px solid var(--gr);outline-offset:2px;border-radius:12px}
+.avc-x{all:unset;position:absolute;top:-4px;right:-2px;z-index:2;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:15px;line-height:1;cursor:pointer;color:var(--color-fg-muted);background:var(--color-panel);border:1px solid var(--color-border-line);opacity:0;transition:opacity .2s}
+.avc:hover .avc-x,.avc-x:focus-visible{opacity:1}
+@media (hover:none){.avc-x{opacity:.75}}
+.avc-bub{position:absolute;left:4px;bottom:calc(100% - 6px);width:max-content;max-width:min(240px,70vw);padding:8px 12px;border-radius:14px;background:var(--cds-surface-popover);border:1px solid var(--color-border-line);box-shadow:var(--cds-shadow-popover);font-size:13px;line-height:1.35;color:var(--color-fg)}
+.avc-bub::after{content:"";position:absolute;left:26px;bottom:-6px;width:10px;height:10px;background:inherit;border-right:1px solid var(--color-border-line);border-bottom:1px solid var(--color-border-line);transform:rotate(45deg)}
+@media (prefers-reduced-motion:no-preference){.avc-bub:not([hidden]){animation:av-pop .25s cubic-bezier(.2,.8,.2,1)}}
+@keyframes av-pop{from{opacity:0;transform:translateY(4px) scale(.96)}}
+body.gs-on .avc,body:has(.gc-gate) .avc,body:has(.cal-modal:not([hidden])) .avc,body:has(.gf-modal:not([hidden])) .avc{display:none}
+@media (max-width:640px){.avc{width:88px;left:8px;bottom:calc(70px + env(safe-area-inset-bottom))}}
+@media print{.avc{display:none}}
+
+/* ---------- builder (Menu > Avatar) ---------- */
+.avb{display:grid;grid-template-columns:minmax(250px,320px) 1fr;gap:18px;align-items:start}
+.avb-left{position:sticky;top:0;z-index:2}
+.avb-card{gap:12px}
+.avb-wrap{position:relative;display:flex;justify-content:center;padding:54px 0 6px;border-radius:14px;overflow:hidden;background:radial-gradient(120% 90% at 50% 100%,color-mix(in srgb,var(--gr) 16%,var(--color-bg)) 0%,var(--color-bg) 70%)}
+.avb-stage{width:230px}
+.avb-bub{left:50%;transform:translateX(-50%);top:8px;bottom:auto}
+.avb-bub::after{display:none}
+.avb-try{justify-content:center}
+.avb-on{display:flex;gap:8px;align-items:center;font-size:14px;cursor:pointer}
+.avb-lock{margin:0}
+.avb-lock .linkish{margin-right:8px}
+.avb-right{display:flex;flex-direction:column;gap:16px}
+.avb-sec{display:flex;flex-direction:column;gap:8px}
+.avb-opts{display:flex;flex-wrap:wrap;gap:8px}
+.avb-k-thumb{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr))}
+.avb-opt{all:unset;box-sizing:border-box;cursor:pointer;position:relative;display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px 4px;border:1px solid var(--color-border-line);border-radius:12px;background:var(--color-bg)}
+.avb-opt:hover{border-color:color-mix(in srgb,var(--gr) 45%,var(--color-border-line))}
+.avb-opt:focus-visible{outline:2px solid var(--gr);outline-offset:2px}
+.avb-opt[aria-pressed=true]{border-color:var(--gr);box-shadow:0 0 0 2px color-mix(in srgb,var(--gr) 30%,transparent)}
+.avb-thumb svg{display:block;width:58px;height:58px;overflow:hidden}
+.avb-name{font-size:11.5px;line-height:1.2;text-align:center;color:var(--color-fg-muted)}
+.avb-k-swatch .avb-opt{padding:3px;border-radius:999px}
+.avb-k-swatch .avb-opt i{display:block;width:28px;height:28px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(0,0,0,.12)}
+.avb-badge{position:absolute;top:2px;right:5px;font-size:11px;color:#c99526}
+.avb-k-swatch .avb-badge{top:-3px;right:-2px}
+.avb-shop{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}
+.avb-pack{display:flex;gap:12px;align-items:center;padding:12px;border:1px solid var(--color-border-line);border-radius:14px;background:var(--color-panel)}
+.avb-pack h4{margin:0 0 2px;font-size:15px}
+.avb-pack .rf-note{margin:0 0 4px}
+.avb-pack-art{flex:0 0 92px}
+.avb-pack-art svg{width:92px}
+.avb-items{margin:0 0 8px;font-size:12px;color:var(--color-fg-muted)}
+.avb-own{font-size:12px;font-weight:600;color:var(--color-ok)}
+@media (max-width:760px){.avb{grid-template-columns:1fr;gap:14px}.avb-left{top:-1px}
+  .avb-card{display:grid;grid-template-columns:132px 1fr;gap:8px 12px;align-items:center;padding:12px}
+  .avb-wrap{grid-row:1/span 4;padding:34px 0 2px}.avb-stage{width:124px}
+  .avb-try{justify-content:flex-start}.avb-try .chip{padding:5px 10px}
+  .avb-bub{max-width:124px;font-size:11.5px;padding:5px 8px;top:4px}
+  .avb-lock{grid-column:1/-1}
+  .avb-k-thumb{grid-template-columns:repeat(auto-fill,minmax(66px,1fr))}.avb-thumb svg{width:50px;height:50px}}

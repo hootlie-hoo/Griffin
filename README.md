@@ -9,6 +9,7 @@ A training hub for people who run and lift. Load your watch history and Griffin 
 - **Activity log** with every run classified lap by lap (easy, M, T, I, R) against your race fitness on the day
 - **Lifting**: session planner with straight sets and supersets, a 765-exercise library with muscle maps, shorthand entry ("3x5 power pullups then superset 3x8 weighted pullups, 3x8 kb press"), set-by-set logging, a muscle view (weekly sets per muscle, top compounds, reps per set, rep ranges), plus progression per lift and a session log
 - **Nutrition**: food log (search of openCalory's 130,000-food library on the device, see data/FOODS-LICENSE.md; barcode lookup with an Open Food Facts fallback; quick add, AI estimate from a description), weigh-ins, trend weight, an adaptive expenditure estimate, weight goals (rate in % of body weight, lb a week or kcal a day) with weekly check-ins, per-day calorie and macro targets (each day's macros and the week's shares add to 100%), a stored history of daily targets, and progress-to-goal charts. Imports MacroFactor (.xlsx) and Cronometer (.csv) history
+- **Avatar buddy** (beta, off by default; turn on with `features: { avatar: true }` in `js/config.js`) (Menu > Avatar): build a cartoon that looks like you (skin, build, hair, facial hair, glasses, headwear, outfit, extras). It sits in the corner and acts out a gag that fits the day: naps on rest days, lifting bits on lift days, running bits on run days. Tap it for a trick, × hides it for the day, and a setting turns it off
 - **Week planner** (tactical) and **Coach** (strategic) chats that run on your own AI key
 
 ## How people use it
@@ -65,6 +66,14 @@ Griffin asks for a backup every 7 days (one tap). Drive uploads go to a "Griffin
 - Default: the share sheet opens; on iPhone choose Save to Files, then Google Drive.
 - Signed in with Google: one tap saves a dated backup file to Drive (Google asks once for the `drive.file` permission).
 - Not signed in, one-tap Drive upload: create a Google OAuth client ID (Settings > Backup has the steps), add the site address as an authorized JavaScript origin, and paste the ID in Settings (or set `googleClientId` in `js/config.js` for everyone). Scope is `drive.file`, so Griffin only sees files it created.
+
+## Avatar packs (paywall plumbing)
+
+`js/avatar.js` holds the catalog. Every item names a pack; `base` is free and the others (`podium`, `retro`, `beast`, `sidekick`) are flagged `premium` with an empty `price`. Locked items can be tried on in the builder but are never saved or shown on the companion. No payment is wired up yet. To connect one:
+
+- `GriffinAvatar.setPaywall(async (packId, pack) => boolean)`: runs checkout and resolves `true` once the purchase is confirmed. Griffin then calls `GriffinAvatar.grant(packId)`.
+- `GriffinAvatar.setEntitlementProvider(() => ['retro', ...])`: the source of owned packs. By default this is `avatarPacks` in the user's settings, which the user can write themselves, so a real paywall should read packs from a document only the server can write (for example `data/users/{uid}/entitlements`, set by a payment webhook and read-only in `firestore.rules`).
+- `GriffinConfig.avatar = { unlockAll: true }` in `js/config.js` unlocks everything for testing.
 
 ## Hosting
 
