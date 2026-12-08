@@ -208,9 +208,9 @@ ul.rf-card .nu-row-m{padding:10px 14px}
 .cal-wl{flex:1 1 auto;min-width:0;display:flex;justify-content:flex-start;gap:6px;overflow:hidden;font-size:10.5px;line-height:1.2;color:var(--color-fg-muted);font-variant-numeric:tabular-nums;white-space:nowrap}
 .cal-wl span{display:inline-flex;align-items:center;gap:2px;flex:0 0 auto}
 .cal-wl i{font-style:normal;opacity:.75}
-.cal-wl .h{color:var(--c2)}.cal-wl .r{color:var(--c1)}.cal-wl .s{color:var(--c4)}
+.cal-wl .h{color:var(--c2)}.cal-wl .r{color:var(--c0)}.cal-wl .s{color:var(--c4)}
 .cal-wl-key{display:flex;gap:12px;font-size:12px;color:var(--color-fg-muted);flex-wrap:wrap}
-.cal-wl-key .h{color:var(--c2)}.cal-wl-key .r{color:var(--c1)}.cal-wl-key .s{color:var(--c4)}
+.cal-wl-key .h{color:var(--c2)}.cal-wl-key .r{color:var(--c0)}.cal-wl-key .s{color:var(--c4)}
 @media (max-width:760px){
   .cal-g.month .cal-wl{gap:3px;font-size:9px;justify-content:flex-start}
 
