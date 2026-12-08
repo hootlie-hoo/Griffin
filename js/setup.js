@@ -69,13 +69,14 @@
     const rest = h('input', { type: 'number', min: '30', max: '100', value: s.rest_hr || '', placeholder: '50' });
     const max = h('input', { type: 'number', min: '140', max: '230', value: s.max_hr || '', placeholder: 'from your data' });
     const vd = h('input', { type: 'number', min: '25', max: '85', step: '0.1', value: s.vdot || '', placeholder: '45' });
+    const bw = h('input', { type: 'number', min: '60', max: '500', step: '0.5', inputmode: 'decimal', value: s.bw_lb || '', placeholder: 'lb' });
     const cn = h('textarea', { rows: 4, placeholder: 'e.g. Building to a half on 20 Mar, about 40 mi/wk, Wed and Sat quality, Mon / Fri lift.' }); cn.value = s.coach_notes || '';
     const ln = h('textarea', { rows: 3, placeholder: 'e.g. 6-8 reps then add load, 3 working sets.' }); ln.value = s.lift_notes || '';
     const msg = note('');
     return h('div', { class: 'gf-pane' },
-      h('div', { class: 'gf-grid' }, field('Name', name), field('Resting HR', rest, 'Used for the load model'), field('Max HR', max, 'Blank = estimated from your data'), field('Fallback VDOT', vd, 'Only used until you add a race')),
+      h('div', { class: 'gf-grid' }, field('Name', name), field('Resting HR', rest, 'Used for the load model'), field('Max HR', max, 'Blank = estimated from your data'), field('Fallback VDOT', vd, 'Only used until you add a race'), field('Bodyweight (lb)', bw, 'Counted in the load for pull-ups, dips and push-ups')),
       field('Notes for the coach', cn, 'Goals, schedule, rules. The planner and coach read this.'), field('Lifting notes', ln),
-      h('div', { class: 'cal-acts' }, h('button', { class: 'tb-btn primary', type: 'button', text: 'Save', onclick: async () => { GriffinStore.saveSettings({ name: name.value.trim(), rest_hr: +rest.value || null, max_hr: +max.value || null, vdot: +vd.value || null, coach_notes: cn.value.trim(), lift_notes: ln.value.trim() }); msg.textContent = 'Saved. Rebuilding…'; await rebuild(); msg.textContent = 'Saved.'; } })), msg);
+      h('div', { class: 'cal-acts' }, h('button', { class: 'tb-btn primary', type: 'button', text: 'Save', onclick: async () => { GriffinStore.saveSettings({ name: name.value.trim(), rest_hr: +rest.value || null, max_hr: +max.value || null, vdot: +vd.value || null, bw_lb: +bw.value || null, coach_notes: cn.value.trim(), lift_notes: ln.value.trim() }); msg.textContent = 'Saved. Rebuilding…'; await rebuild(); msg.textContent = 'Saved.'; } })), msg);
   }
 
   // ---------- races ----------
