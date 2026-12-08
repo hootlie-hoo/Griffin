@@ -7,7 +7,8 @@
   const META = 'https://mcp.coros.com/.well-known/oauth-authorization-server';
   const MCP = CFG.mcp || 'https://mcp.coros.com/mcp';
   const RESOURCE = CFG.resource || 'https://mcpus.coros.com/mcp';
-  const REDIRECT = CFG.redirect || (location.origin + location.pathname);
+  // COROS sends people back to the address they started from (custom domain, pages.dev or github.io alike).
+  const REDIRECT = location.origin + location.pathname;
   const SCOPE = 'openid mcp.tools offline_access';
   const P = () => window.Plan;
   const ymd = s => s.replace(/-/g, '');

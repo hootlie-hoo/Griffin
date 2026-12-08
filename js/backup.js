@@ -108,7 +108,7 @@
       h('details', null, h('summary', { text: 'How to get a client ID (5 minutes, once)' }), h('ol', { class: 'rf-note' },
         h('li', { text: 'Go to console.cloud.google.com, create a project, and enable the Google Drive API.' }),
         h('li', { text: 'OAuth consent screen: External, add yourself as a test user.' }),
-        h('li', { text: 'Credentials > Create credentials > OAuth client ID > Web application. Add this site\'s address (e.g. https://hootlie-hoo.github.io) under Authorized JavaScript origins.' }),
+        h('li', { text: 'Credentials > Create credentials > OAuth client ID > Web application. Add this site\'s address (e.g. https://your-domain.com) under Authorized JavaScript origins.' }),
         h('li', { text: 'Paste the client ID here and save.' }))),
       h('div', { class: 'cal-acts left' },
         h('button', { class: 'tb-btn', type: 'button', text: 'Save client ID', onclick: () => { GriffinStore.saveSettings({ gdrive_client_id: cid.value.trim() }); token = null; msg.textContent = cid.value.trim() ? 'Saved. Tap Back up now to connect Drive.' : 'Cleared. Backups use the share sheet.'; paintBar(); } }),
