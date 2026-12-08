@@ -60,7 +60,7 @@
     return [...g.entries()].map(([l, rs]) => ({ ...f, reps: rs.reduce((a, b) => a + b, 0), per: rs.join(','), loads: rs.map(() => l).join(','), top_lb: l }));
   }
   function model() {
-    if (cache && cacheVer === dash.version() && cache.strength.bw === (bodyLb() || BW_DEFAULT)) return cache;
+    if (cache && cacheVer === dash.version() && cache.strength.sig === bwModel().sig) return cache;
     const S = dash.data('lift_sets'), G = dash.data('lift_legs'), A = dash.data('activities');
     if (!S || S.status === 'loading' || A.status === 'loading' || G.status === 'loading') return null;
     const facts = (S.data || []).filter(f => f.date && !+f.warmup);
@@ -97,8 +97,28 @@
   // Every set is scored as an estimated one-rep max (Epley: load × (1 + reps / 30)), with the share of bodyweight a move lifts counted in the load.
   // So a bodyweight dip and a +12 lb dip land on one scale, and a day with one or two sets is judged by its best set, not by its total reps.
   // Each session is compared with the best session of the 4 weeks before it. Lifts with fewer than 3 sessions are still building that baseline.
-  const MIN_SESS = 3, BASE_DAYS = 28, BW_DEFAULT = 165;
+  const MIN_SESS = 3, BASE_DAYS = 28, BW_DEFAULT = 165, BW_WIN = 14;
   const bodyLb = () => { const s = (window.GriffinStore && GriffinStore.settings()) || {}; return +s.bw_lb > 0 ? +s.bw_lb : 0; };
+  // Dated bodyweight: scale weights from the food log (nutrition/days, including the MacroFactor and Cronometer imports) and the COROS profile weight saved on each refresh.
+  function bwPoints() {
+    const pts = new Map();
+    ((((window.GriffinStore && GriffinStore.settings()) || {}).bw_log) || []).forEach(x => { if (x && x.date && +x.lb > 0) pts.set(x.date, { date: x.date, lb: +x.lb, src: 'COROS' }); });
+    const N = window.dash && dash.data('nday'); ((N && N.data) || []).forEach(d => { const k = d.date || d.id; if (k && +d.weight > 0) pts.set(k, { date: k, lb: +d.weight, src: 'weight log' }); }); // a scale weigh-in beats the profile value on the same day
+    return [...pts.values()].sort((a, b) => a.date.localeCompare(b.date));
+  }
+  // Weight for a date: the average of weigh-ins in the 14 days up to it (smooths day-to-day water swings), else the last one before it,
+  // else the first one on record (sessions before your first weigh-in), else Profile bodyweight, else 165 lb.
+  function bwModel() {
+    const P = bwPoints(); const fixed = bodyLb() || BW_DEFAULT;
+    const at = d => {
+      if (!P.length) return fixed;
+      const from = addDays(d, -BW_WIN); const win = P.filter(p => p.date > from && p.date <= d);
+      if (win.length) return Math.round(win.reduce((a, p) => a + p.lb, 0) / win.length * 10) / 10;
+      const prior = P.filter(p => p.date <= d); return (prior.length ? prior[prior.length - 1] : P[0]).lb;
+    };
+    const last = P[P.length - 1];
+    return { at, points: P.length, latest: P.length ? at(today()) : fixed, from: P.length ? P[0].date : null, src: P.length ? [...new Set(P.map(p => p.src))].join(' and ') : (bodyLb() ? 'profile' : 'default'), sig: P.length + ':' + (last ? last.date + last.lb : '') + ':' + fixed };
+  }
   // Strength is tracked per lift and base variation (ring dips and bench dips apart), with bodyweight and weighted sets of that variation together.
   const skey = f => (GROUP[f.ex] || f.name || f.ex) + '|' + (FAM[f.ex] || '');
   const bwShare = id => /bench-dip/.test(id) ? 0.5 : /pull-?ups?|chin|dip|muscle-?up/.test(id) ? 1 : /decline.*push|push.*decline/.test(id) ? 0.7 : /push-?ups?/.test(id) ? 0.65 : /row/.test(id) ? 0.5 : 0.65;
@@ -107,12 +127,13 @@
   function setsOf(f, bw) {
     const reps = String(f.per || '').split(',').map(Number); const loads = String(f.loads || '').split(',').map(v => v === '' ? NaN : Number(v));
     const list = reps.length && reps.some(r => r > 0) ? reps : [+f.reps || 0];
-    const BW = bwEx(f.ex); const base = BW ? bw * bwShare(f.ex) : 0;
-    return list.map((r, i) => { const add = Math.max(0, Number.isFinite(loads[i]) ? loads[i] : (+f.top_lb || 0)); return { r, add, bw: BW, est: e1rm(base + add, r) }; }).filter(s => s.r > 0);
+    const BW = bwEx(f.ex); const bwlb = BW ? bw.at(f.date) : 0; const base = BW ? bwlb * bwShare(f.ex) : 0;
+    return list.map((r, i) => { const add = Math.max(0, Number.isFinite(loads[i]) ? loads[i] : (+f.top_lb || 0)); return { r, add, bw: BW, bwlb, est: e1rm(base + add, r) }; }).filter(s => s.r > 0);
   }
   const setTxt = s => s.r + ' × ' + (s.bw ? (s.add ? '+' + lbs(s.add) + ' lb' : 'BW') : lbs(s.add) + ' lb');
+  const bwNote = SM => { const m = SM.bwm; return m.points ? 'Bodyweight moves use your weight on each day, from your ' + m.src + ' (' + m.points + ' weigh-ins since ' + fmtD(m.from, '%-d %b %Y') + '; now about ' + m.latest + ' lb).' : m.src === 'profile' ? 'Bodyweight moves use ' + m.latest + ' lb from your profile.' : 'Bodyweight moves assume ' + m.latest + ' lb until a weight comes in from COROS or your food log, or you add one in Settings, Profile.'; };
   function strengthModel(F, keyOf, bwIn) {
-    const bw = bwIn || bodyLb() || BW_DEFAULT;
+    const bw = bwIn ? { at: () => bwIn, latest: bwIn, points: 0, src: 'given', sig: 'x' + bwIn } : bwModel();
     const by = new Map();
     F.forEach(f => { const k = keyOf(f); const ss = setsOf(f, bw); if (!ss.length) return; if (!by.has(k)) by.set(k, new Map()); const days = by.get(k); const d = days.get(f.date) || { date: f.date, lift: k, family: k.split('|')[0], vbase: k.split('|')[1] || '', sets: [], vars: new Set(), form: '' };
       ss.forEach(s => d.sets.push(s)); const v = seriesOf(f, Math.max(...ss.map(s => s.add))); d.vars.add(/\d|Bodyweight|Logged/.test(v) || !bwEx(f.ex) ? v : v + ' BW'); if (f.form) d.form = f.form; days.set(f.date, d); });
@@ -120,7 +141,7 @@
     by.forEach((days, k) => {
       const rows = [...days.values()].sort((a, b) => a.date.localeCompare(b.date));
       rows.forEach((r, i) => {
-        const top = r.sets.reduce((m, s) => s.est > m.est ? s : m, r.sets[0]); r.score = Math.round(top.est); r.top = top; r.best = setTxt(top); r.detail = r.sets.map(setTxt).join(', '); r.variation = [...r.vars].join(' + ');
+        const top = r.sets.reduce((m, s) => s.est > m.est ? s : m, r.sets[0]); r.score = Math.round(top.est); r.top = top; r.bwlb = top.bwlb; r.best = setTxt(top); r.detail = r.sets.map(setTxt).join(', '); r.variation = [...r.vars].join(' + ');
         const prior = rows.slice(0, i).filter(p => p.date >= addDays(r.date, -BASE_DAYS));
         r.base = prior.length ? Math.max(...prior.map(p => p.score)) : (i ? rows[i - 1].score : null); // nothing in the last 4 weeks: compare with the last session
         r.n = i + 1; r.building = r.n < MIN_SESS; r.pct = r.base && !r.building ? (r.score - r.base) / r.base * 100 : null;
@@ -128,7 +149,7 @@
       });
       out.set(k, { rows, building: rows.length < MIN_SESS, n: rows.length });
     });
-    return { by: out, bw, bwSet: !!(bwIn || bodyLb()) };
+    return { by: out, bw: bw.latest, bwm: bw, sig: bw.sig };
   }
   const sColor = (M, lift, s) => { const C = dash.colors; const i = (M.series.get(lift) || []).indexOf(s); return C[(i < 0 ? 0 : i) % C.length]; };
   const fromDate = M => { if (range === '0') return '0000'; if (range === 'ytd') return today().slice(0, 4) + '-01-01'; return addDays(today(), -+range); };
@@ -180,7 +201,7 @@
     g.append('path').datum(rows).attr('fill', 'none').attr('stroke', c).attr('stroke-width', 2).attr('stroke-linejoin', 'round').attr('d', d3.line().x(r => x(RF.pd(r.date))).y(r => y(r.score)).curve(d3.curveMonotoneX));
     g.append('g').selectAll('circle').data(rows).join('circle').attr('cx', r => x(RF.pd(r.date))).attr('cy', r => y(r.score)).attr('r', r => r.pr ? 3.5 : 2.4).style('fill', r => r.pr ? c : 'var(--color-panel)').attr('stroke', c).attr('stroke-width', 1.5);
     const del = d3.Delaunay.from(rows, r => x(RF.pd(r.date)) + m.l, r => y(r.score) + m.t); const tip = tipFor(el);
-    svg.on('pointermove', e => { const [px, py] = d3.pointer(e); const r = rows[del.find(px, py)]; if (!r) return; showTip(el, tip, x(RF.pd(r.date)) + m.l, y(r.score) + m.t - 10, '<div class="d">' + esc(fmtD(r.date)) + '</div><div><b>' + r.score + ' lb</b> est. 1RM · best set ' + esc(r.best) + '</div><div>' + esc(r.detail) + '</div>' + (r.building ? '<div class="d">Building baseline (' + r.n + ' of ' + MIN_SESS + ' sessions)</div>' : r.pct != null ? '<div class="d">' + pctTxt(r.pct) + ' vs best of the 4 weeks before (' + r.base + ' lb)</div>' : '') + (r.form ? '<div class="d">' + esc(r.form) + '</div>' : '') + (r.pr && r.n > 1 ? '<div class="d">New best</div>' : '')); }).on('pointerleave', () => { tip.hidden = true; });
+    svg.on('pointermove', e => { const [px, py] = d3.pointer(e); const r = rows[del.find(px, py)]; if (!r) return; showTip(el, tip, x(RF.pd(r.date)) + m.l, y(r.score) + m.t - 10, '<div class="d">' + esc(fmtD(r.date)) + '</div><div><b>' + r.score + ' lb</b> est. 1RM · best set ' + esc(r.best) + '</div><div>' + esc(r.detail) + '</div>' + (r.bwlb ? '<div class="d">Bodyweight that day ' + lbs(r.bwlb) + ' lb</div>' : '') + (r.building ? '<div class="d">Building baseline (' + r.n + ' of ' + MIN_SESS + ' sessions)</div>' : r.pct != null ? '<div class="d">' + pctTxt(r.pct) + ' vs best of the 4 weeks before (' + r.base + ' lb)</div>' : '') + (r.form ? '<div class="d">' + esc(r.form) + '</div>' : '') + (r.pr && r.n > 1 ? '<div class="d">New best</div>' : '')); }).on('pointerleave', () => { tip.hidden = true; });
   }
   const chip = r => r.building ? h('span', { class: 'lp-d', text: 'Building baseline · ' + r.n + ' of ' + MIN_SESS }) : r.pct != null ? h('span', { class: 'lp-d' + (r.pct >= 0 ? ' up' : ''), title: 'Latest session vs the best session of the 4 weeks before it', text: pctTxt(r.pct) + (Math.round(r.pct) === 0 ? ' with 4 wk' : ' vs 4 wk') }) : null;
   function progress(M) {
@@ -188,7 +209,7 @@
     document.querySelectorAll('#lp-range .chip').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.r === range)));
     if ($('lift-progress').hidden) return;
     const from = fromDate(M); const SB = M.strength.by;
-    const bwn = $('lp-bw'); if (bwn) bwn.textContent = M.strength.bwSet ? 'Bodyweight moves use ' + M.strength.bw + ' lb from your profile.' : 'Bodyweight moves assume ' + M.strength.bw + ' lb. Add your bodyweight in Settings, Profile for a truer number.';
+    const bwn = $('lp-bw'); if (bwn) bwn.textContent = bwNote(M.strength);
     grid_.replaceChildren(...M.order.filter(k => fam(M, k)).map(k => {
       const Fm = fam(M, k); const all = Fm.main.rows; const rows = all.filter(r => r.date >= from); const last = all[all.length - 1];
       const others = Fm.others.map(o => o.rows.filter(r => r.date >= from));
@@ -357,5 +378,5 @@
   document.querySelectorAll('#rx-mode button').forEach(b => b.addEventListener('click', () => RF.show('recap', b.dataset.m)));
   $('ls-more').addEventListener('click', () => { limit += 60; const M = model(); if (M) sessions(M); });
   dash.onData(render); window.addEventListener('rf-tab', render);
-  window.RFLift = { dayLifts: d => { const M = model(); return M ? M.lifts.filter(r => r.date === d) : []; }, strength: (F, keyOf, bw) => strengthModel(F, keyOf || skey, bw), key: skey, MIN_SESS, BASE_DAYS };
+  window.RFLift = { dayLifts: d => { const M = model(); return M ? M.lifts.filter(r => r.date === d) : []; }, strength: (F, keyOf, bw) => strengthModel(F, keyOf || skey, bw), key: skey, bwNote, MIN_SESS, BASE_DAYS };
 })();
