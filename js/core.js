@@ -33,15 +33,17 @@
   let toastT = null; const toast = t => { let el = document.getElementById('rf-toast'); if (!el) { el = h('div', { id: 'rf-toast', class: 'rf-toast', role: 'status', 'aria-live': 'polite' }); document.body.appendChild(el); } el.textContent = t; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, 5000); };
   window.RF = { toast, today, addDays, monday, fp, pd, cleanAxis, grid, measure, fail, tipFor, showTip, esc, legend, h, fmtD, hms, zc, pill };
 
-  // Nav: four tabs (Calendar | Nutrition | Trends | Wellness). Planning starts from a calendar day. Every other screen opens as a sheet over the current tab.
+  // Nav: tabs Calendar | Trends | Wellness, plus Nutrition when GriffinConfig.features.nutrition is on. Planning starts from a calendar day. Every other screen opens as a sheet over the current tab.
+  const NUTRI = !!(window.GriffinConfig && GriffinConfig.features && GriffinConfig.features.nutrition);
+  if (!NUTRI) { const nb = document.querySelector('.rf-main [data-top="nutrition"]'), np = document.getElementById('nutrition'); if (nb) nb.remove(); if (np) np.remove(); }
   const TABS = ['calendar', 'trends-home', 'nutrition', 'wellness'];
-  const TAB_OF = { nutrition: 'nutrition', calendar: 'calendar', plan: 'calendar', 'plan-home': 'calendar', trends: 'trends-home', 'trends-home': 'trends-home', wellness: 'wellness', run: 'trends-home', lift: 'trends-home', 'run-home': 'trends-home', 'lift-home': 'trends-home' };
+  const TAB_OF = { ...(NUTRI ? { nutrition: 'nutrition' } : {}), calendar: 'calendar', plan: 'calendar', 'plan-home': 'calendar', trends: 'trends-home', 'trends-home': 'trends-home', wellness: 'wellness', run: 'trends-home', lift: 'trends-home', 'run-home': 'trends-home', 'lift-home': 'trends-home' };
   const SPORT_OF = { run: 'run', 'run-home': 'run', 'run-plan': 'run', fitness: 'run', races: 'run', log: 'run', lift: 'lift', 'lift-home': 'lift', 'lift-plan': 'lift', 'lift-log': 'lift', 'lift-progress': 'lift', 'lift-muscles': 'lift', 'lift-sessions': 'lift' };
-  const TITLE = { 'run-plan': 'Plan a run', 'lift-plan': 'Plan a lift', 'lift-log': 'Log a lift', fitness: 'Fitness and form', races: 'Races and blocks', recap: 'Recap', log: 'Activity log', 'lift-progress': 'Progress by lift', 'lift-muscles': 'Muscles', 'lift-sessions': 'Sessions', session: 'Session', integrations: 'Integrations' };
-  const SUBS = { run: ['overview', 'fitness', 'races', 'recap', 'log'], lift: ['overview', 'lift-progress', 'lift-muscles', 'lift-sessions', 'recap'] };
+  const TITLE = { 'run-plan': 'Plan a run', 'lift-plan': 'Plan a lift', 'lift-log': 'Log a lift', fitness: 'Fitness and form', races: 'Races and blocks', recap: 'Annual Summary', log: 'Activity log', 'lift-progress': 'Progress by lift', 'lift-muscles': 'Muscles', 'lift-sessions': 'Sessions', session: 'Session', integrations: 'Integrations' };
+  const SUBS = { run: ['fitness', 'races', 'recap', 'log'], lift: ['lift-progress', 'lift-muscles', 'lift-sessions', 'recap'] }; // the Overview views were dropped (12-08-26); their markup stays hidden
   const isSub = (id, sp) => id !== 'overview' && SUBS[sp].includes(id);
   const HASH = { nutrition: 'nutrition', calendar: 'calendar', 'trends-home': 'trends', wellness: 'wellness' };
-  const state = { tab: 'calendar', sport: 'run', stack: [], sub: { run: 'overview', lift: 'overview' } };
+  const state = { tab: 'calendar', sport: 'run', stack: [], sub: { run: 'fitness', lift: 'lift-progress' } };
   const trView = document.getElementById('tr-view');
   const mainBtns = [...document.querySelectorAll('.rf-main button')];
   const gs = document.getElementById('gs'), gsBody = document.getElementById('gs-body'), gsTitle = document.getElementById('gs-title'), gsPrev = document.getElementById('gs-prev');
@@ -60,7 +62,7 @@
     document.querySelectorAll('.rf-pane').forEach(p => { if (!state.stack.includes(p.id)) p.hidden = p.id !== state.tab && !(p.id === cur && cur !== 'overview'); });
     document.querySelectorAll('.tr-sub').forEach(row => { row.hidden = row.dataset.subSport !== state.sport; row.querySelectorAll('[data-sub]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.sub === state.sub[state.sport]))); });
     document.querySelectorAll('[data-sport-pick]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.sportPick === state.sport)));
-    const rh = pane('run-home'), lh = pane('lift-home'); if (rh) rh.hidden = state.sport !== 'run' || cur !== 'overview'; if (lh) lh.hidden = state.sport !== 'lift' || cur !== 'overview';
+    const rh = pane('run-home'), lh = pane('lift-home'); if (rh) rh.hidden = true; if (lh) lh.hidden = true;
     const sh = sheetId();
     if (gs) {
       gs.hidden = !sh; document.body.classList.toggle('gs-on', !!sh);

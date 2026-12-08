@@ -5,7 +5,7 @@ A training hub for people who run and lift. Load your watch history and Griffin 
 - **Calendar** with planned vs. completed sessions merged, plus a completion %
 - **Fitness / fatigue / form** from heart-rate load across every sport, with a trend builder
 - **Races & build blocks**: VDOT over time, race breakdowns, the 16 weeks into each goal race
-- **Annual recap** for running and lifting
+- **Annual summary** for running and lifting
 - **Activity log** with every run classified lap by lap (easy, M, T, I, R) against your race fitness on the day
 - **Lifting**: session planner with straight sets and supersets, a 765-exercise library with muscle maps, shorthand entry ("3x5 power pullups then superset 3x8 weighted pullups, 3x8 kb press"), set-by-set logging, a muscle view (weekly sets per muscle, top compounds, reps per set, rep ranges), plus progression per lift and a session log
 - **Nutrition**: food log (search of openCalory's 130,000-food library on the device, see data/FOODS-LICENSE.md; barcode lookup with an Open Food Facts fallback; quick add, AI estimate from a description), weigh-ins, trend weight, an adaptive expenditure estimate, weight goals (rate in % of body weight, lb a week or kcal a day) with weekly check-ins, per-day calorie and macro targets (each day's macros and the week's shares add to 100%), a stored history of daily targets, and progress-to-goal charts. Imports MacroFactor (.xlsx) and Cronometer (.csv) history
