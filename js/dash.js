@@ -11,14 +11,43 @@ window.dash = (function () {
   loadAll(); window.addEventListener('griffin-data', loadAll); window.addEventListener('griffin-settings', () => emit());
   let uidP = null;
   const ctx = () => { if (!uidP) uidP = GriffinStore.ready().then(() => ({ db: GriffinStore.db, uid: GriffinStore.uid })); return uidP; };
+  // Signed in, collections sync by change time: this browser keeps its own copy (IndexedDB) and Firestore sends only the
+  // documents changed since the last visit (writes are stamped with _u in js/cloud.js), so a page load costs a few reads
+  // instead of one per document. A full re-read runs once a week per browser as a safety net.
+  const NUTRI = !!(((window.GriffinConfig || {}).features || {}).nutrition);
+  const SYNC_V = 1, FULL_EVERY = 7 * 864e5, OVERLAP = 6e4; const live = {};
+  const ms = v => v && typeof v.toMillis === 'function' ? v.toMillis() : (typeof v === 'number' ? v : 0);
+  const publish = k => { src[k] = { status: 'ok', data: [...live[k].docs.values()].filter(d => !d._del) }; emit(); };
+  function syncColl(c, k, coll, err) {
+    const key = 'sync:' + coll; const ref = c.db.collection('data/users/' + c.uid + '/' + coll);
+    const L = live[k] = { docs: new Map(), at: 0, fullAt: 0 }; let t = 0;
+    const save = () => { clearTimeout(t); t = setTimeout(() => GriffinStore.idbSet(key, { v: SYNC_V, uid: c.uid, at: L.at, fullAt: L.fullAt, docs: [...L.docs.values()] }).catch(() => {}), 800); };
+    const take = d => { const x = { id: d.id, ...d.data() }; x._u = ms(x._u); if (x._u > L.at) L.at = x._u; L.docs.set(d.id, x); };
+    (async () => {
+      const C = await GriffinStore.idbGet(key).catch(() => null);
+      if (C && C.v === SYNC_V && C.uid === c.uid && Date.now() - C.fullAt < FULL_EVERY) { C.docs.forEach(x => L.docs.set(x.id, x)); L.at = C.at; L.fullAt = C.fullAt; publish(k); }
+      else { const snap = await ref.get(); L.docs.clear(); L.at = 0; snap.docs.forEach(take); L.fullAt = Date.now(); publish(k); save(); }
+      ref.where('_u', '>', firebase.firestore.Timestamp.fromMillis(Math.max(0, L.at - OVERLAP))).onSnapshot(snap => {
+        let n = 0; snap.docChanges().forEach(ch => { if (ch.type !== 'removed') { take(ch.doc); n++; } }); if (n) { publish(k); save(); }
+      }, err);
+    })().catch(err);
+  }
+  // Own writes show at once (a pending server time does not match the change-time query until Firestore confirms it).
+  window.addEventListener('griffin-write', e => {
+    const { coll, id, op, data: d } = e.detail || {}; const k = Object.keys(live).find(x => STORE[x].coll === coll); if (!k) return;
+    const L = live[k], prev = L.docs.get(id);
+    if (op === 'delete') L.docs.delete(id); else L.docs.set(id, { ...(op === 'merge' && prev ? prev : {}), ...d, id });
+    publish(k);
+  });
   ctx().then(c => {
     if (!c) { Object.keys(STORE).forEach(k => { src[k] = { status: 'ok', data: [], offline: true }; }); emit(); return; }
     Object.entries(STORE).forEach(([k, s]) => {
       const base = 'data/users/' + c.uid + '/';
-      const timer = 0;
-      const err = () => { clearTimeout(timer); src[k] = { status: 'ok', data: src[k].data || [], stale: true }; emit(); };
-      if (s.coll) c.db.collection(base + s.coll).onSnapshot(snap => { clearTimeout(timer); src[k] = { status: 'ok', data: snap.docs.map(d => ({ id: d.id, ...d.data() })) }; emit(); }, err);
-      else c.db.doc(base + s.doc).onSnapshot(d => { clearTimeout(timer); src[k] = { status: 'ok', data: d.exists ? [{ id: d.id, ...d.data() }] : [] }; emit(); }, err);
+      const err = e => { if (e) console.error('sync ' + k, e); src[k] = { status: 'ok', data: src[k].data || [], stale: true }; emit(); };
+      if (GriffinStore.cloud && !NUTRI && (k === 'nfoods' || k === 'nprefs')) { src[k] = { status: 'ok', data: [] }; return; } // Nutrition tab is off
+      if (s.coll && GriffinStore.cloud) syncColl(c, k, s.coll, err);
+      else if (s.coll) c.db.collection(base + s.coll).onSnapshot(snap => { src[k] = { status: 'ok', data: snap.docs.map(d => ({ id: d.id, ...d.data() })) }; emit(); }, err);
+      else c.db.doc(base + s.doc).onSnapshot(d => { src[k] = { status: 'ok', data: d.exists ? [{ id: d.id, ...d.data() }] : [] }; emit(); }, err);
     });
   }).catch(() => { Object.keys(STORE).forEach(k => { src[k] = { status: 'ok', data: [], offline: true }; }); emit(); });
 

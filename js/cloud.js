@@ -27,6 +27,7 @@
       await Promise.all([load('https://www.gstatic.com/firebasejs/' + V + '/firebase-auth-compat.js'), load('https://www.gstatic.com/firebasejs/' + V + '/firebase-firestore-compat.js')]);
       firebase.initializeApp(cfg);
       state.auth = firebase.auth(); state.fs = firebase.firestore();
+      stampWrites();
       try { await state.fs.enablePersistence({ synchronizeTabs: true }); } catch (e) { /* private mode or another tab: online only */ }
       try { await state.auth.getRedirectResult(); } catch (e) { console.warn(e); }
       const user = await new Promise(res => { const off = state.auth.onAuthStateChanged(u => { off(); res(u); }); });
@@ -42,17 +43,43 @@
     } catch (e) { console.error('Griffin cloud', e); state.error = String(e.message || e); return null; }
   })();
 
+  // ---- read budget: synced collections carry _u (server time of the last change) and deletes leave a tombstone (_del),
+  // so js/dash.js can ask Firestore only for what changed since this browser last looked (see syncColl there). ----
+  const SYNCED = ['plan/workouts', 'plan/weeks', 'lift/templates', 'run/favorites', 'nutrition/days', 'nutrition/foods'];
+  const syncedColl = path => { const m = /^data\/users\/[^/]+\/(.+)\/[^/]+$/.exec(path || ''); return m && SYNCED.includes(m[1]) ? m[1] : null; };
+  function stampWrites() {
+    const F = firebase.firestore, FV = F.FieldValue;
+    const tell = (ref, op, data) => window.dispatchEvent(new CustomEvent('griffin-write', { detail: { coll: syncedColl(ref.path), id: ref.id, op, data } }));
+    [[F.DocumentReference.prototype, false], [F.WriteBatch.prototype, true]].forEach(([P, isB]) => {
+      const oSet = P.set, oUpd = P.update, oDel = P.delete;
+      const args = (self, a) => isB ? { ref: a[0], i: 1 } : { ref: self, i: 0 };
+      P.set = function (...a) {
+        const { ref, i } = args(this, a); if (!syncedColl(ref.path)) return oSet.apply(this, a);
+        const merge = !!(a[i + 1] && a[i + 1].merge); tell(ref, merge ? 'merge' : 'set', a[i]);
+        a[i] = { ...a[i], _u: FV.serverTimestamp(), ...(merge ? { _del: FV.delete() } : {}) }; return oSet.apply(this, a);
+      };
+      P.update = function (...a) {
+        const { ref, i } = args(this, a); if (!syncedColl(ref.path) || !a[i] || typeof a[i] !== 'object') return oUpd.apply(this, a);
+        tell(ref, 'merge', a[i]); a[i] = { ...a[i], _u: FV.serverTimestamp() }; return oUpd.apply(this, a);
+      };
+      P.delete = function (...a) {
+        const { ref } = args(this, a); if (!syncedColl(ref.path)) return oDel.apply(this, a);
+        tell(ref, 'delete'); const t = { _del: true, _u: FV.serverTimestamp() }; return isB ? oSet.call(this, ref, t) : oSet.call(this, t);
+      };
+    });
+  }
+
   // ---- datasets: JSON strings, chunked under Firestore's 1 MiB document limit ----
   const CH = 700000;
   const dsRef = (uid, name) => state.fs.doc('data/users/' + uid + '/ds_' + name);
   async function putDs(uid, name, rows) {
     const s = JSON.stringify(rows || []); const n = Math.max(1, Math.ceil(s.length / CH)); const b = state.fs.batch();
     for (let i = 0; i < n; i++) b.set(state.fs.doc('data/users/' + uid + '/ds_' + name + '__' + i), { part: s.slice(i * CH, (i + 1) * CH) });
-    b.set(dsRef(uid, name), { chunks: n, at: new Date().toISOString(), rows: (rows || []).length });
-    await b.commit();
+    const at = new Date().toISOString(); b.set(dsRef(uid, name), { chunks: n, at, rows: (rows || []).length });
+    await b.commit(); try { await GriffinStore.idbSet('dsat:' + name, at); } catch (e) {}
   }
-  async function getDs(uid, name) {
-    const m = await dsRef(uid, name).get(); if (!m.exists) return null;
+  async function getDs(uid, name, meta) {
+    const m = meta || await dsRef(uid, name).get(); if (!m.exists) return null;
     const n = m.data().chunks || 1; const parts = await Promise.all(Array.from({ length: n }, (_, i) => state.fs.doc('data/users/' + uid + '/ds_' + name + '__' + i).get()));
     try { return JSON.parse(parts.map(p => (p.data() || {}).part || '').join('')); } catch (e) { return null; }
   }
@@ -74,9 +101,12 @@
     if (ps.exists) { const c = JSON.parse(ps.data().json || '{}'); localStorage.setItem('griffin-settings', JSON.stringify({ ...c, ai: local.ai || {} })); }
     else if (Object.keys(local).length) { const s = { ...local }; delete s.ai; await prefs.set({ json: JSON.stringify(s) }); }
     for (const name of DS) {
-      const c = await getDs(uid, name);
-      if (c) await GriffinStore.idbSet('ds:' + name, c);
-      else { const l = await GriffinStore.idbGet('ds:' + name); if (Array.isArray(l) && l.length) await putDs(uid, name, l); }
+      const m = await dsRef(uid, name).get();
+      if (m.exists) {
+        // Download the chunks only when the cloud copy changed since this browser last saved or fetched it.
+        const at = m.data().at || ''; if (at && at === await GriffinStore.idbGet('dsat:' + name) && await GriffinStore.idbGet('ds:' + name)) continue;
+        const c = await getDs(uid, name, m); if (c) { await GriffinStore.idbSet('ds:' + name, c); await GriffinStore.idbSet('dsat:' + name, at); }
+      } else { const l = await GriffinStore.idbGet('ds:' + name); if (Array.isArray(l) && l.length) await putDs(uid, name, l); }
     }
     const lp = GriffinStore.localPlan(); const keys = Object.keys(lp);
     if (keys.length && !foreign && !localStorage.getItem('griffin-migrated-' + uid)) {
@@ -135,7 +165,7 @@
     } else {
       card.append(h('h2', { text: 'Your training, on every device' }),
         h('p', { class: 'rf-note', text: 'Sign in with your Google account to keep your logs, plans and watch history in your own private space, synced between your phone and computer. Only you can read it.' }),
-        state.error ? h('p', { class: 'rf-note cal-warn', text: 'Could not reach the sign-in service: ' + state.error }) : null, agree,
+        state.error ? h('p', { class: 'rf-note cal-warn', text: state.user ? 'Signed in as ' + (state.user.email || 'your Google account') + ', but your data could not be loaded right now (' + (/quota|exhausted/i.test(state.error) ? 'the database hit its daily limit' : state.error) + '). Nothing was changed or lost. Reload in a while.' : 'Could not reach the sign-in service: ' + state.error }) : null, agree,
         go = h('button', { class: 'tb-btn primary gc-big', type: 'button', text: 'Sign in with Google', disabled: true, onclick: () => { sessionStorage.setItem(PENDING, TERMS_V); signIn().catch(e => alert(e.message)); } }),
         DEV ? h('button', { class: 'tb-btn gc-link', type: 'button', text: 'Use on this device only (local development)', onclick: localOnly }) : null);
     }
