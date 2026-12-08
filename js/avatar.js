@@ -352,7 +352,7 @@
     });
     const tryBtn = (label, mode) => h('button', { class: 'chip', type: 'button', text: label, onclick: () => play(prev, mode, pbub) });
     const save = () => {
-      const keep = resolve(draft); // strips locked items
+      const keep = resolve({ ...resolve(S().avatar), ...Object.fromEntries(Object.entries(draft).filter(([k, v]) => unlocked(k, v))) }); // locked picks fall back to the last saved look
       const lk = lockedIn(draft); GriffinStore.saveSettings({ avatar: keep, avatarOn: onT.checked });
       if (lk.length) build();
       RF.toast && RF.toast(lk.length ? 'Saved. Locked items were left off.' : 'Saved. Your buddy has the new look.');

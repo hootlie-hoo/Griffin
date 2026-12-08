@@ -101,7 +101,7 @@
 
 /* ---------- on-screen companion ---------- */
 .avc{position:fixed;left:14px;bottom:14px;z-index:55;width:112px;pointer-events:none}
-.avc>*{pointer-events:auto}
+.avc>*,.avc>.avc-me,.avc>.avc-x{pointer-events:auto}
 .avc-me{all:unset;display:block;width:100%;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .avc-me:focus-visible{outline:2px solid var(--gr);outline-offset:2px;border-radius:12px}
 .avc-x{all:unset;position:absolute;top:-4px;right:-2px;z-index:2;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:15px;line-height:1;cursor:pointer;color:var(--color-fg-muted);background:var(--color-panel);border:1px solid var(--color-border-line);opacity:0;transition:opacity .2s}
