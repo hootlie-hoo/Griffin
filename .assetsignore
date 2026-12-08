@@ -1,0 +1,11 @@
+.git
+.github
+.gitignore
+.nojekyll
+.assetsignore
+.wrangler
+wrangler.jsonc
+build
+node_modules
+firestore.rules
+README.md
