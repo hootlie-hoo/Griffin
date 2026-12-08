@@ -28,12 +28,19 @@
   const norm = s => String(s || '').toLowerCase().replace(/\b(pull|push|chin)[\s-]+ups?\b/g, '$1up').replace(/[()]/g, ' ').replace(/[-_/]/g, ' ').replace(/[^a-z0-9 ]/g, '').split(/\s+/).filter(Boolean)
     .flatMap(t => (SYN[t] || t).split(' ')).map(t => t.length > 3 && t.endsWith('s') && !t.endsWith('ss') ? t.slice(0, -1) : t);
   const TOK = new Map(); const tok = x => { if (!TOK.has(x.id + x.name)) TOK.set(x.id + x.name, norm(x.name)); return TOK.get(x.id + x.name); };
-  const COMMON = new Set(['pullups', 'pushups', 'barbell-bench-press-medium-grip', 'barbell-full-squat', 'barbell-deadlift', 'standing-military-press', 'bent-over-barbell-row', 'romanian-deadlift', 'dips-chest-version', 'incline-dumbbell-press', 'chin-up', 'goblet-squat', 'two-arm-kettlebell-swing', 'one-arm-kettlebell-row', 'plank', 'one-arm-dumbbell-row', 'barbell-incline-bench-press-medium-grip', 'ez-bar-skullcrusher', 'hammer-curls']);
+  const COMMON = new Set(['pullups', 'pushups', 'barbell-bench-press-medium-grip', 'barbell-full-squat', 'barbell-deadlift', 'standing-military-press', 'bent-over-barbell-row', 'romanian-deadlift', 'dips-chest-version', 'incline-dumbbell-press', 'dumbbell-bench-press', 'chin-up', 'goblet-squat', 'two-arm-kettlebell-swing', 'one-arm-kettlebell-row', 'plank', 'one-arm-dumbbell-row', 'barbell-incline-bench-press-medium-grip', 'ez-bar-skullcrusher', 'hammer-curls']);
   let useCount = new Map();
-  function score(x, q) {
-    const t = tok(x); if (!q.length) return 0; let s = 0;
+  // Gym names for library entries (pec deck, back squat, db press): scored like the name, best match wins.
+  const ALIAS = LIB.alias || {}; const ATOK = new Map();
+  const atok = x => { if (!ATOK.has(x.id)) ATOK.set(x.id, (ALIAS[x.id] || []).map(norm)); return ATOK.get(x.id); };
+  function match(t, q) {
+    let s = 0;
     for (const w of q) { if (t.includes(w)) s += 3; else if (t.some(v => v.startsWith(w) || (w.length > 3 && w.startsWith(v)))) s += 2; else if (t.some(v => v.includes(w))) s += 1; else s -= 2.5; }
-    s -= Math.max(0, t.length - q.length) * 0.15;
+    return s - Math.max(0, t.length - q.length) * 0.15;
+  }
+  function score(x, q) {
+    if (!q.length) return 0;
+    const s = Math.max(match(tok(x), q), ...(x.mine ? [] : atok(x)).map(t => match(t, q)));
     return s + (useCount.get(x.id) || 0) * 0.02 + (COMMON.has(x.id) ? (x.id === 'barbell-bench-press-medium-grip' || x.id === 'barbell-incline-bench-press-medium-grip' ? 0.9 : 0.4) : 0) + (x.mine ? 0.3 : 0) + (x.custom ? 0.1 : 0);
   }
   function search(text, f) {
