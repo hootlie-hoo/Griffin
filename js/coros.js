@@ -370,8 +370,21 @@
     if (!added && !linkedNow) return { ok: true, message: '' };
     return { ok: true, message: 'Brought in ' + (added + linkedNow) + ' workout' + (added + linkedNow === 1 ? '' : 's') + ' from your COROS calendar.' };
   }
+  // Bodyweight from the COROS profile, kept as a dated log (settings.bw_log) so lifts can be scored with the weight of their day.
+  // A new entry is added when the weight changes, or once a week to confirm it.
+  async function pullWeight() {
+    try {
+      const m = txt(await call('queryUserInfo', {})).match(/Weight:\s*([\d.]+)\s*(kg|lb)/i); if (!m) return;
+      const lb = Math.round(+m[1] * (/kg/i.test(m[2]) ? 2.20462 : 1) * 10) / 10; if (!(lb > 60 && lb < 600)) return;
+      const d = P().todayISO(); const log = ((GriffinStore.settings().bw_log) || []).filter(x => x && x.date !== d); const last = log[log.length - 1];
+      if (last && Math.abs(last.lb - lb) < 0.05 && Date.parse(d) - Date.parse(last.date) < 7 * 864e5) return;
+      log.push({ date: d, lb, src: 'coros' }); log.sort((a, b) => a.date.localeCompare(b.date));
+      GriffinStore.saveSettings({ bw_log: log.slice(-730) });
+    } catch (e) { console.warn('coros weight', e); }
+  }
   async function refreshAll() {
     const r = await refresh(); let s = { ok: true, message: '' }; try { s = await pullSchedule(); } catch (e) { console.warn('coros schedule', e); }
+    await pullWeight();
     return { ok: r.ok && s.ok, message: [r.message, s.message].filter(Boolean).join(' ') };
   }
 
