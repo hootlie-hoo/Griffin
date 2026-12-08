@@ -1,0 +1,7 @@
+/* Policy pages (terms, privacy, health data). */
+.lg{max-width:44rem;margin:0 auto;padding:32px 20px 64px;font:15px/1.6 var(--font-anthropic-sans);color:var(--color-fg)}
+.lg h1{font-size:26px;margin:0 0 4px}.lg h2{font-size:18px;margin:28px 0 6px}
+.lg .lg-meta{color:var(--color-fg-muted);font-size:var(--cds-font-size-caption);margin:0 0 20px}
+.lg .lg-draft{background:light-dark(#f9eeda,#3a2f17);border:1px solid var(--color-warn);border-radius:10px;padding:10px 14px;font-size:var(--cds-font-size-caption)}
+.lg a{color:var(--c4)}.lg ul{padding-left:20px}
+.lg-back{display:inline-block;margin-bottom:18px;color:var(--color-fg-muted);font-size:var(--cds-font-size-caption)}
