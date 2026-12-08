@@ -1,0 +1,7 @@
+// Cloudflare Workers static-assets config for Griffin (no build step). Serves the repo root as static files.
+// Files listed in .assetsignore are not published.
+{
+  "name": "griffin",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "." }
+}
