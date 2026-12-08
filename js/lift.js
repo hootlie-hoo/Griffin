@@ -114,7 +114,7 @@
   function strengthModel(F, keyOf, bwIn) {
     const bw = bwIn || bodyLb() || BW_DEFAULT;
     const by = new Map();
-    F.forEach(f => { const k = keyOf(f); const ss = setsOf(f, bw); if (!ss.length) return; if (!by.has(k)) by.set(k, new Map()); const days = by.get(k); const d = days.get(f.date) || { date: f.date, lift: k, family: k.split('|')[0], base: k.split('|')[1] || '', sets: [], vars: new Set(), form: '' };
+    F.forEach(f => { const k = keyOf(f); const ss = setsOf(f, bw); if (!ss.length) return; if (!by.has(k)) by.set(k, new Map()); const days = by.get(k); const d = days.get(f.date) || { date: f.date, lift: k, family: k.split('|')[0], vbase: k.split('|')[1] || '', sets: [], vars: new Set(), form: '' };
       ss.forEach(s => d.sets.push(s)); const v = seriesOf(f, Math.max(...ss.map(s => s.add))); d.vars.add(/\d|Bodyweight|Logged/.test(v) || !bwEx(f.ex) ? v : v + ' BW'); if (f.form) d.form = f.form; days.set(f.date, d); });
     const out = new Map();
     by.forEach((days, k) => {
@@ -153,14 +153,14 @@
 
   // ---------- progress ----------
   // Charts the strength score (est. 1RM, bodyweight included) per lift, with the rolling 4-week best as a dashed reference.
-  const pctTxt = p => (p >= 0 ? '+' : '−') + Math.abs(Math.round(p)) + '%';
+  const pctTxt = p => Math.round(p) === 0 ? 'Level' : (p >= 0 ? '+' : '−') + Math.abs(Math.round(p)) + '%';
   // A lift's strength series: the variation you trained most recently leads; older variations (bench dips before ring dips) show faintly.
   function fam(M, k) {
     const all = [...M.strength.by.entries()].filter(([key]) => key.split('|')[0] === k).map(([, S]) => S); if (!all.length) return null;
     all.sort((a, b) => b.rows[b.rows.length - 1].date.localeCompare(a.rows[a.rows.length - 1].date));
     return { main: all[0], others: all.slice(1), rows: all.flatMap(S => S.rows).sort((a, b) => a.date.localeCompare(b.date)) };
   }
-  const vName = r => r.base || r.family;
+  const vName = r => r.vbase || r.family;
   function lineChart(el, M, lift, rows, H, big, others) {
     el.innerHTML = ''; const W = el.clientWidth || 300;
     const svg = d3.select(el).append('svg').attr('width', '100%').attr('viewBox', '0 0 ' + W + ' ' + H).attr('role', 'img').attr('aria-label', lift + ' estimated one-rep max over time');
@@ -182,7 +182,7 @@
     const del = d3.Delaunay.from(rows, r => x(RF.pd(r.date)) + m.l, r => y(r.score) + m.t); const tip = tipFor(el);
     svg.on('pointermove', e => { const [px, py] = d3.pointer(e); const r = rows[del.find(px, py)]; if (!r) return; showTip(el, tip, x(RF.pd(r.date)) + m.l, y(r.score) + m.t - 10, '<div class="d">' + esc(fmtD(r.date)) + '</div><div><b>' + r.score + ' lb</b> est. 1RM · best set ' + esc(r.best) + '</div><div>' + esc(r.detail) + '</div>' + (r.building ? '<div class="d">Building baseline (' + r.n + ' of ' + MIN_SESS + ' sessions)</div>' : r.pct != null ? '<div class="d">' + pctTxt(r.pct) + ' vs best of the 4 weeks before (' + r.base + ' lb)</div>' : '') + (r.form ? '<div class="d">' + esc(r.form) + '</div>' : '') + (r.pr && r.n > 1 ? '<div class="d">New best</div>' : '')); }).on('pointerleave', () => { tip.hidden = true; });
   }
-  const chip = r => r.building ? h('span', { class: 'lp-d', text: 'Building baseline · ' + r.n + ' of ' + MIN_SESS }) : r.pct != null ? h('span', { class: 'lp-d' + (r.pct >= 0 ? ' up' : ''), title: 'Latest session vs the best session of the 4 weeks before it', text: pctTxt(r.pct) + ' vs 4-wk best' }) : null;
+  const chip = r => r.building ? h('span', { class: 'lp-d', text: 'Building baseline · ' + r.n + ' of ' + MIN_SESS }) : r.pct != null ? h('span', { class: 'lp-d' + (r.pct >= 0 ? ' up' : ''), title: 'Latest session vs the best session of the 4 weeks before it', text: pctTxt(r.pct) + (Math.round(r.pct) === 0 ? ' with 4 wk' : ' vs 4 wk') }) : null;
   function progress(M) {
     const grid_ = $('lp-grid'); if (!grid_) return;
     document.querySelectorAll('#lp-range .chip').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.r === range)));
@@ -194,7 +194,7 @@
       const others = Fm.others.map(o => o.rows.filter(r => r.date >= from));
       const chart = h('div', { class: 'lp-chart' });
       const card = h('button', { class: 'lp-card' + (openLift === k ? ' on' : ''), type: 'button', 'aria-label': k + ', open full history', onclick: () => { openLift = openLift === k ? null : k; progress(M); detail(M); } },
-        h('div', { class: 'lp-h' }, h('div', null, h('span', { class: 'eyebrow', text: k + (Fm.others.length && last.base ? ' · ' + last.base : '') }), h('div', { class: 'lp-v' }, h('span', { text: String(last.score) }), h('small', { text: 'lb est. 1RM · best set ' + last.best }))), chip(last)),
+        h('div', { class: 'lp-h' }, h('div', null, h('span', { class: 'eyebrow', text: k + (Fm.others.length && last.vbase ? ' · ' + last.vbase : '') }), h('div', { class: 'lp-v' }, h('span', { text: String(last.score) }), h('small', { text: 'lb est. 1RM · best set ' + last.best }))), chip(last)),
         chart,
         h('span', { class: 'lp-f', text: 'Last logged ' + fmtD(last.date, '%-d %b') + ' · ' + last.variation + ' · ' + last.detail }));
       requestAnimationFrame(() => lineChart(chart, M, k, rows.length ? rows : all.slice(-1), 150, false, others));
@@ -217,7 +217,7 @@
       kpi('4-week best', l4.length ? d3.max(l4, r => r.score) + ' lb' : '–', l4.length + ' session' + (l4.length === 1 ? '' : 's') + ' in the last 4 weeks'),
       kpi('All-time best', best.score + ' lb', fmtD(best.date, '%-d %b %Y') + ' · ' + best.best),
       kpi('Trend', S.building ? 'Building' : last.pct != null ? pctTxt(last.pct) : '–', S.building ? S.n + ' of ' + MIN_SESS + ' sessions logged' : 'Latest vs best of the 4 weeks before'));
-    p.replaceChildren(h('div', { class: 'dt-head' }, h('div', null, h('p', { class: 'eyebrow', text: allRows.length + ' logged sessions · ' + fmtD(allRows[0].date, '%b %Y') + ' to ' + fmtD(last.date, '%b %Y') }), h('h2', { text: k + (Fm.others.length && last.base ? ' · ' + last.base : '') })), h('button', { class: 'tb-btn', type: 'button', text: 'Close', onclick: () => { openLift = null; progress(M); detail(M); } })),
+    p.replaceChildren(h('div', { class: 'dt-head' }, h('div', null, h('p', { class: 'eyebrow', text: allRows.length + ' logged sessions · ' + fmtD(allRows[0].date, '%b %Y') + ' to ' + fmtD(last.date, '%b %Y') }), h('h2', { text: k + (Fm.others.length && last.vbase ? ' · ' + last.vbase : '') })), h('button', { class: 'tb-btn', type: 'button', text: 'Close', onclick: () => { openLift = null; progress(M); detail(M); } })),
       kpis, chart, h('p', { class: 'rf-note', text: 'Solid line: each session\'s best set as an estimated one-rep max, bodyweight included. Dashed line: the best session of the 4 weeks before. Filled dots are new bests.' + (Fm.others.length ? ' Grey: earlier variations (' + Fm.others.map(o => vName(o.rows[0])).join(', ') + '), scored on their own.' : '') }),
       h('div', { class: 'rf-tbl-wrap short' }, h('table', null, h('thead', null, h('tr', null, h('th', { text: 'Date' }), h('th', { text: 'Variation' }), h('th', { class: 'num', text: 'Est. 1RM (lb)' }), h('th', { text: 'Best set' }), h('th', { class: 'num', text: 'vs 4-wk best' }), h('th', { text: 'Sets' }), h('th', { text: 'Notes' }))), tb)));
     p.hidden = false; requestAnimationFrame(() => lineChart(chart, M, k, rows, 300, true, Fm.others.map(o => o.rows)));
