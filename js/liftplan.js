@@ -498,10 +498,11 @@
   }
   function exDetail(rows) {
     const el = $('lm-ex'); if (!openEx) { el.hidden = true; return; }
-    const R = rows.filter(f => f.ex === openEx && !+f.assumed && +f.reps > 0); el.hidden = false; el.innerHTML = '';
+    const K = window.RFLift && RFLift.key ? RFLift.key : f => f.ex; const k0 = K({ ex: openEx, name: ex(openEx).name }); // bodyweight and weighted versions of a move share one history
+    const R = rows.filter(f => K(f) === k0 && !+f.assumed && +f.reps > 0); el.hidden = false; el.innerHTML = '';
     el.append(h('div', { class: 'rf-card-h' }, h('div', null, h('p', { class: 'eyebrow', text: 'Exercise history' }), h('h3', { text: ex(openEx).name })), h('button', { class: 'tb-btn', type: 'button', text: 'Close', onclick: () => { openEx = null; renderMuscles(); } })));
     // Same score as Progress: each session's best set as an est. 1RM, bodyweight included, so one or two sets don't read as a drop.
-    const SM = window.RFLift && RFLift.strength ? RFLift.strength(R, f => f.ex) : null; const S = SM && SM.by.get(openEx);
+    const SM = window.RFLift && RFLift.strength ? RFLift.strength(R, K) : null; const S = SM && SM.by.get(k0);
     if (!S) { el.append(h('p', { class: 'rf-note', text: 'No sets with reps logged for this exercise in range.' })); return; }
     const pts = S.rows; const last = pts[pts.length - 1];
     const c = h('div', { class: 'rf-chart', style: 'min-height:200px' });
