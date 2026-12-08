@@ -337,10 +337,15 @@
   function pullSchedule() { if (!schedBusy) schedBusy = pullSchedule1().finally(() => { schedBusy = null; }); return schedBusy; }
   async function pullSchedule1() {
     if (!window.Plan || !load()) return { ok: false, message: '' };
-    const today = P().todayISO(); const from = new Date(Date.parse(today + 'T00:00:00Z') - 14 * 864e5).toISOString().slice(0, 10), to = new Date(Date.parse(today + 'T00:00:00Z') + 60 * 864e5).toISOString().slice(0, 10);
+    const today = P().todayISO(); const from = today, to = new Date(Date.parse(today + 'T00:00:00Z') + 60 * 864e5).toISOString().slice(0, 10);
     let items; try { items = parseSchedule(txt(await call('queryTrainingSchedule', { startDate: ymd(from), endDate: ymd(to) }))); } catch (e) { return { ok: false, message: err(e) }; }
     const D = dash.data('plan'); if (!D || D.status !== 'ok' || D.stale || D.offline) return { ok: true, message: '' }; // plan not loaded yet: never import blind
     const rows = D.data.slice();
+    const kk = p => (p.kind === 'race' ? 'run' : p.kind || 'run');
+    const own = (d, k) => rows.some(p => !+p.coros_src && p.date === d && kk(p) === k);
+    // Clean up earlier imports that doubled a day: unedited COROS copies on past days, or on days Griffin already plans that kind of session
+    const dupes = rows.filter(p => +p.coros_src && p.coros_hash === hashOf(p) && (p.date < today || own(p.date, kk(p))));
+    if (dupes.length) { for (const p of dupes) await P().write((db, uid) => db.doc(P().wPath(uid, p.id)).delete()); await forget(dupes); dupes.forEach(p => rows.splice(rows.indexOf(p), 1)); }
     const linked = new Map(rows.filter(p => realId(p.coros_id) && p.coros_date).map(p => [p.coros_date + ':' + p.coros_id, p]));
     const skip = await skipped(); const pc = P().paces();
     let added = 0, linkedNow = 0; const order = new Map();
@@ -350,8 +355,10 @@
       const twin = rows.find(p => p.date === it.date && !realId(p.coros_id) && String(p.title || '').trim().toLowerCase() === it.name.trim().toLowerCase());
       if (twin) { const ok = await P().write((db, uid) => db.doc(P().wPath(uid, twin.id)).update({ coros_id: it.id, coros_date: it.date, coros_hash: hashOf(twin) })); if (ok) { twin.coros_id = it.id; twin.coros_date = it.date; linked.set(key, twin); linkedNow++; } continue; }
       let sport = it.km > 0 ? 'Running' : '', course = null, notes = '', ro = false;
+      if (it.km > 0 && own(it.date, 'run')) continue; // Griffin already plans a run that day: the COROS one is the same session
       if (!it.fromPlan) { try { const t = txt(await call('queryScheduledWorkoutDetails', { date: ymd(it.date), idInPlan: it.id })); sport = (t.match(/Sport:\s*([^\n]+)/) || [])[1] || sport; ro = /Editable via MCP:\s*no/i.test(t); notes = ((t.match(/Overview:\s*([^\n]+)/) || [])[1] || '').trim(); const cj = (t.match(/Course JSON:\s*(\{[^\n]*\})/) || [])[1]; if (cj) course = pj(cj); } catch (e) { console.warn('coros detail', it.id, e); } }
       const kind = kindOf(sport);
+      if (own(it.date, kind)) continue;
       let steps = kind === 'run' && course ? stepsFrom(course, pc) : [];
       if (kind === 'run' && !steps.length && it.km > 0) steps = [{ reps: 1, dist: Math.round(it.km / 1.609344 * 100) / 100, unit: 'mi', zone: 'E' }];
       const n = order.has(it.date) ? order.get(it.date) : rows.filter(p => p.date === it.date).length; order.set(it.date, n + 1);
