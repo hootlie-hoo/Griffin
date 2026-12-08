@@ -506,7 +506,7 @@
     if (!S) { el.append(h('p', { class: 'rf-note', text: 'No sets with reps logged for this exercise in range.' })); return; }
     const pts = S.rows; const last = pts[pts.length - 1];
     const c = h('div', { class: 'rf-chart', style: 'min-height:200px' });
-    el.append(c, h('p', { class: 'rf-note', text: (S.building ? 'Building baseline: ' + S.n + ' of ' + RFLift.MIN_SESS + ' sessions logged, so no trend yet. ' : last.pct != null ? 'Latest session ' + (last.pct >= 0 ? '+' : '−') + Math.abs(Math.round(last.pct)) + '% vs the best of the 4 weeks before. ' : '') + 'Dots are each session\'s best set as an estimated one-rep max (lb, bodyweight ' + SM.bw + ' lb included); the dashed line is the best of the 4 weeks before. Hover for every set.' }));
+    el.append(c, h('p', { class: 'rf-note', text: (S.building ? 'Building baseline: ' + S.n + ' of ' + RFLift.MIN_SESS + ' sessions logged, so no trend yet. ' : last.pct != null ? (Math.round(last.pct) === 0 ? 'Latest session is level with' : 'Latest session ' + (last.pct >= 0 ? '+' : '−') + Math.abs(Math.round(last.pct)) + '% vs') + ' the best of the 4 weeks before. ' : '') + 'Dots are each session\'s best set as an estimated one-rep max (lb, bodyweight ' + SM.bw + ' lb included); the dashed line is the best of the 4 weeks before. Hover for every set.' }));
     const Wd = c.clientWidth || 600, H = 200; const svg = d3.select(c).append('svg').attr('width', '100%').attr('viewBox', '0 0 ' + Wd + ' ' + H);
     const base = pts.filter(r => !r.building && r.base);
     const x = d3.scaleUtc(d3.extent(pts, r => RF.pd(r.date)), [0, 1]); if (+x.domain()[0] === +x.domain()[1]) x.domain([d3.utcDay.offset(x.domain()[0], -7), d3.utcDay.offset(x.domain()[1], 7)]);
@@ -521,7 +521,7 @@
     const tip = tipFor(c);
     g.append('g').selectAll('circle').data(pts).join('circle').attr('cx', r => x(RF.pd(r.date))).attr('cy', r => y(r.score)).attr('r', 3.5).style('fill', 'var(--c0)')
       .on('pointermove', (e, r) => showTip(c, tip, x(RF.pd(r.date)) + m.l, y(r.score) + m.t - 8, '<div class="d">' + esc(fmtD(r.date)) + '</div><div><b>' + r.score + ' lb</b> est. 1RM · best set ' + esc(r.best) + '</div><div>' + r.sets.length + ' sets · ' + esc(r.detail) + '</div>' + (r.building ? '<div class="d">Building baseline</div>' : ''))).on('pointerleave', () => { tip.hidden = true; });
-    if (pts.length <= 24) g.append('g').selectAll('text').data(pts).join('text').attr('x', r => x(RF.pd(r.date))).attr('y', r => y(r.score) - 8).attr('text-anchor', 'middle').style('font-size', '10px').style('fill', 'var(--color-fg-muted)').text(r => r.best);
+    g.append('g').selectAll('text').data(pts.length <= 10 ? pts : pts.filter(r => r.pr)).join('text').attr('x', r => x(RF.pd(r.date))).attr('y', r => y(r.score) - 8).attr('text-anchor', 'middle').style('font-size', '10px').style('fill', 'var(--color-fg-muted)').text(r => r.best);
   }
 
   // ---------- running list (phone logger) ----------
