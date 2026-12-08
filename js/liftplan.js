@@ -498,22 +498,30 @@
   }
   function exDetail(rows) {
     const el = $('lm-ex'); if (!openEx) { el.hidden = true; return; }
-    const R = rows.filter(f => f.ex === openEx); el.hidden = false; el.innerHTML = '';
+    const K = window.RFLift && RFLift.key ? RFLift.key : f => f.ex; const k0 = K({ ex: openEx, name: ex(openEx).name }); // bodyweight and weighted versions of a move share one history
+    const R = rows.filter(f => K(f) === k0 && !+f.assumed && +f.reps > 0); el.hidden = false; el.innerHTML = '';
     el.append(h('div', { class: 'rf-card-h' }, h('div', null, h('p', { class: 'eyebrow', text: 'Exercise history' }), h('h3', { text: ex(openEx).name })), h('button', { class: 'tb-btn', type: 'button', text: 'Close', onclick: () => { openEx = null; renderMuscles(); } })));
-    const c = h('div', { class: 'rf-chart', style: 'min-height:200px' }); el.append(c, h('p', { class: 'rf-note', text: 'Dots are average reps per set each session; the label shows the load. Hover for every set.' }));
+    // Same score as Progress: each session's best set as an est. 1RM, bodyweight included, so one or two sets don't read as a drop.
+    const SM = window.RFLift && RFLift.strength ? RFLift.strength(R, K) : null; const S = SM && SM.by.get(k0);
+    if (!S) { el.append(h('p', { class: 'rf-note', text: 'No sets with reps logged for this exercise in range.' })); return; }
+    const pts = S.rows; const last = pts[pts.length - 1];
+    const c = h('div', { class: 'rf-chart', style: 'min-height:200px' });
+    el.append(c, h('p', { class: 'rf-note', text: (S.building ? 'Building baseline: ' + S.n + ' of ' + RFLift.MIN_SESS + ' sessions logged, so no trend yet. ' : last.pct != null ? (Math.round(last.pct) === 0 ? 'Latest session is level with' : 'Latest session ' + (last.pct >= 0 ? '+' : '−') + Math.abs(Math.round(last.pct)) + '% vs') + ' the best of the 4 weeks before. ' : '') + 'Dots are each session\'s best set as an estimated one-rep max (lb, bodyweight ' + SM.bw + ' lb included); the dashed line is the best of the 4 weeks before. Hover for every set.' }));
     const Wd = c.clientWidth || 600, H = 200; const svg = d3.select(c).append('svg').attr('width', '100%').attr('viewBox', '0 0 ' + Wd + ' ' + H);
-    const pts = R.map(f => ({ ...f, avg: f.reps / Math.max(1, f.sets) }));
+    const base = pts.filter(r => !r.building && r.base);
     const x = d3.scaleUtc(d3.extent(pts, r => RF.pd(r.date)), [0, 1]); if (+x.domain()[0] === +x.domain()[1]) x.domain([d3.utcDay.offset(x.domain()[0], -7), d3.utcDay.offset(x.domain()[1], 7)]);
-    const y = d3.scaleLinear([0, d3.max(pts, r => r.avg) * 1.15 || 10], [0, 1]).nice(); const ticks = y.ticks(4);
+    const lo = d3.min(pts, r => Math.min(r.score, r.base || r.score)), hi = d3.max(pts, r => Math.max(r.score, r.base || 0));
+    const y = d3.scaleLinear([lo * 0.9, hi * 1.06], [0, 1]).nice(); const ticks = y.ticks(4);
     const m = { l: measure(svg, ticks.map(String)) + 8, r: 12, t: 16, b: 22 }; const w = Wd - m.l - m.r, hh = H - m.t - m.b; x.range([0, w]); y.range([hh, 0]);
     const g = svg.append('g').attr('transform', 'translate(' + m.l + ',' + m.t + ')'); grid(g, y, w, ticks);
     g.append('g').call(d3.axisLeft(y).tickValues(ticks).tickSize(0).tickPadding(6)).call(cleanAxis).call(a => a.select('.domain').remove());
     g.append('g').attr('transform', 'translate(0,' + hh + ')').call(d3.axisBottom(x).ticks(5).tickSize(0).tickPadding(8).tickFormat(d3.utcFormat('%b %y'))).call(cleanAxis).call(a => a.select('.domain').remove());
-    g.append('path').datum(pts).attr('fill', 'none').attr('stroke', 'var(--c0)').attr('stroke-width', 2).attr('d', d3.line().x(r => x(RF.pd(r.date))).y(r => y(r.avg)).curve(d3.curveMonotoneX));
+    if (base.length) g.append('path').datum(base).attr('fill', 'none').attr('stroke', 'var(--color-fg-muted)').attr('stroke-width', 1.5).attr('stroke-dasharray', '4 3').attr('d', d3.line().x(r => x(RF.pd(r.date))).y(r => y(r.base)).curve(d3.curveStepBefore));
+    g.append('path').datum(pts).attr('fill', 'none').attr('stroke', 'var(--c0)').attr('stroke-width', 2).attr('d', d3.line().x(r => x(RF.pd(r.date))).y(r => y(r.score)).curve(d3.curveMonotoneX));
     const tip = tipFor(c);
-    g.append('g').selectAll('circle').data(pts).join('circle').attr('cx', r => x(RF.pd(r.date))).attr('cy', r => y(r.avg)).attr('r', 3.5).style('fill', 'var(--c0)')
-      .on('pointermove', (e, r) => showTip(c, tip, x(RF.pd(r.date)) + m.l, y(r.avg) + m.t - 8, '<div class="d">' + esc(fmtD(r.date)) + '</div><div><b>' + r.sets + ' sets</b>' + (r.per ? ' · ' + esc(r.per.split(',').join(' / ')) : ' · ' + r.reps + ' reps') + '</div>' + (r.load ? '<div>' + esc(r.load) + '</div>' : ''))).on('pointerleave', () => { tip.hidden = true; });
-    if (pts.length <= 24) g.append('g').selectAll('text').data(pts.filter(r => r.load)).join('text').attr('x', r => x(RF.pd(r.date))).attr('y', r => y(r.avg) - 8).attr('text-anchor', 'middle').style('font-size', '10px').style('fill', 'var(--color-fg-muted)').text(r => r.load.replace(/\s*lb$/, ''));
+    g.append('g').selectAll('circle').data(pts).join('circle').attr('cx', r => x(RF.pd(r.date))).attr('cy', r => y(r.score)).attr('r', 3.5).style('fill', 'var(--c0)')
+      .on('pointermove', (e, r) => showTip(c, tip, x(RF.pd(r.date)) + m.l, y(r.score) + m.t - 8, '<div class="d">' + esc(fmtD(r.date)) + '</div><div><b>' + r.score + ' lb</b> est. 1RM · best set ' + esc(r.best) + '</div><div>' + r.sets.length + ' sets · ' + esc(r.detail) + '</div>' + (r.building ? '<div class="d">Building baseline</div>' : ''))).on('pointerleave', () => { tip.hidden = true; });
+    g.append('g').selectAll('text').data(pts.length <= 10 ? pts : pts.filter(r => r.pr)).join('text').attr('x', r => x(RF.pd(r.date))).attr('y', r => y(r.score) - 8).attr('text-anchor', 'middle').style('font-size', '10px').style('fill', 'var(--color-fg-muted)').text(r => r.best);
   }
 
   // ---------- running list (phone logger) ----------

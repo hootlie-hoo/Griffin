@@ -9,18 +9,18 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Griffin">
 <meta name="theme-color" content="#ffffff">
-<meta name="griffin-build" content="build?v=1796810002">
+<meta name="griffin-build" content="build?v=1796811002">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <title>Griffin</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="tokens.css?v=1796810002">
-<link rel="stylesheet" href="app.css?v=1796810002">
-<link rel="stylesheet" href="calendar.css?v=1796810002">
-<link rel="stylesheet" href="liftplan.css?v=1796810002">
-<link rel="stylesheet" href="griffin.css?v=1796810002">
-<link rel="stylesheet" href="nutrition.css?v=1796810002">
+<link rel="stylesheet" href="tokens.css?v=1796811002">
+<link rel="stylesheet" href="app.css?v=1796811002">
+<link rel="stylesheet" href="calendar.css?v=1796811002">
+<link rel="stylesheet" href="liftplan.css?v=1796811002">
+<link rel="stylesheet" href="griffin.css?v=1796811002">
+<link rel="stylesheet" href="nutrition.css?v=1796811002">
 </head>
 <body>
 <div id="dash-root">
@@ -400,7 +400,7 @@
   <section class="rf-pane" id="lift-progress" hidden>
     <div class="rf-card">
       <div class="rf-card-h"><div><p class="eyebrow">Progression</p><h3>Progress by lift</h3></div><div class="chips" id="lp-range" role="group" aria-label="Range"><button class="chip" type="button" data-r="90" aria-pressed="false">3M</button><button class="chip" type="button" data-r="182" aria-pressed="true">6M</button><button class="chip" type="button" data-r="ytd" aria-pressed="false">This year</button><button class="chip" type="button" data-r="0" aria-pressed="false">All</button></div></div>
-      <p class="rf-note">Each line is one variation or load. A new line starting lower usually means a harder variation or more weight, not lost strength. Click a lift for its full history.</p>
+      <p class="rf-note">Each dot is a session's best set, scored as an estimated one-rep max with bodyweight counted in the load, so bodyweight and weighted sets share one scale and a short session isn't marked down for fewer sets. The dashed line is your best session of the 4 weeks before. A lift needs 3 sessions before it shows a trend. <span id="lp-bw"></span> Click a lift for its full history.</p>
       <div class="lp-grid" id="lp-grid"></div>
     </div>
     <div class="dt-panel" id="lp-detail" hidden></div>
@@ -431,34 +431,34 @@
   <form class="co-f" id="co-form"><textarea id="co-in" rows="1" placeholder="Ask, plan a run, or paste a workout&hellip;" aria-label="Message"></textarea><button class="tb-btn primary" type="submit">Send</button></form>
 </div>
 
-<script src="js/d3.min.js?v=1796810002"></script>
-<script src="js/config.js?v=1796810002"></script>
-<script src="js/store.js?v=1796810002"></script>
-<script src="js/cloud.js?v=1796810002"></script>
-<script src="js/ai.js?v=1796810002"></script>
-<script src="js/dash.js?v=1796810002"></script>
-<script src="js/core.js?v=1796810002"></script>
-<script src="js/calcs.js?v=1796810002"></script>
-<script src="js/calendar.js?v=1796810002"></script>
-<script src="js/trends.js?v=1796810002"></script>
-<script src="js/recap.js?v=1796810002"></script>
-<script src="js/mileage.js?v=1796810002"></script>
-<script src="js/races.js?v=1796810002"></script>
-<script src="js/log.js?v=1796810002"></script>
-<script src="js/lift.js?v=1796810002"></script>
-<script src="js/exlib.js?v=1796810002"></script>
-<script src="js/liftplan.js?v=1796810002"></script><script src="js/liftflow.js?v=1796810002"></script><script src="js/wellness.js?v=1796810002"></script><script src="js/coros.js?v=1796810002"></script>
-<script src="js/runplan.js?v=1796810002"></script>
-<script src="js/backup.js?v=1796810002"></script>
-<script src="js/setup.js?v=1796810002"></script>
-<script src="js/tiles.js?v=1796810002"></script>
-<script src="js/home.js?v=1796810002"></script>
-<script src="js/garmin.js?v=1796810002"></script>
-<script src="js/brain.js?v=1796810002"></script>
-<script src="js/coach.js?v=1796810002"></script>
-<script src="js/session.js?v=1796810002"></script>
-<script src="js/nutri-calc.js?v=1796810002"></script>
-<script src="js/nutri-import.js?v=1796810002"></script>
-<script src="js/nutrition.js?v=1796810002"></script>
+<script src="js/d3.min.js?v=1796811002"></script>
+<script src="js/config.js?v=1796811002"></script>
+<script src="js/store.js?v=1796811002"></script>
+<script src="js/cloud.js?v=1796811002"></script>
+<script src="js/ai.js?v=1796811002"></script>
+<script src="js/dash.js?v=1796811002"></script>
+<script src="js/core.js?v=1796811002"></script>
+<script src="js/calcs.js?v=1796811002"></script>
+<script src="js/calendar.js?v=1796811002"></script>
+<script src="js/trends.js?v=1796811002"></script>
+<script src="js/recap.js?v=1796811002"></script>
+<script src="js/mileage.js?v=1796811002"></script>
+<script src="js/races.js?v=1796811002"></script>
+<script src="js/log.js?v=1796811002"></script>
+<script src="js/lift.js?v=1796811002"></script>
+<script src="js/exlib.js?v=1796811002"></script>
+<script src="js/liftplan.js?v=1796811002"></script><script src="js/liftflow.js?v=1796811002"></script><script src="js/wellness.js?v=1796811002"></script><script src="js/coros.js?v=1796811002"></script>
+<script src="js/runplan.js?v=1796811002"></script>
+<script src="js/backup.js?v=1796811002"></script>
+<script src="js/setup.js?v=1796811002"></script>
+<script src="js/tiles.js?v=1796811002"></script>
+<script src="js/home.js?v=1796811002"></script>
+<script src="js/garmin.js?v=1796811002"></script>
+<script src="js/brain.js?v=1796811002"></script>
+<script src="js/coach.js?v=1796811002"></script>
+<script src="js/session.js?v=1796811002"></script>
+<script src="js/nutri-calc.js?v=1796811002"></script>
+<script src="js/nutri-import.js?v=1796811002"></script>
+<script src="js/nutrition.js?v=1796811002"></script>
 </body>
 </html>
