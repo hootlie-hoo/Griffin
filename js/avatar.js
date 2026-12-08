@@ -6,6 +6,9 @@
 // the monetization work plugs in with GriffinAvatar.setPaywall(fn) and GriffinAvatar.setEntitlementProvider(fn) (see bottom).
 (function () {
   const RF = window.RF || {}, h = RF.h; if (!h || !window.GriffinStore) return;
+  // Beta: off unless GriffinConfig.features.avatar is true. Nothing is drawn, added to the menu or scheduled while off.
+  const F = (window.GriffinConfig || {}).features || {};
+  if (!F.avatar) { const pn = document.getElementById('avatar'); if (pn) pn.remove(); return; }
   const S = () => GriffinStore.settings();
 
   // ---------- catalog ----------
