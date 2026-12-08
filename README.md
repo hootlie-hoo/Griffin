@@ -54,7 +54,7 @@ On first sign-in, anything already on that device (plan, lift logs, templates, f
 Setup (once, free Spark plan, about 10 minutes):
 1. console.firebase.google.com > Add project (Analytics not needed).
 2. Build > Authentication > Get started > Sign-in method > Google > Enable.
-3. Authentication > Settings > Authorized domains > add `hootlie-hoo.github.io` (and any custom domain).
+3. Authentication > Settings > Authorized domains > add every address the site is served from: the custom domain, `www.` if used, and the `<project>.pages.dev` address.
 4. Build > Firestore Database > Create database (production mode), then Rules > paste `firestore.rules` > Publish.
 5. Project settings > Your apps > Web (`</>`) > register > copy the `firebaseConfig` object into `js/config.js` as `firebase: { ... }`. These values are public by design; access is controlled by the rules.
 
@@ -79,9 +79,11 @@ Griffin asks for a backup every 7 days (one tap). Drive uploads go to a "Griffin
 
 It's a static site with no build step needed to deploy (the import worker is committed pre-bundled).
 
-**GitHub Pages:** repo Settings > Pages > Source: *Deploy from a branch*, Branch `main`, folder `/ (root)`. Live at `https://<user>.github.io/Griffin/` in a minute or two. For a custom domain, add it in the same Pages screen and point a CNAME record at `<user>.github.io`.
+**Cloudflare Pages (current host):** Workers & Pages > Create > Pages > Connect to Git > pick this repo (private repos work; give the Cloudflare GitHub app access to this repo only). Framework preset *None*, build command empty, build output directory `/`. Every push to `main` deploys; other branches get preview URLs. Add the custom domain under the project's Custom domains tab.
 
-Vercel, Netlify or Cloudflare Pages also work: import the repo, no build command, output directory `/`.
+After adding a new address, also add it to: Firebase > Authentication > Authorized domains; Google Cloud > APIs & Services > Credentials > the Firebase browser API key's website restrictions (`https://your-domain/*`); and any Google OAuth client's Authorized JavaScript origins. COROS needs nothing: Griffin registers a COROS client for each new address on first connect.
+
+**GitHub Pages:** repo Settings > Pages > Source: *Deploy from a branch*, Branch `main`, folder `/ (root)`. Needs a public repo on the free GitHub plan.
 
 ## Development
 
