@@ -132,6 +132,13 @@
   }
   const setTxt = s => s.r + ' × ' + (s.bw ? (s.add ? '+' + lbs(s.add) + ' lb' : 'BW') : lbs(s.add) + ' lb');
   const bwNote = SM => { const m = SM.bwm; return m.points ? 'Bodyweight moves use your weight on each day, from your ' + m.src + ' (' + m.points + ' weigh-ins since ' + fmtD(m.from, '%-d %b %Y') + '; now about ' + m.latest + ' lb).' : m.src === 'profile' ? 'Bodyweight moves use ' + m.latest + ' lb from your profile.' : 'Bodyweight moves assume ' + m.latest + ' lb until a weight comes in from COROS or your food log, or you add one in Settings, Profile.'; };
+  // "Ring · BW, +12 lb", "+35 lb", "Bench · +44 lb": the base variation, then each load used that day, lightest first.
+  function varLabel(r) {
+    const loads = [...new Set(r.sets.map(s => (s.bw ? 1 : 0) + ':' + s.add))].map(k => { const [b, a] = k.split(':'); return { b: +b, a: +a }; }).sort((x, y) => x.a - y.a);
+    const txt = loads.map(l => l.b ? (l.a ? '+' + lbs(l.a) : 'BW') : lbs(l.a)); const any = loads.some(l => l.a);
+    const ld = txt.join(', ') + (any ? ' lb' : '');
+    return (r.vbase ? r.vbase + ' · ' : '') + (ld === 'BW' && !r.vbase ? 'Bodyweight' : ld);
+  }
   function strengthModel(F, keyOf, bwIn) {
     const bw = bwIn ? { at: () => bwIn, latest: bwIn, points: 0, src: 'given', sig: 'x' + bwIn } : bwModel();
     const by = new Map();
@@ -141,7 +148,7 @@
     by.forEach((days, k) => {
       const rows = [...days.values()].sort((a, b) => a.date.localeCompare(b.date));
       rows.forEach((r, i) => {
-        const top = r.sets.reduce((m, s) => s.est > m.est ? s : m, r.sets[0]); r.score = Math.round(top.est); r.top = top; r.bwlb = top.bwlb; r.best = setTxt(top); r.detail = r.sets.map(setTxt).join(', '); r.variation = [...r.vars].join(' + ');
+        const top = r.sets.reduce((m, s) => s.est > m.est ? s : m, r.sets[0]); r.score = Math.round(top.est); r.top = top; r.bwlb = top.bwlb; r.best = setTxt(top); r.detail = r.sets.map(setTxt).join(', '); r.variation = varLabel(r);
         const prior = rows.slice(0, i).filter(p => p.date >= addDays(r.date, -BASE_DAYS));
         r.base = prior.length ? Math.max(...prior.map(p => p.score)) : (i ? rows[i - 1].score : null); // nothing in the last 4 weeks: compare with the last session
         r.n = i + 1; r.building = r.n < MIN_SESS; r.pct = r.base && !r.building ? (r.score - r.base) / r.base * 100 : null;
@@ -230,7 +237,7 @@
     const best = rows.reduce((m, r) => r.score > m.score ? r : m, rows[0]);
     const l4 = rows.filter(r => r.date > addDays(today(), -BASE_DAYS));
     const chart = h('div', { class: 'rf-chart', style: 'min-height:300px' });
-    const vs = r => r.building ? 'Building baseline' : r.pct != null ? pctTxt(r.pct) + ' vs ' + r.base : '';
+    const vs = r => r.building ? 'Building baseline' : r.pct != null ? (Math.round(r.pct) === 0 ? 'Level with ' : pctTxt(r.pct) + ' vs ') + r.base : '';
     const tb = h('tbody', null, ...allRows.slice().reverse().map(r => h('tr', null, h('td', { text: fmtD(r.date) }), h('td', { text: r.variation }), h('td', { class: 'num', text: String(r.score) }), h('td', { text: r.best }), h('td', { class: 'num muted', text: vs(r) }), h('td', { text: r.detail }), h('td', { class: 'muted', text: (r.pr && r.n > 1 ? 'New best. ' : '') + (r.form || '') }))));
     const kpi = (lab, v, det) => h('div', { class: 'rf-kpi' }, h('span', { class: 'lab', text: lab }), h('span', { class: 'val', text: v }), h('span', { class: 'det', text: det }));
     const kpis = h('div', { class: 'rf-kpis' },
