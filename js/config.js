@@ -12,6 +12,10 @@ window.GriffinConfig = {
     messagingSenderId: '557861384544'
   },
   googleClientId: '',
+  // legal: version of the Terms / Privacy / Consumer Health Data pages. Changing it asks every signed-in person to agree again.
+  legal: { version: '2026-12-08-draft' },
+  // support: donation page (Ko-fi or Buy Me a Coffee). Empty hides the footer button.
+  support: { url: '' },
   // features: switches for tabs that are still being built. nutrition: true brings back the Nutrition tab (code is kept in js/nutrition.js).
   features: { nutrition: false },
   // COROS: self-service MCP + OAuth (no approval). clientId was registered for this address; other addresses register themselves.

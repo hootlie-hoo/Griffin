@@ -18,7 +18,7 @@ A training hub for people who run and lift. Load your watch history and Griffin 
 3. Add a recent race or two under **Settings > Races**. Races calibrate paces and run types.
 4. Optional: set resting / max HR, coach notes, a lifting log CSV, and an AI provider key.
 
-**Privacy.** FIT files are parsed in a Web Worker on the user's device. Signed in with Google, data lives in that person's own Firestore space, locked to them by `firestore.rules`, and syncs across phone and computer (see Accounts). In "this device only" mode, everything stays in the browser (IndexedDB plus localStorage). The site owner never sees anyone's data. The AI key stays on the device and is sent only to the provider the user picks (Anthropic, OpenAI, Google Gemini, or OpenRouter). Users can download a backup under **Settings > Backup**; AI keys and watch sign-ins are never included.
+**Privacy.** FIT files are parsed in a Web Worker on the user's device. Signed in with Google, data lives in that person's own Firestore space, locked to them by `firestore.rules`, and syncs across phone and computer (see Accounts). Without Firebase config (a self-hosted copy), everything stays in the browser (IndexedDB plus localStorage). The site owner never sees anyone's data. The AI key stays on the device and is sent only to the provider the user picks (Anthropic, OpenAI, Google Gemini, or OpenRouter). Users can download a backup under **Settings > Backup**; AI keys and watch sign-ins are never included.
 
 ## On your phone
 
@@ -44,7 +44,9 @@ pullups 8+2k 7 6
 
 ## Accounts (Google sign-in, per-user storage)
 
-With Firebase configured, people sign in with their Google account and their data lives in their own Firestore space (`data/users/{uid}/...`), synced across phone and computer. `firestore.rules` locks each space to its owner. Without Firebase config Griffin runs local-only. Signed-out users can also choose "this device only".
+With Firebase configured, people sign in with their Google account and their data lives in their own Firestore space (`data/users/{uid}/...`), synced across phone and computer. `firestore.rules` locks each space to its owner. Without Firebase config Griffin runs local-only.
+
+**Sign-in and terms are required.** On the public site nobody can use Griffin without signing in and ticking agreement to the Terms (`terms.html`), Privacy Policy (`privacy.html`) and Consumer Health Data Policy (`health-data.html`). The acceptance is stored at `data/users/{uid}/prefs_consent` with the version from `GriffinConfig.legal.version`; nothing is loaded or synced until it matches. Changing that version asks everyone to agree again. "This device only" is offered on localhost only, for development.
 
 On first sign-in, anything already on that device (plan, lift logs, templates, favorites, settings, imported watch data) is copied to the account. AI keys stay on the device and are never uploaded.
 
@@ -93,7 +95,7 @@ node test-pipeline.mjs path/to/export.zip path/to/races.csv   # sanity-check the
 
 ## COROS
 
-Integrations > Connect COROS signs each person into their own COROS account (OAuth 2.0 with PKCE against COROS's self-service MCP, no server, no approval). Signed in with Google, the COROS sign-in is kept in the user's own Firestore space (`prefs_coros`), so connecting once works on every device they use; in "this device only" mode it stays on that device. Planned runs from today to 90 days out go to the COROS calendar automatically when they're created or changed, and again when the app is opened or put away. "Refresh from COROS" pulls new activities. Strength goes on the watch only by scheduling a strength workout already in the COROS library. COROS doesn't let apps delete, so removing a run from the watch calendar happens in the COROS app. Code: `js/coros.js`.
+Integrations > Connect COROS signs each person into their own COROS account (OAuth 2.0 with PKCE against COROS's self-service MCP, no server, no approval). Signed in with Google, the COROS sign-in is kept in the user's own Firestore space (`prefs_coros`), so connecting once works on every device they use; in local development mode it stays on that device. Planned runs from today to 90 days out go to the COROS calendar automatically when they're created or changed, and again when the app is opened or put away. "Refresh from COROS" pulls new activities. Strength goes on the watch only by scheduling a strength workout already in the COROS library. COROS doesn't let apps delete, so removing a run from the watch calendar happens in the COROS app. Code: `js/coros.js`.
 
 ## Not in this version
 
