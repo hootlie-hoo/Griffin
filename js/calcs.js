@@ -70,7 +70,7 @@ dash.calc('hero', {
 });
 
 dash.calc('annual', {
-  title: 'Annual recap', inputs: ['runs', 'daily', 'races'],
+  title: 'Annual summary', inputs: ['runs', 'daily', 'races'],
   fn: (runs, daily, races) => {
     const mon = s => { const t = Date.parse(s + 'T00:00:00Z'); const k = (new Date(t).getUTCDay() + 6) % 7; return new Date(t - k * 864e5).toISOString().slice(0, 10); };
     const fp = s => { s = Math.round(s); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
