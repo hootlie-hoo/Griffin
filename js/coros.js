@@ -128,7 +128,7 @@
     const sections = [];
     steps.forEach((st, i) => {
       const c = P().stepCalc(st, pc); const isE = c.zone === 'E';
-      const type = isE ? (i === 0 ? 1 : i === steps.length - 1 ? 4 : 2) : 2;
+      const type = isE && steps.length > 1 ? (i === 0 ? 1 : i === steps.length - 1 ? 4 : 2) : 2; // a lone easy run is a run, not a warm-up
       const work = { sectionType: type, ...tgt(+st.dist || 0, st.unit || 'mi'), ...(isE ? {} : paceRange(c.pace, 4)) };
       if (c.reps > 1) { const sets = [{ ...work, sectionType: 2 }]; if (+st.rdist > 0) sets.push({ sectionType: 3, ...tgt(+st.rdist, st.runit || 'm'), ...(st.rzone === 'Rest' ? {} : { intensityType: 2, intensityValueStart: Math.round(480 / 1.609344), intensityValueEnd: Math.round(600 / 1.609344) }) }); sections.push({ intervalGroup: true, repeats: Math.min(20, c.reps), sets }); }
       else sections.push(work);
@@ -137,19 +137,37 @@
     return { sportType: 1, courseName: String(row.title || 'Run').slice(0, 100), courseDescription: ((row.notes ? row.notes.trim() + ' ' : '') + t + '. Easy running has no pace target.').slice(0, 900), sections };
   }
   const hashOf = r => { const t = JSON.stringify([r.date, r.title || '', r.notes || '', typeof r.steps === 'string' ? r.steps : JSON.stringify(r.steps || [])]); let x = 5381; for (let i = 0; i < t.length; i++) x = ((x << 5) + x + t.charCodeAt(i)) | 0; return String(x >>> 0); };
-  const idFrom = p => { const s = typeof p === 'string' ? p : JSON.stringify(p || ''); const m = s.match(/idInPlan["'\s:=\\]*"?(\d{3,})/i); return m ? m[1] : null; };
+  // COROS answers "idInPlan: 495" in text; ids can be short for new accounts, so take any digits
+  const idFrom = p => { const s = typeof p === 'string' ? p : JSON.stringify(p || ''); const m = s.match(/idInPlan["'\s:=\\]*"?(\d+)/i); return m ? m[1] : null; };
   const window90 = d => { const t = P().todayISO(); const max = new Date(Date.parse(t + 'T00:00:00Z') + 90 * 864e5).toISOString().slice(0, 10); return d >= t && d <= max; };
+  const realId = v => /^\d+$/.test(String(v || ''));
+  // What is on one COROS day, parsed from queryTrainingSchedule
+  async function dayOnCoros(d) { try { return parseSchedule(txt(await call('queryTrainingSchedule', { startDate: ymd(d), endDate: ymd(d) }))).filter(x => x.date === d); } catch (e) { return []; } }
+  const linkedKeys = () => { const D = dash.data('plan'); return new Set(((D && D.data) || []).filter(p => realId(p.coros_id) && p.coros_date).map(p => p.coros_date + ':' + p.coros_id)); };
   async function push(row) {
     if ((row.kind || 'run') !== 'run' && row.kind !== 'race') return { ok: false, message: 'Only runs go to the watch this way. For a lift, schedule one of your COROS strength workouts.' };
+    if (+row.coros_plan) return { ok: false, message: 'This workout belongs to a COROS training plan. Change it in the COROS app.' };
+    if (+row.coros_ro && realId(row.coros_id) && row.coros_date === row.date) return { ok: false, message: 'COROS doesn\'t let apps change this workout (built in the COROS app with settings apps can\'t edit). Change it in the COROS app.' };
     if (!window90(row.date)) return { ok: false, message: 'COROS takes workouts from today to 90 days out.' };
     if (!P().parseSteps(row.steps).length) return { ok: false, message: 'Add steps before sending it to the watch.' };
     const course = buildCourse(row);
     try {
-      let id = null;
-      if (row.coros_id && /^\d+$/.test(String(row.coros_id)) && row.coros_date === row.date) { await call('queryScheduledWorkoutDetails', { date: ymd(row.date), idInPlan: String(row.coros_id) }); id = idFrom(await call('updateScheduledWorkout', { date: ymd(row.date), idInPlan: String(row.coros_id), course })) || row.coros_id; }
-      else id = idFrom(await call('createScheduledWorkout', { date: ymd(row.date), course }));
-      if (row.id) await P().write((db, uid) => db.doc(P().wPath(uid, row.id)).update({ coros_id: id || 'sent', coros_date: row.date, coros_hash: hashOf(row) }));
-      return { ok: true, message: (row.coros_id ? 'Updated on' : 'Sent to') + ' your COROS calendar for ' + fmtD(row.date, '%a %-d %b') + '. Sync the watch to pull it down.' };
+      let id = null, how = 'Sent to', moved = '';
+      // Moved to another day: COROS can't move or delete through apps, so the old copy stays there until removed in the COROS app.
+      if (realId(row.coros_id) && row.coros_date && row.coros_date !== row.date) { moved = row.coros_date; await forget([{ coros_id: row.coros_id, coros_date: row.coros_date }]); }
+      let target = realId(row.coros_id) && row.coros_date === row.date ? String(row.coros_id) : null;
+      // Lost the link (copy, restore, failed save)? Reuse the same-named workout already on that day instead of adding a second one.
+      if (!target) { const taken = linkedKeys(); const same = (await dayOnCoros(row.date)).find(x => !x.fromPlan && x.name.trim().toLowerCase() === course.courseName.trim().toLowerCase() && !taken.has(x.date + ':' + x.id)); if (same) target = same.id; }
+      if (target) {
+        await call('queryScheduledWorkoutDetails', { date: ymd(row.date), idInPlan: target });
+        id = idFrom(await call('updateScheduledWorkout', { date: ymd(row.date), idInPlan: target, course })) || target; how = 'Updated on';
+      } else {
+        id = idFrom(await call('createScheduledWorkout', { date: ymd(row.date), course }));
+        // No id in the answer: find it on that day by name so later edits update it instead of adding duplicates
+        if (!id) { const taken = linkedKeys(); const hit = (await dayOnCoros(row.date)).filter(x => x.name === course.courseName && !taken.has(x.date + ':' + x.id)).pop(); if (hit) id = hit.id; }
+      }
+      if (row.id) await P().write((db, uid) => db.doc(P().wPath(uid, row.id)).update({ coros_id: id || null, coros_date: row.date, coros_hash: hashOf(row) }));
+      return { ok: true, message: how + ' your COROS calendar for ' + fmtD(row.date, '%a %-d %b') + '. Sync the watch to pull it down.' + (moved ? ' The copy on ' + fmtD(moved, '%a %-d %b') + ' is still on COROS: COROS doesn\'t let apps move or delete workouts, so remove it in the COROS app.' : '') };
     } catch (e) { return { ok: false, message: err(e) }; }
   }
   const strength = {
@@ -159,7 +177,7 @@
     },
     async schedule(workoutId, row) {
       if (!window90(row.date)) return { ok: false, message: 'COROS takes workouts from today to 90 days out.' };
-      try { const id = idFrom(await call('scheduleWorkout', { workoutId: String(workoutId), date: ymd(row.date) })); if (row.id) await P().write((db, uid) => db.doc(P().wPath(uid, row.id)).update({ coros_id: id || 'scheduled', coros_date: row.date })); return { ok: true, message: 'Scheduled on your COROS calendar for ' + fmtD(row.date, '%a %-d %b') + '. Sync the watch to pull it down.' }; }
+      try { const id = idFrom(await call('scheduleWorkout', { workoutId: String(workoutId), date: ymd(row.date) })); if (row.id) await P().write((db, uid) => db.doc(P().wPath(uid, row.id)).update({ coros_id: id || null, coros_date: row.date })); return { ok: true, message: 'Scheduled on your COROS calendar for ' + fmtD(row.date, '%a %-d %b') + '. Sync the watch to pull it down.' }; }
       catch (e) { return { ok: false, message: err(e) }; }
     }
   };
@@ -261,10 +279,99 @@
     return { ok: true, message: parts.join('. ') + '.' };
   }
 
+  // ---- read: workouts on your COROS calendar come into Griffin's plan ----
+  // queryTrainingSchedule lists each day as: date, name, source, (Plan ID), idInPlan, Distance, Estimated Time.
+  function parseSchedule(t) {
+    return String(t || '').split(/\n\s*\n/).map(b => {
+      const L = b.split('\n').map(x => x.trim()).filter(Boolean); const di = L.findIndex(x => /^\d{4}-\d{2}-\d{2}$/.test(x)); if (di < 0) return null;
+      const g = re => (b.match(re) || [])[1] || ''; const id = g(/idInPlan:\s*(\d+)/); if (!id) return null;
+      const src = L.slice(di + 2).find(x => /workout|plan/i.test(x) && !/:/.test(x)) || '';
+      return { date: L[di], name: L[di + 1] || 'Workout', id, planId: g(/Plan ID:\s*(\d+)/), fromPlan: !!g(/Plan ID:\s*(\d+)/) || (/training plan/i.test(src) && !/standalone/i.test(src)), km: +g(/Distance:\s*([\d.]+)\s*km/) || 0, min: secs(g(/Estimated Time:\s*([\d:]+)/)) / 60 };
+    }).filter(Boolean);
+  }
+  // COROS course JSON -> Griffin steps. Pace targets map to the nearest of your E/M/T/I/R paces and keep the exact pace.
+  function stepsFrom(course, pc) {
+    const Z = ['E', 'M', 'T', 'I', 'R'];
+    const near = sMi => Z.reduce((b, z) => Math.abs(pc[z] - sMi) < Math.abs(pc[b] - sMi) ? z : b, 'E');
+    const zoneOf = x => {
+      if (!x || !x.intensityType) return { zone: 'E' };
+      if (x.intensityType === 2 && +x.intensityValueStart > 0) { const sMi = Math.round((+x.intensityValueStart + +(x.intensityValueEnd || x.intensityValueStart)) / 2 * 1.609344); const z = near(sMi); return z === 'E' ? { zone: 'E' } : { zone: z, pace: sMi }; }
+      if (+x.sectionIntensity) return { zone: ['E', 'E', 'E', 'M', 'T', 'I', 'R'][Math.min(6, +x.sectionIntensity)] };
+      if (+x.intensityPercentStart) { const pct = (+x.intensityPercentStart + +(x.intensityPercentEnd || x.intensityPercentStart)) / 2; return { zone: pct < 85 ? 'E' : pct < 95 ? 'M' : pct < 102 ? 'T' : pct < 108 ? 'I' : 'R' }; }
+      return { zone: 'E' };
+    };
+    const len = x => {
+      const v = +x.targetValue || 0;
+      if (x.targetType === 2) return v % 60 ? { dist: v, unit: 'sec' } : { dist: v / 60, unit: 'min' };
+      if (x.targetType === 1 || x.targetType === 3) { const mi = v / 1609.344, q = Math.round(mi * 4) / 4; if (v >= 800 && Math.abs(mi - q) < 0.01 && q > 0) return { dist: q, unit: 'mi' }; if (v >= 1000 && v % 1000 === 0) return { dist: v / 1000, unit: 'km' }; if (v < 1600) return { dist: v, unit: 'm' }; return { dist: Math.round(mi * 100) / 100, unit: 'mi' }; }
+      return { dist: 0, unit: 'min' };
+    };
+    const one = x => ({ reps: 1, ...len(x), ...zoneOf(x) });
+    const out = [];
+    ((course && course.sections) || []).forEach(sec => {
+      if (!sec.intervalGroup) { out.push(one(sec)); return; }
+      const reps = Math.max(1, +sec.repeats || 1), sets = sec.sets || [];
+      const work = sets.filter(x => x.sectionType !== 3), rec = sets.filter(x => x.sectionType === 3);
+      if (work.length === 1 && rec.length <= 1) { const r = rec[0]; const st = { ...one(work[0]), reps }; if (r) { const l = len(r); st.rdist = l.dist; st.runit = l.unit; st.rzone = r.intensityType ? 'E' : 'Rest'; } out.push(st); }
+      else for (let k = 0; k < reps && out.length < 60; k++) sets.forEach(x => out.push(one(x))); // mixed repeats: written out in full
+    });
+    return out;
+  }
+  // COROS workouts you moved or deleted in Griffin stay on COROS (apps can't remove them); remember them so they aren't brought back.
+  const skipKey = () => 'griffin-coros-skip' + uidKey().slice(13);
+  const skipRef = () => (window.GriffinStore && GriffinStore.cloud && GriffinStore.uid) ? GriffinStore.db.doc('data/users/' + GriffinStore.uid + '/prefs_coros_skip') : null;
+  async function skipped() {
+    let L = []; try { L = JSON.parse(localStorage.getItem(skipKey()) || '[]'); } catch (e) {}
+    const r = skipRef(); if (r) { try { const d = await r.get(); if (d.exists) L = [...new Set([...L, ...(d.data().keys || [])])]; } catch (e) {} }
+    return new Set(L);
+  }
+  async function forget(rows) {
+    const add = (rows || []).filter(p => realId(p.coros_id) && p.coros_date).map(p => p.coros_date + ':' + p.coros_id); if (!add.length) return;
+    const cut = new Date(Date.now() - 120 * 864e5).toISOString().slice(0, 10);
+    const all = [...new Set([...(await skipped()), ...add])].filter(k => k.slice(0, 10) >= cut).slice(-500);
+    try { localStorage.setItem(skipKey(), JSON.stringify(all)); } catch (e) {}
+    const r = skipRef(); if (r) await r.set({ keys: all, at: Date.now() }).catch(e => console.error('coros skip', e));
+  }
+  const kindOf = sport => /strength/i.test(sport) ? 'lift' : /run/i.test(sport) || !sport ? 'run' : 'other';
+  let schedBusy = null;
+  function pullSchedule() { if (!schedBusy) schedBusy = pullSchedule1().finally(() => { schedBusy = null; }); return schedBusy; }
+  async function pullSchedule1() {
+    if (!window.Plan || !load()) return { ok: false, message: '' };
+    const today = P().todayISO(); const from = new Date(Date.parse(today + 'T00:00:00Z') - 14 * 864e5).toISOString().slice(0, 10), to = new Date(Date.parse(today + 'T00:00:00Z') + 60 * 864e5).toISOString().slice(0, 10);
+    let items; try { items = parseSchedule(txt(await call('queryTrainingSchedule', { startDate: ymd(from), endDate: ymd(to) }))); } catch (e) { return { ok: false, message: err(e) }; }
+    const D = dash.data('plan'); if (!D || D.status !== 'ok' || D.stale || D.offline) return { ok: true, message: '' }; // plan not loaded yet: never import blind
+    const rows = D.data.slice();
+    const linked = new Map(rows.filter(p => realId(p.coros_id) && p.coros_date).map(p => [p.coros_date + ':' + p.coros_id, p]));
+    const skip = await skipped(); const pc = P().paces();
+    let added = 0, linkedNow = 0; const order = new Map();
+    for (const it of items) {
+      const key = it.date + ':' + it.id; if (linked.has(key) || skip.has(key)) continue;
+      // A Griffin workout on that day with the same name (sent before the link was kept): link it, don't duplicate it
+      const twin = rows.find(p => p.date === it.date && !realId(p.coros_id) && String(p.title || '').trim().toLowerCase() === it.name.trim().toLowerCase());
+      if (twin) { const ok = await P().write((db, uid) => db.doc(P().wPath(uid, twin.id)).update({ coros_id: it.id, coros_date: it.date, coros_hash: hashOf(twin) })); if (ok) { twin.coros_id = it.id; twin.coros_date = it.date; linked.set(key, twin); linkedNow++; } continue; }
+      let sport = it.km > 0 ? 'Running' : '', course = null, notes = '', ro = false;
+      if (!it.fromPlan) { try { const t = txt(await call('queryScheduledWorkoutDetails', { date: ymd(it.date), idInPlan: it.id })); sport = (t.match(/Sport:\s*([^\n]+)/) || [])[1] || sport; ro = /Editable via MCP:\s*no/i.test(t); notes = ((t.match(/Overview:\s*([^\n]+)/) || [])[1] || '').trim(); const cj = (t.match(/Course JSON:\s*(\{[^\n]*\})/) || [])[1]; if (cj) course = pj(cj); } catch (e) { console.warn('coros detail', it.id, e); } }
+      const kind = kindOf(sport);
+      let steps = kind === 'run' && course ? stepsFrom(course, pc) : [];
+      if (kind === 'run' && !steps.length && it.km > 0) steps = [{ reps: 1, dist: Math.round(it.km / 1.609344 * 100) / 100, unit: 'mi', zone: 'E' }];
+      const n = order.has(it.date) ? order.get(it.date) : rows.filter(p => p.date === it.date).length; order.set(it.date, n + 1);
+      const data = P().rowFor({ kind, date: it.date, title: it.name, notes: notes.slice(0, 500), steps, order: n }, pc);
+      if (kind !== 'run' && it.min) data.planned_min = Math.round(it.min);
+      Object.assign(data, { coros_id: it.id, coros_date: it.date, coros_src: 1, ...(it.fromPlan ? { coros_plan: 1 } : {}), ...(ro ? { coros_ro: 1 } : {}) }); data.coros_hash = hashOf(data);
+      const id = P().newId(); if (await P().write((db, uid) => db.doc(P().wPath(uid, id)).set(data))) { linked.set(key, data); added++; }
+    }
+    if (!added && !linkedNow) return { ok: true, message: '' };
+    return { ok: true, message: 'Brought in ' + (added + linkedNow) + ' workout' + (added + linkedNow === 1 ? '' : 's') + ' from your COROS calendar.' };
+  }
+  async function refreshAll() {
+    const r = await refresh(); let s = { ok: true, message: '' }; try { s = await pullSchedule(); } catch (e) { console.warn('coros schedule', e); }
+    return { ok: r.ok && s.ok, message: [r.message, s.message].filter(Boolean).join(' ') };
+  }
+
   // ---- auto-sync: planned runs from today to 90 days out go to COROS on their own ----
   // A run is sent when it's new, or re-sent when its date, title, notes or steps change. Runs one at a time, a few seconds after changes settle.
   const isRun = p => (p.kind || 'run') === 'run' || p.kind === 'race';
-  const needs = p => isRun(p) && p.id && window90(p.date) && P().parseSteps(p.steps).length && (!p.coros_hash || p.coros_hash !== hashOf(p) || p.coros_date !== p.date);
+  const needs = p => isRun(p) && p.id && !+p.coros_plan && !+p.coros_ro && window90(p.date) && P().parseSteps(p.steps).length && (!p.coros_hash || p.coros_hash !== hashOf(p) || p.coros_date !== p.date);
   let syncT = null, syncing = false; const tried = new Map(); // id+hash -> time of last failure (retry after 10 min)
   const pending = () => { const D = dash.data('plan'); return ((D && D.data) || []).filter(needs).filter(p => { const k = p.id + ':' + hashOf(p); const t = tried.get(k); return !t || Date.now() - t > 6e5; }); };
   function scheduleSync(ms) { if (!load() || !window.Plan) return; clearTimeout(syncT); syncT = setTimeout(sync, ms == null ? 1500 : ms); }
@@ -294,7 +401,7 @@
     let last = 0; try { last = +localStorage.getItem('griffin-coros-pull') || 0; } catch (e) {}
     if (Date.now() - last < 6e5) return;
     pulling = true; try { localStorage.setItem('griffin-coros-pull', String(Date.now())); } catch (e) {}
-    try { const r = await refresh(); if (r && r.ok && !/^Up to date/.test(r.message) && window.RF && RF.toast) RF.toast(r.message); } catch (e) { console.warn('auto pull', e); } finally { pulling = false; }
+    try { const r = await refreshAll(); if (r && r.message && !/^Up to date\. Nothing new on COROS since [^.]*\.$/.test(r.message) && window.RF && RF.toast) RF.toast(r.message); } catch (e) { console.warn('auto pull', e); } finally { pulling = false; }
   }
   setTimeout(autoPull, 4000);
 
@@ -308,7 +415,7 @@
     const on = !!load();
     const bar = document.getElementById('sync-bar');
     if (bar) {
-      if (on) { const b = h('button', { class: 'tb-btn sync-btn', type: 'button', text: '↻ Refresh from COROS', onclick: async () => { b.disabled = true; flash('Checking COROS…'); const r = await refresh(); flash(r.message); b.disabled = false; } }); bar.replaceChildren(b, h('span', { class: 'cx-msg', 'aria-live': 'polite' })); }
+      if (on) { const b = h('button', { class: 'tb-btn sync-btn', type: 'button', text: '↻ Refresh from COROS', onclick: async () => { b.disabled = true; flash('Checking COROS…'); const r = await refreshAll(); flash(r.message); b.disabled = false; } }); bar.replaceChildren(b, h('span', { class: 'cx-msg', 'aria-live': 'polite' })); }
       else bar.replaceChildren(h('button', { class: 'linkish sync-link', type: 'button', text: 'Connect your watch to sync runs, sleep and HRV →', onclick: () => window.RF && window.RF.show('integrations') }));
       syncVis();
     }
@@ -316,17 +423,17 @@
     if (card) {
       const st = card.querySelector('.int-st'), act = card.querySelector('.int-act');
       st.textContent = on ? (cloudRef() ? 'Connected on all your devices' : 'Connected on this device') : 'Not connected'; st.className = 'int-st' + (on ? ' ok' : '');
-      act.replaceChildren(...(on ? [h('button', { class: 'tb-btn', type: 'button', text: 'Refresh now', onclick: async e => { const b = e.currentTarget; b.disabled = true; flash('Checking COROS…'); const r = await refresh(); flash(r.message); b.disabled = false; } }), h('button', { class: 'tb-btn', type: 'button', text: 'Disconnect', title: 'Forget the COROS sign-in', onclick: () => { store(null); session = null; ready = null; delete window.Coros; paintHeader(); flash('Disconnected. Your data in Griffin stays.'); } })]
+      act.replaceChildren(...(on ? [h('button', { class: 'tb-btn', type: 'button', text: 'Refresh now', onclick: async e => { const b = e.currentTarget; b.disabled = true; flash('Checking COROS…'); const r = await refreshAll(); flash(r.message); b.disabled = false; } }), h('button', { class: 'tb-btn', type: 'button', text: 'Disconnect', title: 'Forget the COROS sign-in', onclick: () => { store(null); session = null; ready = null; delete window.Coros; paintHeader(); flash('Disconnected. Your data in Griffin stays.'); } })]
         : [h('button', { class: 'tb-btn primary', type: 'button', text: 'Connect COROS', onclick: doConnect })]), h('span', { class: 'cx-msg', 'aria-live': 'polite' }));
     }
-    if (on) { window.Coros = { push, strength, refresh, call, auto: true, synced: p => !!(p && p.coros_hash && p.coros_hash === hashOf(p)) }; scheduleSync(1500); }
+    if (on) { window.Coros = { push, strength, refresh: refreshAll, pullSchedule, forget, call, auto: true, synced: p => !!(p && p.coros_hash && p.coros_hash === hashOf(p)) }; scheduleSync(1500); }
     else delete window.Coros;
   }
   (async () => {
     if (window.GriffinStore && GriffinStore.ready) { try { await GriffinStore.ready(); } catch (e) {} }
     const back = await finishRedirect();
     if (!back) await adopt();
-    paintHeader(); if (back) { flash('COROS connected. Checking for new activities…'); const r = await refresh(); flash(r.message); window.dispatchEvent(new Event('rf-tab')); }
+    paintHeader(); if (back) { flash('COROS connected. Checking for new activities…'); const r = await refreshAll(); flash(r.message); window.dispatchEvent(new Event('rf-tab')); }
   })();
-  window.GriffinCoros = { connect, call, refresh, push, parseRecords, text: txt, connected: () => !!load() };
+  window.GriffinCoros = { connect, call, refresh: refreshAll, pullSchedule, push, parseRecords, parseSchedule, stepsFrom, text: txt, connected: () => !!load() };
 })();
