@@ -1,15 +1,27 @@
 // Accounts: sign in with Google (Firebase Auth) and keep each person's data in their own Firestore space
 // at data/users/{uid}/... (locked to that user by firestore.rules). Turned on by GriffinConfig.firebase.
-// Without that config, or if someone chooses "this device only", Griffin runs local-only as before.
+// Without that config Griffin runs local-only (self-hosted copies). On the public site everyone signs in and accepts the
+// current terms (GriffinConfig.legal.version) before any data is loaded or synced. "This device only" is kept for local
+// development (localhost) only.
 (function () {
   const cfg = (window.GriffinConfig || {}).firebase;
   const V = '10.14.1';
-  const MODE = 'griffin-mode'; // 'local' = user chose no account
-  const state = { enabled: !!(cfg && cfg.apiKey), user: null, fs: null, auth: null };
+  const MODE = 'griffin-mode'; // 'local' = user chose no account (localhost only)
+  const DEV = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+  const LOCAL = () => DEV && localStorage.getItem(MODE) === 'local';
+  const LEGAL = (window.GriffinConfig || {}).legal || {};
+  const TERMS_V = LEGAL.version || '1';
+  const PENDING = 'griffin-terms-pending'; // set when the box is ticked on the sign-in card, written to the account after sign-in
+  const state = { enabled: !!(cfg && cfg.apiKey), user: null, fs: null, auth: null, needsTerms: false };
+  const consentRef = uid => state.fs.doc('data/users/' + uid + '/prefs_consent');
+  async function recordConsent(uid) {
+    await consentRef(uid).set({ version: TERMS_V, at: new Date().toISOString(), terms: true, privacy: true, health: true, age: true });
+    sessionStorage.removeItem(PENDING);
+  }
   const load = src => new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('Could not load ' + src)); document.head.appendChild(s); });
 
   const ready = (async () => {
-    if (!state.enabled || localStorage.getItem(MODE) === 'local') return null;
+    if (!state.enabled || LOCAL()) return null;
     try {
       await load('https://www.gstatic.com/firebasejs/' + V + '/firebase-app-compat.js');
       await Promise.all([load('https://www.gstatic.com/firebasejs/' + V + '/firebase-auth-compat.js'), load('https://www.gstatic.com/firebasejs/' + V + '/firebase-firestore-compat.js')]);
@@ -20,6 +32,10 @@
       const user = await new Promise(res => { const off = state.auth.onAuthStateChanged(u => { off(); res(u); }); });
       if (!user) return null;
       state.user = user;
+      // Terms first: nothing is read from or written to the account's data until the current version is accepted.
+      if (sessionStorage.getItem(PENDING) === TERMS_V) await recordConsent(user.uid);
+      const c = await consentRef(user.uid).get();
+      if (!c.exists || (c.data() || {}).version !== TERMS_V) { state.needsTerms = true; return null; }
       GriffinStore.useCloud(state.fs, user.uid);
       await pull(user.uid);
       return user;
@@ -84,7 +100,7 @@
     if (state.fs) { try { await state.fs.terminate(); await state.fs.clearPersistence(); } catch (e) { console.warn('clear cache', e); } }
     location.reload();
   }
-  function localOnly() { localStorage.setItem(MODE, 'local'); location.reload(); }
+  function localOnly() { if (!DEV) return; localStorage.setItem(MODE, 'local'); location.reload(); }
   // Google Drive token for backups: asks once for the drive.file scope (files Griffin creates only).
   async function driveToken() {
     if (!state.user) return null;
@@ -101,16 +117,29 @@
     if (!state.enabled) return;
     const box = h('div', { class: 'gc-acct' });
     if (user) box.append(h('span', { class: 'gc-who', text: user.email || user.displayName || 'Signed in' }), h('button', { class: 'tb-btn', type: 'button', text: 'Sign out', onclick: signOut }));
-    else box.append(h('button', { class: 'tb-btn primary', type: 'button', text: 'Sign in with Google', onclick: () => signIn().catch(e => alert(e.message)) }));
+    else if (!state.needsTerms) box.append(h('button', { class: 'tb-btn primary', type: 'button', text: 'Sign in with Google', onclick: () => signIn().catch(e => alert(e.message)) }));
     top.appendChild(box);
-    if (!user && localStorage.getItem(MODE) !== 'local') {
-      const gate = h('div', { class: 'gc-gate', role: 'dialog', 'aria-label': 'Sign in' }, h('div', { class: 'gc-card' },
-        h('p', { class: 'eyebrow', text: 'Griffin' }), h('h2', { text: 'Your training, on every device' }),
+    if (user || LOCAL()) return;
+    // Agreement box: links open the policy pages in a new tab; the button stays disabled until it is ticked.
+    const link = (href, text) => h('a', { href, target: '_blank', rel: 'noopener', text });
+    const chk = h('input', { type: 'checkbox', id: 'gc-agree' });
+    const agree = h('label', { class: 'gc-agree', for: 'gc-agree' }, chk, h('span', {}, 'I am 13 or older and I agree to the ', link('terms.html', 'Terms'), ', the ', link('privacy.html', 'Privacy Policy'), ' and the ', link('health-data.html', 'Consumer Health Data Policy'), ', including Griffin storing my health and fitness data in my account.'));
+    const card = h('div', { class: 'gc-card' }, h('p', { class: 'eyebrow', text: 'Griffin' }));
+    const gate = h('div', { class: 'gc-gate', role: 'dialog', 'aria-modal': 'true', 'aria-label': state.needsTerms ? 'Accept the terms' : 'Sign in' }, card);
+    let go;
+    if (state.needsTerms) {
+      card.append(h('h2', { text: 'Before you continue' }),
+        h('p', { class: 'rf-note', text: 'Signed in as ' + ((state.auth && state.auth.currentUser && state.auth.currentUser.email) || 'your Google account') + '. Griffin needs your agreement to the current terms before it loads your data.' }), agree,
+        go = h('button', { class: 'tb-btn primary gc-big', type: 'button', text: 'Agree and continue', disabled: true, onclick: async () => { go.disabled = true; try { await recordConsent(state.auth.currentUser.uid); location.reload(); } catch (e) { go.disabled = false; alert('Could not save your agreement: ' + (e.message || e)); } } }),
+        h('button', { class: 'tb-btn gc-link', type: 'button', text: 'Sign out', onclick: signOut }));
+    } else {
+      card.append(h('h2', { text: 'Your training, on every device' }),
         h('p', { class: 'rf-note', text: 'Sign in with your Google account to keep your logs, plans and watch history in your own private space, synced between your phone and computer. Only you can read it.' }),
-        state.error ? h('p', { class: 'rf-note cal-warn', text: 'Could not reach the sign-in service: ' + state.error }) : null,
-        h('button', { class: 'tb-btn primary gc-big', type: 'button', text: 'Sign in with Google', onclick: () => signIn().catch(e => alert(e.message)) }),
-        h('button', { class: 'tb-btn gc-link', type: 'button', text: 'Use on this device only, without an account', onclick: localOnly })));
-      document.body.appendChild(gate);
+        state.error ? h('p', { class: 'rf-note cal-warn', text: 'Could not reach the sign-in service: ' + state.error }) : null, agree,
+        go = h('button', { class: 'tb-btn primary gc-big', type: 'button', text: 'Sign in with Google', disabled: true, onclick: () => { sessionStorage.setItem(PENDING, TERMS_V); signIn().catch(e => alert(e.message)); } }),
+        DEV ? h('button', { class: 'tb-btn gc-link', type: 'button', text: 'Use on this device only (local development)', onclick: localOnly }) : null);
     }
+    chk.addEventListener('change', () => { go.disabled = !chk.checked; });
+    document.body.appendChild(gate);
   });
 })();
