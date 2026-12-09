@@ -204,7 +204,7 @@
   const CLS_V = 2;
   let wk = null;
   const classify = (items, history, maxHr) => new Promise((res, rej) => {
-    wk = wk || new Worker('js/import-worker.js?v=1796900300'); const w = wk;
+    wk = wk || new Worker('js/import-worker.js?v=1796900400'); const w = wk;
     const done = e => { const m = e.data; if (m.type === 'done') { w.removeEventListener('message', done); res(m.result); } else if (m.type === 'error') { w.removeEventListener('message', done); rej(new Error(m.message)); } };
     w.addEventListener('message', done); w.postMessage({ type: 'classify', items, history: history || [], maxHr: maxHr || null, settings: GriffinStore.settings() });
   });
@@ -237,6 +237,55 @@
     for (const p of pl) { let dom = ''; try { dom = P().totals(P().parseSteps(p.steps), p.kind, pc).dom; } catch (e) {} if (dom && dom !== 'E') return [dom, 'from your plan']; }
     const p = +a.pace_s; return [p && p <= pc.T * 1.03 ? 'T' : p && p <= pc.M * 1.02 ? 'M' : 'E', 'from average pace'];
   }
+  // The same session can be stored under two ids: a watch-file import uses the FIT file's id, COROS refresh the activity's
+  // labelId. So match on what the session is: same day and sport, start within 10 min (when both have one), distance within
+  // 2% and timer within 2 min.
+  const kid = x => String(x.id).split('_')[0];
+  const mins = t => { const m = /^(\d{1,2}):(\d{2})/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : null; };
+  const sameAct = (a, b) => {
+    if (!a || !b || a.date !== b.date || a.sport !== b.sport) return false;
+    const sa = mins(a.start), sb = mins(b.start); if (sa != null && sb != null && Math.abs(sa - sb) > 10) return false;
+    const ma = +a.miles || 0, mb = +b.miles || 0; if (Math.abs(ma - mb) > Math.max(0.05, 0.02 * Math.max(ma, mb))) return false;
+    const da = +a.duration_s || 0, db = +b.duration_s || 0; return !(da && db) || Math.abs(da - db) <= 120;
+  };
+  const filled = a => Object.values(a).filter(v => v !== '' && v != null).length;
+  // Repair (12-09-26): remove sessions COROS refresh added a second time. Keeps the original row (its id links to its watch
+  // file and any edits); takes the newer classification into it unless you set the type by hand; nets the day totals so each
+  // session counts once. Returns how many duplicates went.
+  function repairDupes(acts, runs, reps, bump, isProv) {
+    const runOf = new Map(runs.map(r => [kid(r), r])); let n = 0;
+    const byDate = new Map(); acts.forEach((a, i) => { if (!byDate.has(a.date)) byDate.set(a.date, []); byDate.get(a.date).push(i); });
+    const drop = new Set();
+    const contrib = (r, rr) => { const o = oldAdd(r, rr); return isProv(r) ? { miles: o.miles, meters: o.meters } : o; };
+    const repsOf = k => reps.filter(p => String(p.run_id).split('_')[0] === k);
+    const delReps = k => { for (let i = reps.length - 1; i >= 0; i--) if (String(reps[i].run_id).split('_')[0] === k) reps.splice(i, 1); };
+    for (const idx of byDate.values()) for (let x = 0; x < idx.length; x++) for (let y = x + 1; y < idx.length; y++) {
+      const i = idx[x], j = idx[y]; if (drop.has(i) || drop.has(j) || !sameAct(acts[i], acts[j])) continue;
+      const ri = runOf.get(kid(acts[i])), rj = runOf.get(kid(acts[j]));
+      // The copy is the one the new classifier wrote (has vdot) when only one has; else the thinner row; else the later one.
+      let dup = j;
+      if (ri && rj && (+ri.vdot > 0) !== (+rj.vdot > 0)) dup = +ri.vdot > 0 ? i : j;
+      else if (filled(acts[i]) !== filled(acts[j])) dup = filled(acts[i]) < filled(acts[j]) ? i : j;
+      const keep = dup === i ? j : i, K = acts[keep], N = acts[dup], rK = runOf.get(kid(K)), rN = runOf.get(kid(N));
+      if (rN) {
+        const kN = kid(rN), repsN = repsOf(kN);
+        if (rK && rK !== rN) {
+          const kK = kid(rK);
+          if (!+rK.type_manual && +rN.vdot > 0 && !(+rK.vdot > 0)) {
+            const o = contrib(rK, repsOf(kK)); for (const k in o) bump(rK.date, k, -o[k]); delReps(kK);
+            for (const k in rN) if (k !== 'id' && k !== 'type_manual') rK[k] = rN[k];
+            repsN.forEach((p, q) => { p.run_id = rK.id; p.rep_id = rK.id + '_' + q; });
+          } else { const o = contrib(rN, repsN); for (const k in o) bump(rN.date, k, -o[k]); delReps(kN); }
+          runs.splice(runs.indexOf(rN), 1); runOf.delete(kN);
+        } else if (!rK) { rN.id = K.id; repsN.forEach((p, q) => { p.run_id = K.id; p.rep_id = K.id + '_' + q; }); runOf.delete(kN); runOf.set(kid(K), rN); }
+      }
+      if (N.sport === 'training') bump(N.date, 'lifts', -1);
+      if (!+K.max_hr && +N.max_hr) K.max_hr = N.max_hr;
+      drop.add(dup); n++;
+    }
+    [...drop].sort((a, b) => b - a).forEach(i => acts.splice(i, 1));
+    return n;
+  }
   async function refresh() {
     await GriffinStore.ready(); const acts = ((await GriffinStore.get('ds:activities')) || []).slice();
     const today = P().todayISO(); const lastD = acts.reduce((m, a) => a.date > m ? a.date : m, '') || new Date(Date.parse(today + 'T00:00:00Z') - 60 * 864e5).toISOString().slice(0, 10);
@@ -249,11 +298,6 @@
     const fromD = [lastD, ...prov.map(r => r.date)].reduce((m, d) => d < m ? d : m);
     const from = new Date(Date.parse(fromD + 'T00:00:00Z') - 864e5).toISOString().slice(0, 10);
     let recs; try { recs = parseRecords(txt(await call('querySportRecords', { startDate: ymd(from), endDate: ymd(today), limit: 100 }))); } catch (e) { return { ok: false, message: err(e) }; }
-    const have = new Set(acts.map(a => String(a.id).split('_')[0]));
-    const fresh = recs.filter(r => !have.has(r.id));
-    const recBy = new Map(recs.map(r => [r.id, r]));
-    const redo = prov.map(r => recBy.get(String(r.id).split('_')[0])).filter(Boolean);
-    if (!fresh.length && !redo.length) { if (reCls) GriffinStore.saveSettings({ cls_v: CLS_V }); return { ok: true, message: 'Up to date. Nothing new on COROS since ' + fmtD(lastD, '%-d %b') + '.' }; }
     const blankRun = runs[0] ? Object.fromEntries(Object.keys(runs[0]).map(k => [k, ''])) : {};
     const blankAct = acts[0] ? Object.fromEntries(Object.keys(acts[0]).map(k => [k, ''])) : {};
     const DK = ['miles', 'meters', 'beats', 'm_mi', 't_mi', 'i_mi', 'r_mi', 'pts', 'q_pts', 'race_pts', 'lifts'];
@@ -261,12 +305,21 @@
     const dd = new Map(daily.map(d => [d.date, d]));
     const dayOf = d => { if (!dd.has(d)) dd.set(d, { ...blankDay, date: d }); return dd.get(d); };
     const bump = (d, k, v) => { const o = dayOf(d); o[k] = String(Math.max(0, Math.round(((+o[k] || 0) + v) * 100) / 100)); };
+    const fixed = repairDupes(acts, runs, reps, bump, isProv);
+    const save = async () => { runs.sort((x, y) => x.date.localeCompare(y.date)); await GriffinStore.set('ds:activities', acts); await GriffinStore.set('ds:runs', runs); await GriffinStore.set('ds:reps', reps); await GriffinStore.set('ds:daily', [...dd.values()].sort((x, y) => x.date.localeCompare(y.date))); window.dispatchEvent(new Event('griffin-data')); };
+    const fixMsg = fixed ? 'Removed ' + fixed + ' duplicate session' + (fixed === 1 ? '' : 's') + '. ' : '';
+    // Already have it: same id, or the same session under its watch-file id.
+    const actFor = r => acts.find(a => kid(a) === r.id) || acts.find(a => sameAct(a, r));
+    const runFor = r => { const a = actFor(r); return a ? runs.find(x => kid(x) === kid(a)) || null : null; };
+    const fresh = recs.filter(r => !actFor(r));
+    const redo = recs.filter(r => r.sport === 'running' && +r.miles > 0 && !fresh.includes(r) && (w => w && prov.includes(w))(runFor(r)));
+    if (!fresh.length && !redo.length) { if (reCls) GriffinStore.saveSettings({ cls_v: CLS_V }); if (fixed) await save(); return { ok: true, message: fixMsg + 'Up to date. Nothing new on COROS since ' + fmtD(lastD, '%-d %b') + '.' }; }
     fresh.forEach(r => { const { _st, ...a } = r; acts.push({ ...blankAct, ...a }); if (a.sport === 'training') bump(a.date, 'lifts', 1); });
     const todo = [...fresh.filter(r => r.sport === 'running' && +r.miles > 0), ...redo];
     const raws = await Promise.all(todo.map(r => rawRun(r).catch(e => { console.warn('laps', r.id, e); return null; })));
     let out = []; const okRaw = raws.filter(Boolean);
     // COROS sport records carry no max HR; take it from the laps so the load model and VDOT estimate have it.
-    okRaw.forEach(v => { const a = acts.find(x => String(x.id).split('_')[0] === v.id); if (a && !+a.max_hr && v.maxHr > 0) a.max_hr = String(v.maxHr); });
+    okRaw.forEach(v => { const a = actFor({ ...todo.find(r => String(r.id) === v.id), id: v.id }); if (a && !+a.max_hr && v.maxHr > 0) a.max_hr = String(v.maxHr); });
     // Past runs let the classifier work out your VDOT (training floor, and heart rate vs pace from easy runs and 3+ min reps).
     const MPS = 1609.344, repsBy = new Map(); reps.forEach(p => { const k = String(p.run_id).split('_')[0]; if (!repsBy.has(k)) repsBy.set(k, []); repsBy.get(k).push(p); });
     const hist = runs.filter(r => +r.miles > 0 && +r.avg_pace_s > 0).map(r => {
@@ -282,17 +335,17 @@
     if (reCls && (!redo.length || byId.size)) GriffinStore.saveSettings({ cls_v: CLS_V });
     let firm = 0, soft = 0; const names = [];
     todo.forEach(r => {
-      const id = String(r.id), old = runs.findIndex(x => String(x.id).split('_')[0] === id), was = old >= 0 ? runs[old] : null;
+      const id = String(r.id), was = runFor(r), wk = was ? kid(was) : id;
       const x = byId.get(id), firmWas = was && !isProv(was);
       // A firm run being re-classified with no laps this time: leave it exactly as it was.
       if (firmWas && !x) return;
-      const wasReps = was ? reps.filter(p => String(p.run_id).split('_')[0] === id) : [];
-      if (was) { runs.splice(old, 1); for (let i = reps.length - 1; i >= 0; i--) if (String(reps[i].run_id).split('_')[0] === id) reps.splice(i, 1); }
+      const wasReps = was ? reps.filter(p => String(p.run_id).split('_')[0] === wk) : [];
+      if (was) { runs.splice(runs.indexOf(was), 1); for (let i = reps.length - 1; i >= 0; i--) if (String(reps[i].run_id).split('_')[0] === wk) reps.splice(i, 1); }
       // A firm run already counted everything on its day: take its old totals off before adding the new ones.
       if (firmWas) { const o = oldAdd(was, wasReps); for (const k in o) bump(was.date, k, -o[k]); }
       if (x) {
         const row = { ...blankRun }; for (const k in x.run) row[k] = x.run[k] == null ? '' : String(x.run[k]); row.id = was ? was.id : id; runs.push(row);
-        x.reps.forEach(p => { const o = {}; for (const k in p) o[k] = p[k] == null ? '' : String(p[k]); reps.push(o); });
+        x.reps.forEach((p, q) => { const o = {}; for (const k in p) o[k] = p[k] == null ? '' : String(p[k]); o.run_id = row.id; o.rep_id = row.id + '_' + q; reps.push(o); });
         // A provisional row already counted its miles and meters; add the rest.
         for (const k in x.add) if (!(was && !firmWas && (k === 'miles' || k === 'meters'))) bump(x.date, k, x.add[k]);
         firm++; names.push((x.run.type === 'E' ? 'Easy' : x.run.type) + ' ' + fmtD(x.date, '%-d %b'));
@@ -302,10 +355,8 @@
         bump(r.date, 'miles', +r.miles); bump(r.date, 'meters', +r.miles * 1609.344); soft++;
       } else { const [type, why] = guess(r); runs.push({ ...was, type, work: PROV + ' type ' + why + '; laps not available yet' }); soft++; }
     });
-    runs.sort((x, y) => x.date.localeCompare(y.date));
-    await GriffinStore.set('ds:activities', acts); await GriffinStore.set('ds:runs', runs); await GriffinStore.set('ds:reps', reps); await GriffinStore.set('ds:daily', [...dd.values()].sort((x, y) => x.date.localeCompare(y.date)));
-    window.dispatchEvent(new Event('griffin-data'));
-    const parts = [];
+    await save();
+    const parts = fixed ? ['Removed ' + fixed + ' duplicate session' + (fixed === 1 ? '' : 's')] : [];
     if (fresh.length) parts.push('Added ' + fresh.length + ' new activit' + (fresh.length === 1 ? 'y' : 'ies') + ' from COROS');
     if (firm) parts.push('classified from laps: ' + names.join(', '));
     if (soft) parts.push(soft + ' run' + (soft === 1 ? '' : 's') + ' still provisional (laps not ready), will retry');
