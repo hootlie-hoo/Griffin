@@ -6,6 +6,7 @@
 .gf-head h2{font-family:var(--font-anthropic-serif);font-weight:500;font-size:1.8rem;margin:2px 0 0}
 .gf-tabs{flex-wrap:wrap;align-self:flex-start}
 .gf-pane{display:flex;flex-direction:column;gap:14px}
+.gf-h3{margin:4px 0 -6px;font-size:14px;font-weight:600}
 .gf-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr));gap:12px}
 .gf-f{display:flex;flex-direction:column;gap:5px;font-size:13px;color:var(--color-fg-muted)}
 .gf-f input,.gf-f select,.gf-f textarea,.gf-row select,.gf-row input{font:inherit;color:var(--color-fg);background:var(--color-bg);border:1px solid var(--color-border-line);border-radius:9px;padding:8px 10px;min-width:0}
