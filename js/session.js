@@ -34,7 +34,7 @@
   const runFor = id => { const base = String(id || '').split('_')[0]; return D('runs').find(r => String(r.id).split('_')[0] === base) || null; };
   let worker = null;
   const decode = bytes => new Promise((res, rej) => {
-    worker = worker || new Worker('js/import-worker.js?v=1796900200');
+    worker = worker || new Worker('js/import-worker.js?v=1796900300');
     const w = worker; const done = e => { const m = e.data; if (m.type === 'done') { w.removeEventListener('message', done); res(m.result); } else if (m.type === 'error') { w.removeEventListener('message', done); rej(new Error(m.message)); } };
     w.addEventListener('message', done); w.postMessage({ type: 'detail', bytes }, [bytes]);
   });
@@ -174,7 +174,8 @@
       const t = document.querySelector('.sd-hero h3'); if (t) t.textContent = TY[sel.value] || sel.value;
     });
     const why = +r.type_manual ? 'Set by you' : /^(Provisional|From COROS refresh, provisional)/.test(r.work || '') ? r.work : r.work ? 'From laps: ' + r.work : 'From laps';
-    return h('div', { class: 'sd-typerow' }, h('label', null, h('span', { text: 'Type' }), sel), h('span', { class: 'rf-note', text: why }));
+    const whyV = !+r.type_manual && +r.vdot > 0 ? ' · paces judged at VDOT ' + (+r.vdot).toFixed(1) + (r.vdot_src ? ' (' + r.vdot_src + ')' : '') : '';
+    return h('div', { class: 'sd-typerow' }, h('label', null, h('span', { text: 'Type' }), sel), h('span', { class: 'rf-note', text: why + whyV }));
   }
 
   function paint(det, msg) {

@@ -80,36 +80,70 @@ const emptyDay = d => ({ date: d, miles: 0, m_mi: 0, t_mi: 0, i_mi: 0, r_mi: 0, 
 const SPLIT_NAMES = ['0-5K', '5-10K', '10-15K', '15-20K', '20-25K', '25-30K', '30-35K', '35-40K', '40K-finish'];
 
 // Classification context: band thresholds, VDOT on any date (from race anchors), race lookup. Shared by full builds and single COROS runs.
-// history: optional [{ date, meters, t, tread }] of past runs, used only for the training floor below.
-export function classCtx(settings, raceInput, history) {
+// VDOT from workouts: heart rate rises in step with speed, so a line through (share of max HR, speed) for steady efforts of
+// 3+ min, extrapolated to 100% of max HR, gives the speed at VO2max (Daniels' vVO2max), and vo2() of that speed is VDOT.
+// pts: [{ date, v: m/min, hr, t: s }]. Needs max HR, 8+ efforts and a real spread of effort (easy and quality), else null.
+export function hrVdot(pts, maxHr) {
+  if (!(maxHr > 120)) return null;
+  const xs = pts.map(p => ({ x: p.hr / maxHr, v: p.v, w: Math.min(p.t, 1200) })).filter(p => p.x >= 0.6 && p.x <= 0.97 && p.v >= 120 && p.v <= 420 && p.w >= 180);
+  if (xs.length < 8) return null;
+  const sx = xs.map(p => p.x).sort((a, b) => a - b); if (sx[Math.floor(sx.length * 0.9)] - sx[Math.floor(sx.length * 0.1)] < 0.1) return null;
+  const W = xs.reduce((a, p) => a + p.w, 0), mx = xs.reduce((a, p) => a + p.w * p.x, 0) / W, mv = xs.reduce((a, p) => a + p.w * p.v, 0) / W;
+  const sxx = xs.reduce((a, p) => a + p.w * (p.x - mx) ** 2, 0), sxv = xs.reduce((a, p) => a + p.w * (p.x - mx) * (p.v - mv), 0);
+  if (!(sxx > 0) || sxv <= 0) return null;
+  const v = vo2(mv + sxv / sxx * (1 - mx));
+  return v >= 30 && v <= 80 ? v : null;
+}
+// Max HR for the HR estimate: your setting, else the 99.5th percentile of recorded activity max HR. null if neither.
+export function estMaxHr(settings, acts) {
+  if (+(settings || {}).max_hr > 120) return +settings.max_hr;
+  const mx = (acts || []).map(a => +a.max_hr).filter(v => v > 120 && v < 230).sort((x, y) => x - y);
+  return mx.length >= 5 ? mx[Math.floor(mx.length * 0.995)] : null;
+}
+
+// VDOT on any date, per user. In order:
+//  1. A fitness-marker race in the last 120 days: races govern (short races interpolated; any marker race of any distance in
+//     the last 180 days, or the best whole run, can only raise it, since longer races and training runs understate VDOT).
+//  2. Otherwise your workouts: the HR-vs-pace estimate over the last 6 weeks, floored the same way.
+//  3. No HR data: the race line or floors alone. The Settings fallback is used only with no races and no runs at all.
+// history: optional [{ date, meters, t, tread, hrp: [[v m/min, hr, t s], ...] }] of past runs. maxHr: see estMaxHr.
+export function classCtx(settings, raceInput, history, maxHr) {
   const S = settings || {}; const P = { ...P0, ...(S.bands || {}) };
   const races = enrichRaces(raceInput);
   let anch = races.filter(r => r.fitness_marker && r.distance_mi <= 10.5).map(r => [r.date, r.vdot]);
   if (!anch.length) anch = races.filter(r => r.fitness_marker).map(r => [r.date, r.vdot]);
   const fallbackV = +S.vdot || 45;
   const interp = d => {
-    if (!anch.length) return fallbackV; if (d <= anch[0][0]) return anch[0][1]; if (d >= anch[anch.length - 1][0]) return anch[anch.length - 1][1];
+    if (!anch.length) return null; if (d <= anch[0][0]) return anch[0][1]; if (d >= anch[anch.length - 1][0]) return anch[anch.length - 1][1];
     for (let i = 0; i < anch.length - 1; i++) { const [a, va] = anch[i], [b, vb] = anch[i + 1]; if (a <= d && d <= b) { const span = Math.max(1, (Date.parse(b) - Date.parse(a)) / 864e5); return va + (vb - va) * ((Date.parse(d) - Date.parse(a)) / 864e5) / span; } }
-    return fallbackV;
+    return null;
   };
-  // Short races set the line, but a stale short race (e.g. last winter's 10K) can sit far below current fitness and push every
-  // workout one band too fast (T miles read as R). A longer marker race only understates VDOT, so any marker race of any
-  // distance in the 180 days before a run is a floor under the line, never a ceiling.
-  const marks = races.filter(r => r.fitness_marker).map(r => [r.date, r.vdot]);
-  // Training floor: no run can beat what a race of that length would show, so the best whole run of 3+ mi in the last
-  // 180 days is a lower bound on VDOT. It rescues users with no races entered (or only old ones), who would otherwise
-  // be classified on the 45 fallback. Treadmill runs (distance unreliable) and GPS nonsense (> 85) are ignored.
-  const fl = (history || []).filter(h => !+h.tread && +h.meters >= 4800 && +h.t >= 720).map(h => [h.date, vdotFor(+h.meters, +h.t)]).filter(x => x[1] > 30 && x[1] < 85);
-  const vdotOn = d => {
-    let v = interp(d); const lo = addDays(d, -180);
-    for (const [md, mv] of marks) if (md <= d && md >= lo && mv > v) v = mv;
-    for (const [hd, hv] of fl) if (hd < d && hd >= lo && hv > v) v = hv;
-    return v;
+  const marks = races.filter(r => r.fitness_marker).map(r => ({ date: r.date, v: r.vdot, name: r.race }));
+  const H = (history || []).filter(h => !+h.tread).slice().sort((a, b) => a.date < b.date ? -1 : 1);
+  // Training floor: no run beats a race of the same length, so the best whole run of 3+ mi is a lower bound (GPS nonsense ignored).
+  const fl = H.filter(h => +h.meters >= 4800 && +h.t >= 720).map(h => ({ date: h.date, v: vdotFor(+h.meters, +h.t) })).filter(x => x.v > 30 && x.v < 85);
+  const pts = H.flatMap(h => (h.hrp || []).map(p => ({ date: h.date, v: +p[0], hr: +p[1], t: +p[2] }))).filter(p => p.hr > 0);
+  const lb = d => { let a = 0, b = pts.length; while (a < b) { const m = (a + b) >> 1; if (pts[m].date < d) a = m + 1; else b = m; } return a; };
+  const hrOn = d => hrVdot(pts.slice(lb(addDays(d, -42)), lb(d)), maxHr);
+  const memo = new Map();
+  const info = d => {
+    if (memo.has(d)) return memo.get(d);
+    const lo180 = addDays(d, -180), lo120 = addDays(d, -120); let v = null, src = '';
+    const up = (x, s) => { if (x != null && (v == null || x > v)) { v = x; src = s; } };
+    const base = interp(d), a = anch.filter(x => x[0] <= d).pop() || anch[0];
+    const baseSrc = a ? 'race line (' + ((marks.find(m => m.date === a[0]) || {}).name || 'race') + ', ' + a[0] + ')' : '';
+    if (marks.some(m => m.date <= d && m.date >= lo120)) up(base, baseSrc);
+    else { const hv = hrOn(d); if (hv != null) up(hv, 'workouts: heart rate vs pace, last 6 weeks'); else up(base, baseSrc); }
+    for (const m of marks) if (m.date <= d && m.date >= lo180) up(m.v, 'race: ' + m.name + ', ' + m.date);
+    for (const f of fl) if (f.date < d && f.date >= lo180) up(f.v, 'best recent run, ' + f.date);
+    if (v == null) { v = fallbackV; src = 'fallback (no races or runs yet)'; }
+    const o = { v, src }; memo.set(d, o); return o;
   };
+  const vdotOn = d => info(d).v;
   const band = p => p < P.E ? 'E' : p < P.M ? 'M' : p < P.T ? 'T' : p < P.I ? 'I' : 'R';
   const raceBy = new Map(races.map(r => [r.date, r]));
   const raceFor = d => raceBy.get(d) || raceBy.get(addDays(d, 1));
-  return { P, races, vdotOn, band, raceFor };
+  return { P, races, vdotOn, vdotInfo: info, band, raceFor };
 }
 
 // Classify one run from its laps. isBest: this run is the closest-distance match for a race on that date.
@@ -119,7 +153,7 @@ export function classifyRun(v, C, isBest) {
   const reps = [], splits = [], add = { miles: 0, meters: 0, beats: 0, m_mi: 0, t_mi: 0, i_mi: 0, r_mi: 0, pts: 0, q_pts: 0, race_pts: 0 };
   const o = add;
     let d = v.date; const mi = v.meters / MI, t = v.t; if (mi < 0.3 || t < 120) return null;
-    const V = vdotOn(d), hr = v.hr || 0, tread = v.tread;
+    const VI = C.vdotInfo(d), V = VI.v, hr = v.hr || 0, tread = v.tread;
     const laps = [];
     for (const l of v.laps) { const ld = l.d / MI, lt = l.t; if (lt < 30 || ld < 0.03) continue; const pace = lt / ld, pct = vo2(MI / pace * 60) / V; laps.push({ d: ld, t: lt, pace, pct, b: band(pct), hr: l.hr || 0, temp: l.temp }); }
     const rr = raceFor(d); let isRace = false;
@@ -164,7 +198,7 @@ export function classifyRun(v, C, isBest) {
     }
     let ep = '', eps = '', eh = '', em = '';
     if (typ === 'E' && !tread && mi >= 4 && v.easy) { const pace = v.easy.t / (v.easy.d / MI), hh = v.easy.h / v.easy.t; ep = fp(pace); eps = Math.round(pace); eh = Math.round(hh); em = Math.round((v.easy.d / v.easy.t * 60) / hh * 1000) / 1000; }
-    const run = { id: v.id, date: d, type: typ, miles: mi.toFixed(2), avg_pace: fp(t / mi), avg_pace_s: Math.round(t / mi), avg_hr: hr || '', easy_pace: ep, easy_pace_s: eps, easy_hr: eh, easy_mpb: em, work: work.join('; '), treadmill: tread };
+    const run = { id: v.id, date: d, type: typ, miles: mi.toFixed(2), avg_pace: fp(t / mi), avg_pace_s: Math.round(t / mi), avg_hr: hr || '', easy_pace: ep, easy_pace_s: eps, easy_hr: eh, easy_mpb: em, work: work.join('; '), treadmill: tread, vdot: Math.round(V * 10) / 10, vdot_src: VI.src };
     o.miles += mi; o.meters += mi * MI; o.beats += hr * t / 60;
     if (typ === 'Race') { const rp = t / 60 * raceRate(mi); o.race_pts += rp; o.pts += rp; }
     else { let wmin = 0, q = 0; if (typ !== 'E') 'MTIR'.split('').forEach(b => { o[b.toLowerCase() + '_mi'] += segs.filter(x => x.b === b).reduce((a, x) => a + x.d, 0); wmin += mins[b]; q += pts[b]; }); o.q_pts += q; o.pts += q + Math.max(0, t / 60 - wmin) * 0.2; }
@@ -175,7 +209,8 @@ export function classifyRun(v, C, isBest) {
 // Build every dataset the hub reads.
 export function buildAll({ acts, runsRaw, races: raceInput, settings }) {
   const items = runsRaw.slice().sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
-  const C = classCtx(settings, raceInput, items); const { races, raceFor } = C;
+  const hist = items.map(v => ({ date: v.date, meters: v.meters, t: v.t, tread: v.tread, hrp: (v.laps || []).filter(l => l.t >= 180 && l.d > 0 && l.hr > 0).map(l => [l.d / l.t * 60, l.hr, l.t]) }));
+  const C = classCtx(settings, raceInput, hist, estMaxHr(settings, acts)); const { races, raceFor } = C;
   const best = new Map();
   items.forEach(v => { const rr = raceFor(v.date); if (!rr) return; const diff = Math.abs(v.meters / MI - rr.distance_mi); const b = best.get(rr.date); if (!b || diff < b[0]) best.set(rr.date, [diff, v.id]); });
   const runs = [], reps = [], daily = new Map(), splits = [];

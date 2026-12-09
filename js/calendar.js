@@ -26,9 +26,12 @@
   const paceAt = (V, p) => 1609.344 / velFor(V * p) * 60;
   const derived = V => ({ E: paceAt(V, 0.70), M: raceMin(V, 42195) * 60 / (42195 / 1609.344), T: paceAt(V, 0.88), I: paceAt(V, 0.975), R: paceAt(V, 1.10) });
   const settingsRow = () => { const S = dash.data('paces'); return S.status === 'ok' && S.data[0] ? S.data[0] : {}; };
+  // Latest run row that carries the classifier's VDOT (races + workouts), or null.
+  const curVdot = () => { const R = dash.data('runs'); if (R.status !== 'ok') return null; for (let i = R.data.length - 1; i >= 0; i--) if (+R.data[i].vdot > 0) return R.data[i]; return null; };
   function paces() {
-    const s = settingsRow(); const H = dash.data('races'); let hv = null;
-    if (H.status === 'ok') { const rs = H.data.filter(x => +x.fitness_marker === 1).sort((a, b) => a.date < b.date ? -1 : 1); const r = rs[rs.length - 1]; if (r && +r.vdot > 0) hv = +r.vdot; }
+    const s = settingsRow(); const H = dash.data('races'); let hv = null; const cv = curVdot();
+    if (cv) hv = +cv.vdot;
+    else if (H.status === 'ok') { const rs = H.data.filter(x => +x.fitness_marker === 1).sort((a, b) => a.date < b.date ? -1 : 1); const r = rs[rs.length - 1]; if (r && +r.vdot > 0) hv = +r.vdot; }
     const V = +s.vdot > 0 ? +s.vdot : (hv || 50); const d = derived(V); const out = { V, hv };
     ZONES.forEach(z => { out[z] = parsePace(s[z]) || d[z]; });
     return out;
@@ -454,7 +457,7 @@
     const s = settingsRow(); const P = paces(); const d = derived(P.V); const sh = sheet(); sh.replaceChildren();
     const vd = h('input', { type: 'number', step: '0.1', min: '30', max: '85', value: s.vdot == null ? '' : s.vdot, placeholder: n1(P.hv || 50) });
     const ins = {}; ZONES.forEach(z => { ins[z] = h('input', { type: 'text', value: s[z] || '', placeholder: fp(d[z]) }); });
-    sh.append(h('h3', { text: 'Training paces' }), h('p', { class: 'rf-note', text: 'Any pace left blank comes from VDOT with Daniels\' formulas, approximated as E 70%, T 88%, I 97.5% and R 110% of VO2max, with M from the marathon equivalent. A blank VDOT uses your latest all-out race. Enter paces as m:ss per mile. Easy pace only estimates time and distance; easy steps never show a pace target.' }),
+    sh.append(h('h3', { text: 'Training paces' }), h('p', { class: 'rf-note', text: 'Any pace left blank comes from VDOT with Daniels\' formulas, approximated as E 70%, T 88%, I 97.5% and R 110% of VO2max, with M from the marathon equivalent. A blank VDOT uses the VDOT Griffin works out from your races and workouts (shown on Run, Fitness). Enter paces as m:ss per mile. Easy pace only estimates time and distance; easy steps never show a pace target.' }),
       h('div', { class: 'cal-form' }, h('label', null, 'VDOT', vd), ZONES.map(z => h('label', null, z + ' pace /mi', ins[z]))), warn(),
       h('div', { class: 'cal-acts' },
         h('button', { class: 'tb-btn danger', type: 'button', text: 'Reset to derived', onclick: async () => { if (await write((db, uid) => db.doc('data/users/' + uid + '/paces').set({ vdot: null, E: '', M: '', T: '', I: '', R: '' }))) closeModal(); } }),
@@ -472,6 +475,9 @@
     set('fx-atl', 'atl', a, '7-day load as of ' + fmtD(a.date));
     set('fx-tsb', 'tsb', a, 'Fitness minus fatigue as of ' + fmtD(a.date));
     if (+z.projected === 1) set('fx-proj', 'tsb', z, 'Form on ' + fmtD(z.date) + ' if you run the plan · fitness ' + n1(z.ctl));
+    // VDOT the run classifier is using, worked out per run from your races and workouts (see classCtx in the pipeline).
+    const lv = curVdot(); const ve = $('fx-vdot');
+    if (ve) { ve.classList.remove('dash-skeleton'); ve.textContent = lv ? n1(+lv.vdot) : '—'; const vd = $('fx-vdot-d'); if (vd) vd.textContent = lv ? 'As of ' + fmtD(lv.date) + ' · from ' + lv.vdot_src : 'Appears after your next COROS refresh or watch-file import'; }
     else { const e = $('fx-proj'); if (e) { e.textContent = '—'; e.classList.remove('dash-skeleton'); } const dd = $('fx-proj-d'); if (dd) dd.textContent = 'Plan workouts after ' + fmtD(a.date) + ' to project form.'; }
   }
   function drawFit() {
