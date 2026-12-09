@@ -94,11 +94,14 @@ export function hrVdot(pts, maxHr) {
   const v = vo2(mv + sxv / sxx * (1 - mx));
   return v >= 30 && v <= 80 ? v : null;
 }
-// Max HR for the HR estimate: your setting, else the 99.5th percentile of recorded activity max HR. null if neither.
+// Max HR for the HR estimate: your setting, else the second-highest activity max HR over the last year (one strap spike is
+// ignored; a percentile sat below true max because few runs reach it). null if neither.
 export function estMaxHr(settings, acts) {
   if (+(settings || {}).max_hr > 120) return +settings.max_hr;
-  const mx = (acts || []).map(a => +a.max_hr).filter(v => v > 120 && v < 230).sort((x, y) => x - y);
-  return mx.length >= 5 ? mx[Math.floor(mx.length * 0.995)] : null;
+  // Last 12 months only: max HR drifts down with age, and an old spike would inflate the HR-based VDOT.
+  const last = (acts || []).reduce((m, a) => a.date > m ? a.date : m, ''), lo = last ? addDays(last, -365) : '';
+  const mx = (acts || []).filter(a => a.date >= lo).map(a => +a.max_hr).filter(v => v > 120 && v < 230).sort((x, y) => x - y);
+  return mx.length >= 5 ? mx[mx.length - 2] : null;
 }
 
 // VDOT on any date, per user. In order:
