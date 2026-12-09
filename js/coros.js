@@ -204,7 +204,7 @@
   const CLS_V = 2;
   let wk = null;
   const classify = (items, history, maxHr) => new Promise((res, rej) => {
-    wk = wk || new Worker('js/import-worker.js?v=1796900400'); const w = wk;
+    wk = wk || new Worker('js/import-worker.js?v=1796900500'); const w = wk;
     const done = e => { const m = e.data; if (m.type === 'done') { w.removeEventListener('message', done); res(m.result); } else if (m.type === 'error') { w.removeEventListener('message', done); rej(new Error(m.message)); } };
     w.addEventListener('message', done); w.postMessage({ type: 'classify', items, history: history || [], maxHr: maxHr || null, settings: GriffinStore.settings() });
   });

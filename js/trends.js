@@ -63,7 +63,8 @@
     const minLen = s.band === 'T' ? opt.minLen : s.band === 'I' ? opt.minLenI : 0;
     const keep = r => { if (r.session === 'E') return false; if (opt.tread && r.tread) return false; if (s.band === 'T') { if (r.band === 'T') return opt.slow || !r.slow; if (opt.kast && r.band === 'I' && r.d >= 0.55) return true; return false; } if (s.band === 'R') return r.band === 'R' && r.d < 0.3; return r.band === s.band; };
     const byRun = new Map();
-    repsRows.forEach(r => { if (!keep(r) || r.d < minLen) return; if (!byRun.has(r.run)) byRun.set(r.run, []); byRun.get(r.run).push(r); });
+    // 3% slack: an 800 is 0.497 mi and a 1200 is 0.746 mi, and GPS laps run a little short; they should pass a 0.5 / 0.75 mi filter.
+    repsRows.forEach(r => { if (!keep(r) || r.d < minLen * 0.97) return; if (!byRun.has(r.run)) byRun.set(r.run, []); byRun.get(r.run).push(r); });
     const out = [];
     byRun.forEach(xs => {
       xs.sort((a, b) => a.idx - b.idx); if (opt.noFirst && s.band !== 'M') xs = xs.slice(1); if (!xs.length) return;
