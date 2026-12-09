@@ -201,11 +201,12 @@
   // Runs are classified from their laps with the same rules as a watch-file import (VDOT bands, Daniels points),
   // so an interval day reads as intervals even though warm-up, jogs and cool-down pull the average pace down.
   const PROV = 'Provisional';
+  const CLS_V = 2;
   let wk = null;
-  const classify = items => new Promise((res, rej) => {
-    wk = wk || new Worker('js/import-worker.js'); const w = wk;
+  const classify = (items, history) => new Promise((res, rej) => {
+    wk = wk || new Worker('js/import-worker.js?v=1796900200'); const w = wk;
     const done = e => { const m = e.data; if (m.type === 'done') { w.removeEventListener('message', done); res(m.result); } else if (m.type === 'error') { w.removeEventListener('message', done); rej(new Error(m.message)); } };
-    w.addEventListener('message', done); w.postMessage({ type: 'classify', items, settings: GriffinStore.settings() });
+    w.addEventListener('message', done); w.postMessage({ type: 'classify', items, history: history || [], settings: GriffinStore.settings() });
   });
   const pj = t => { try { return JSON.parse(t); } catch (e) { const i = String(t).indexOf('{'); try { return i >= 0 ? JSON.parse(String(t).slice(i)) : null; } catch (e2) { return null; } } };
   async function rawRun(rec) {
@@ -220,6 +221,15 @@
     if (sp && sp.laps.length > 2) { const xs = sp.laps.slice(1).filter(l => +l.distance >= 150000 && +l.avgHr); const d = xs.reduce((x, l) => x + l.distance / 100, 0), tt = xs.reduce((x, l) => x + +l.time, 0); if (d > 1000) easy = { d, t: tt, h: xs.reduce((x, l) => x + l.avgHr * l.time, 0) }; }
     return { id: String(rec.id), date: rec.date, meters, t, hr: +rec.avg_hr || (tot && +tot.avgHr) || 0, tread: rec._st === 101 ? 1 : 0, laps, easy };
   }
+  // What a classified run added to its day (mirrors classifyRun's totals), rebuilt from its row and reps.
+  const PFv = { M: 0.4, T: 0.6, I: 1.0, R: 1.5 }, raceRate = mi => mi < 4 ? 1 : mi < 8 ? .8 : mi < 12 ? .7 : mi < 20 ? .6 : .4;
+  function oldAdd(w, wr) {
+    const mi = +w.miles || 0, t = mi * (+w.avg_pace_s || 0);
+    const o = { miles: mi, meters: mi * 1609.344, beats: (+w.avg_hr || 0) * t / 60, m_mi: 0, t_mi: 0, i_mi: 0, r_mi: 0, pts: 0, q_pts: 0, race_pts: 0 };
+    if (w.type === 'Race') { o.race_pts = o.pts = t / 60 * raceRate(mi); return o; }
+    let wmin = 0; wr.forEach(p => { const f = PFv[p.band]; if (!f) return; const d = +p.dist_mi || 0, m = d * (+p.pace_s || 0) / 60; o[p.band.toLowerCase() + '_mi'] += d; wmin += m; o.q_pts += m * f; });
+    o.pts = o.q_pts + Math.max(0, t / 60 - wmin) * 0.2; return o;
+  }
   // No laps available: fall back to the plan for that day, then to average pace. Marked provisional so the next refresh retries.
   function guess(a) {
     const pc = P().paces(), D = dash.data('plan'); const pl = ((D && D.data) || []).filter(p => p.date === a.date && (p.kind === 'run' || p.kind === 'race'));
@@ -231,7 +241,10 @@
     const today = P().todayISO(); const lastD = acts.reduce((m, a) => a.date > m ? a.date : m, '') || new Date(Date.parse(today + 'T00:00:00Z') - 60 * 864e5).toISOString().slice(0, 10);
     const runs = (await GriffinStore.get('ds:runs')) || [], reps = (await GriffinStore.get('ds:reps')) || [], daily = (await GriffinStore.get('ds:daily')) || [];
     const isProv = r => /^(From COROS refresh, provisional|Provisional)/.test(r.work || '') && !+r.type_manual;
-    const prov = runs.filter(isProv);
+    // Classifier v2 (VDOT training floor, rep-length rule): once, re-pull laps for the last 6 weeks of runs you haven't set by hand.
+    const reCls = (+GriffinStore.settings().cls_v || 0) < CLS_V;
+    const reFrom = new Date(Date.parse(today + 'T00:00:00Z') - 42 * 864e5).toISOString().slice(0, 10);
+    const prov = runs.filter(r => isProv(r) || (reCls && !+r.type_manual && r.date >= reFrom));
     const fromD = [lastD, ...prov.map(r => r.date)].reduce((m, d) => d < m ? d : m);
     const from = new Date(Date.parse(fromD + 'T00:00:00Z') - 864e5).toISOString().slice(0, 10);
     let recs; try { recs = parseRecords(txt(await call('querySportRecords', { startDate: ymd(from), endDate: ymd(today), limit: 100 }))); } catch (e) { return { ok: false, message: err(e) }; }
@@ -239,30 +252,38 @@
     const fresh = recs.filter(r => !have.has(r.id));
     const recBy = new Map(recs.map(r => [r.id, r]));
     const redo = prov.map(r => recBy.get(String(r.id).split('_')[0])).filter(Boolean);
-    if (!fresh.length && !redo.length) return { ok: true, message: 'Up to date. Nothing new on COROS since ' + fmtD(lastD, '%-d %b') + '.' };
+    if (!fresh.length && !redo.length) { if (reCls) GriffinStore.saveSettings({ cls_v: CLS_V }); return { ok: true, message: 'Up to date. Nothing new on COROS since ' + fmtD(lastD, '%-d %b') + '.' }; }
     const blankRun = runs[0] ? Object.fromEntries(Object.keys(runs[0]).map(k => [k, ''])) : {};
     const blankAct = acts[0] ? Object.fromEntries(Object.keys(acts[0]).map(k => [k, ''])) : {};
     const DK = ['miles', 'meters', 'beats', 'm_mi', 't_mi', 'i_mi', 'r_mi', 'pts', 'q_pts', 'race_pts', 'lifts'];
     const blankDay = Object.fromEntries([...(daily[0] ? Object.keys(daily[0]) : []), ...DK].map(k => [k, k === 'date' ? '' : '0']));
     const dd = new Map(daily.map(d => [d.date, d]));
     const dayOf = d => { if (!dd.has(d)) dd.set(d, { ...blankDay, date: d }); return dd.get(d); };
-    const bump = (d, k, v) => { const o = dayOf(d); o[k] = String(Math.round(((+o[k] || 0) + v) * 100) / 100); };
+    const bump = (d, k, v) => { const o = dayOf(d); o[k] = String(Math.max(0, Math.round(((+o[k] || 0) + v) * 100) / 100)); };
     fresh.forEach(r => { const { _st, ...a } = r; acts.push({ ...blankAct, ...a }); if (a.sport === 'training') bump(a.date, 'lifts', 1); });
     const todo = [...fresh.filter(r => r.sport === 'running' && +r.miles > 0), ...redo];
     const raws = await Promise.all(todo.map(r => rawRun(r).catch(e => { console.warn('laps', r.id, e); return null; })));
     let out = []; const okRaw = raws.filter(Boolean);
-    if (okRaw.length) { try { out = await classify(okRaw); } catch (e) { console.warn('classify', e); } }
+    // Past runs give the classifier a training floor for VDOT (see classCtx), so it isn't stuck on the fallback.
+    const hist = runs.filter(r => +r.miles > 0 && +r.avg_pace_s > 0).map(r => ({ date: r.date, meters: +r.miles * 1609.344, t: +r.miles * +r.avg_pace_s, tread: +r.treadmill ? 1 : 0 }));
+    if (okRaw.length) { try { out = await classify(okRaw, hist); } catch (e) { console.warn('classify', e); } }
     const byId = new Map(); okRaw.forEach((v, i) => { if (out[i]) byId.set(v.id, out[i]); });
+    if (reCls && (!redo.length || byId.size)) GriffinStore.saveSettings({ cls_v: CLS_V });
     let firm = 0, soft = 0; const names = [];
     todo.forEach(r => {
       const id = String(r.id), old = runs.findIndex(x => String(x.id).split('_')[0] === id), was = old >= 0 ? runs[old] : null;
-      const x = byId.get(id);
+      const x = byId.get(id), firmWas = was && !isProv(was);
+      // A firm run being re-classified with no laps this time: leave it exactly as it was.
+      if (firmWas && !x) return;
+      const wasReps = was ? reps.filter(p => String(p.run_id).split('_')[0] === id) : [];
       if (was) { runs.splice(old, 1); for (let i = reps.length - 1; i >= 0; i--) if (String(reps[i].run_id).split('_')[0] === id) reps.splice(i, 1); }
+      // A firm run already counted everything on its day: take its old totals off before adding the new ones.
+      if (firmWas) { const o = oldAdd(was, wasReps); for (const k in o) bump(was.date, k, -o[k]); }
       if (x) {
         const row = { ...blankRun }; for (const k in x.run) row[k] = x.run[k] == null ? '' : String(x.run[k]); row.id = was ? was.id : id; runs.push(row);
         x.reps.forEach(p => { const o = {}; for (const k in p) o[k] = p[k] == null ? '' : String(p[k]); reps.push(o); });
         // A provisional row already counted its miles and meters; add the rest.
-        for (const k in x.add) if (!(was && (k === 'miles' || k === 'meters'))) bump(x.date, k, x.add[k]);
+        for (const k in x.add) if (!(was && !firmWas && (k === 'miles' || k === 'meters'))) bump(x.date, k, x.add[k]);
         firm++; names.push((x.run.type === 'E' ? 'Easy' : x.run.type) + ' ' + fmtD(x.date, '%-d %b'));
       } else if (!was) {
         const [type, why] = guess(r), p = +r.pace_s;
