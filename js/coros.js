@@ -203,10 +203,10 @@
   const PROV = 'Provisional';
   const CLS_V = 2;
   let wk = null;
-  const classify = (items, history) => new Promise((res, rej) => {
-    wk = wk || new Worker('js/import-worker.js?v=1796900200'); const w = wk;
+  const classify = (items, history, maxHr) => new Promise((res, rej) => {
+    wk = wk || new Worker('js/import-worker.js?v=1796900300'); const w = wk;
     const done = e => { const m = e.data; if (m.type === 'done') { w.removeEventListener('message', done); res(m.result); } else if (m.type === 'error') { w.removeEventListener('message', done); rej(new Error(m.message)); } };
-    w.addEventListener('message', done); w.postMessage({ type: 'classify', items, history: history || [], settings: GriffinStore.settings() });
+    w.addEventListener('message', done); w.postMessage({ type: 'classify', items, history: history || [], maxHr: maxHr || null, settings: GriffinStore.settings() });
   });
   const pj = t => { try { return JSON.parse(t); } catch (e) { const i = String(t).indexOf('{'); try { return i >= 0 ? JSON.parse(String(t).slice(i)) : null; } catch (e2) { return null; } } };
   async function rawRun(rec) {
@@ -214,12 +214,13 @@
     const G = t => ((j && j.lapGroups) || []).find(g => g.type === t);
     let g = G(2); if (!g || g.laps.length < 2) g = G(10) || g; if (!g || !g.laps || !g.laps.length) throw new Error('no laps');
     const laps = g.laps.map(l => ({ d: (+l.distance || 0) / 100, t: +l.time || 0, hr: +l.avgHr || 0 }));
+    const maxHr = g.laps.reduce((m, l) => Math.max(m, +l.maxHr || 0), 0);
     const tot = ((G(-1) || {}).laps || [])[0];
     const meters = tot && +tot.distance ? tot.distance / 100 : laps.reduce((x, l) => x + l.d, 0), t = tot && +tot.time ? +tot.time : laps.reduce((x, l) => x + l.t, 0);
     // Easy-run figures from whole mile splits after the first (stands in for the watch file's "after 10 minutes").
     let easy = null; const sp = G(10);
     if (sp && sp.laps.length > 2) { const xs = sp.laps.slice(1).filter(l => +l.distance >= 150000 && +l.avgHr); const d = xs.reduce((x, l) => x + l.distance / 100, 0), tt = xs.reduce((x, l) => x + +l.time, 0); if (d > 1000) easy = { d, t: tt, h: xs.reduce((x, l) => x + l.avgHr * l.time, 0) }; }
-    return { id: String(rec.id), date: rec.date, meters, t, hr: +rec.avg_hr || (tot && +tot.avgHr) || 0, tread: rec._st === 101 ? 1 : 0, laps, easy };
+    return { id: String(rec.id), date: rec.date, meters, t, hr: +rec.avg_hr || (tot && +tot.avgHr) || 0, tread: rec._st === 101 ? 1 : 0, laps, easy, maxHr };
   }
   // What a classified run added to its day (mirrors classifyRun's totals), rebuilt from its row and reps.
   const PFv = { M: 0.4, T: 0.6, I: 1.0, R: 1.5 }, raceRate = mi => mi < 4 ? 1 : mi < 8 ? .8 : mi < 12 ? .7 : mi < 20 ? .6 : .4;
@@ -264,9 +265,19 @@
     const todo = [...fresh.filter(r => r.sport === 'running' && +r.miles > 0), ...redo];
     const raws = await Promise.all(todo.map(r => rawRun(r).catch(e => { console.warn('laps', r.id, e); return null; })));
     let out = []; const okRaw = raws.filter(Boolean);
-    // Past runs give the classifier a training floor for VDOT (see classCtx), so it isn't stuck on the fallback.
-    const hist = runs.filter(r => +r.miles > 0 && +r.avg_pace_s > 0).map(r => ({ date: r.date, meters: +r.miles * 1609.344, t: +r.miles * +r.avg_pace_s, tread: +r.treadmill ? 1 : 0 }));
-    if (okRaw.length) { try { out = await classify(okRaw, hist); } catch (e) { console.warn('classify', e); } }
+    // COROS sport records carry no max HR; take it from the laps so the load model and VDOT estimate have it.
+    okRaw.forEach(v => { const a = acts.find(x => String(x.id).split('_')[0] === v.id); if (a && !+a.max_hr && v.maxHr > 0) a.max_hr = String(v.maxHr); });
+    // Past runs let the classifier work out your VDOT (training floor, and heart rate vs pace from easy runs and 3+ min reps).
+    const MPS = 1609.344, repsBy = new Map(); reps.forEach(p => { const k = String(p.run_id).split('_')[0]; if (!repsBy.has(k)) repsBy.set(k, []); repsBy.get(k).push(p); });
+    const hist = runs.filter(r => +r.miles > 0 && +r.avg_pace_s > 0).map(r => {
+      const hrp = [], ep = +r.easy_pace_s || (r.type === 'E' ? +r.avg_pace_s : 0), eh = +r.easy_hr || (r.type === 'E' ? +r.avg_hr : 0);
+      if (ep > 0 && eh > 0) hrp.push([MPS / ep * 60, eh, +r.miles * ep]);
+      (repsBy.get(String(r.id).split('_')[0]) || []).forEach(p => { const ps = +p.pace_s, t = (+p.dist_mi || 0) * ps; if (ps > 0 && +p.hr > 0 && t >= 180) hrp.push([MPS / ps * 60, +p.hr, t]); });
+      return { date: r.date, meters: +r.miles * MPS, t: +r.miles * +r.avg_pace_s, tread: +r.treadmill ? 1 : 0, hrp };
+    });
+    const st = GriffinStore.settings(), mxs = acts.map(a => +a.max_hr).filter(v => v > 120 && v < 230).sort((x, y) => x - y);
+    const maxHr = +st.max_hr > 120 ? +st.max_hr : mxs.length >= 5 ? mxs[Math.floor(mxs.length * 0.995)] : null;
+    if (okRaw.length) { try { out = await classify(okRaw, hist, maxHr); } catch (e) { console.warn('classify', e); } }
     const byId = new Map(); okRaw.forEach((v, i) => { if (out[i]) byId.set(v.id, out[i]); });
     if (reCls && (!redo.length || byId.size)) GriffinStore.saveSettings({ cls_v: CLS_V });
     let firm = 0, soft = 0; const names = [];
