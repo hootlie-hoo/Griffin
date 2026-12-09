@@ -204,7 +204,7 @@
   const CLS_V = 3;
   let wk = null;
   const classify = (items, history, maxHr) => new Promise((res, rej) => {
-    wk = wk || new Worker('js/import-worker.js?v=1796900600'); const w = wk;
+    wk = wk || new Worker('js/import-worker.js?v=1796900700'); const w = wk;
     const done = e => { const m = e.data; if (m.type === 'done') { w.removeEventListener('message', done); res(m.result); } else if (m.type === 'error') { w.removeEventListener('message', done); rej(new Error(m.message)); } };
     w.addEventListener('message', done); w.postMessage({ type: 'classify', items, history: history || [], maxHr: maxHr || null, settings: GriffinStore.settings() });
   });
@@ -331,7 +331,7 @@
     });
     const yr = new Date(Date.parse(today + 'T00:00:00Z') - 365 * 864e5).toISOString().slice(0, 10);
     const st = GriffinStore.settings(), mxs = acts.filter(a => a.date >= yr).map(a => +a.max_hr).filter(v => v > 120 && v < 230).sort((x, y) => x - y);
-    const maxHr = +st.max_hr > 120 ? +st.max_hr : mxs.length >= 5 ? mxs[Math.floor(mxs.length * 0.995)] : null;
+    const maxHr = +st.max_hr > 120 ? +st.max_hr : mxs.length >= 5 ? mxs[mxs.length - 2] : null; // second-highest: skips one strap spike
     if (okRaw.length) { try { out = await classify(okRaw, hist, maxHr); } catch (e) { console.warn('classify', e); } }
     const byId = new Map(); okRaw.forEach((v, i) => { if (out[i]) byId.set(v.id, out[i]); });
     if (reCls && (!redo.length || byId.size)) GriffinStore.saveSettings({ cls_v: CLS_V });
