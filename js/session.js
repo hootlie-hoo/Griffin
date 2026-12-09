@@ -34,7 +34,7 @@
   const runFor = id => { const base = String(id || '').split('_')[0]; return D('runs').find(r => String(r.id).split('_')[0] === base) || null; };
   let worker = null;
   const decode = bytes => new Promise((res, rej) => {
-    worker = worker || new Worker('js/import-worker.js?v=1796900700');
+    worker = worker || new Worker('js/import-worker.js?v=1796900900');
     const w = worker; const done = e => { const m = e.data; if (m.type === 'done') { w.removeEventListener('message', done); res(m.result); } else if (m.type === 'error') { w.removeEventListener('message', done); rej(new Error(m.message)); } };
     w.addEventListener('message', done); w.postMessage({ type: 'detail', bytes }, [bytes]);
   });
