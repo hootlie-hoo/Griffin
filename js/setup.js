@@ -4,7 +4,7 @@
   const S = () => GriffinStore.settings();
   const tz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { return 'UTC'; } };
   let worker = null, tab = 'data';
-  const wk = () => worker || (worker = new Worker('js/import-worker.js?v=1796900600'));
+  const wk = () => worker || (worker = new Worker('js/import-worker.js?v=1796900700'));
   function run(msg, onProgress) {
     return new Promise((res, rej) => { const w = wk(); w.onmessage = e => { const m = e.data; if (m.type === 'progress') onProgress && onProgress(m); else if (m.type === 'done') { syncUp().finally(() => { window.dispatchEvent(new Event('griffin-data')); res(m.result); }); } else if (m.type === 'error') rej(new Error(m.message)); }; w.postMessage(msg); });
   }

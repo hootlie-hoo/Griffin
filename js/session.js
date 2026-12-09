@@ -15,8 +15,8 @@
 
   // ---------- HR and pace zones ----------
   function hrZones() {
-    const st = S(); const mx = D('activities').map(a => +a.max_hr).filter(v => v > 100).sort((x, y) => x - y);
-    const rest = +st.rest_hr || 50, max = +st.max_hr || (mx.length ? mx[Math.floor(mx.length * 0.995)] : 190);
+    const st = S(), yr = new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10), mx = D('activities').filter(a => a.date >= yr).map(a => +a.max_hr).filter(v => v > 120 && v < 230).sort((x, y) => x - y);
+    const rest = +st.rest_hr || 50, max = +st.max_hr || (mx.length >= 5 ? mx[mx.length - 2] : 190);
     const at = p => Math.round(rest + (max - rest) * p);
     return { rest, max, edges: [at(0.6), at(0.7), at(0.8), at(0.9)], names: ['Z1 Recovery', 'Z2 Aerobic', 'Z3 Tempo', 'Z4 Threshold', 'Z5 Max'] };
   }
@@ -34,7 +34,7 @@
   const runFor = id => { const base = String(id || '').split('_')[0]; return D('runs').find(r => String(r.id).split('_')[0] === base) || null; };
   let worker = null;
   const decode = bytes => new Promise((res, rej) => {
-    worker = worker || new Worker('js/import-worker.js?v=1796900600');
+    worker = worker || new Worker('js/import-worker.js?v=1796900700');
     const w = worker; const done = e => { const m = e.data; if (m.type === 'done') { w.removeEventListener('message', done); res(m.result); } else if (m.type === 'error') { w.removeEventListener('message', done); rej(new Error(m.message)); } };
     w.addEventListener('message', done); w.postMessage({ type: 'detail', bytes }, [bytes]);
   });
