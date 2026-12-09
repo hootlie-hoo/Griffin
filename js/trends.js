@@ -52,16 +52,16 @@
   pre.value = '12m'; setPreset('12m');
   pre.addEventListener('change', () => { setPreset(pre.value); draw(); });
   ['tb-from', 'tb-to'].forEach(id => $(id).addEventListener('change', () => { pre.value = 'custom'; draw(); }));
-  ['tb-minlen', 'tb-minlen-i', 'tb-nofirst', 'tb-slow', 'tb-kast', 'tb-tread', 'tb-layout', 'tb-smooth', 'tb-blocks', 'tb-races'].forEach(id => $(id).addEventListener('change', () => draw()));
-  $('tb-reset').addEventListener('click', () => { selected = new Set(DEFAULT); SERIES.forEach(s => { $('tbs-' + s.id).checked = selected.has(s.id); if (s.win) { winOf[s.id] = s.win; $('tbw-' + s.id).value = s.win; } }); pre.value = '12m'; setPreset('12m'); $('tb-minlen').value = '0.75'; $('tb-minlen-i').value = '0'; $('tb-tread').checked = true; $('tb-nofirst').checked = false; $('tb-slow').checked = false; $('tb-kast').checked = false; $('tb-layout').value = 'grouped'; $('tb-smooth').value = '0'; $('tb-blocks').checked = true; $('tb-races').checked = true; draw(); });
-  const CTRLS = ['tb-preset', 'tb-from', 'tb-to', 'tb-minlen', 'tb-minlen-i', 'tb-nofirst', 'tb-slow', 'tb-kast', 'tb-tread', 'tb-layout', 'tb-smooth', 'tb-blocks', 'tb-races'];
+  ['tb-minlen', 'tb-nofirst', 'tb-slow', 'tb-kast', 'tb-tread', 'tb-layout', 'tb-smooth', 'tb-blocks', 'tb-races'].forEach(id => $(id).addEventListener('change', () => draw()));
+  $('tb-reset').addEventListener('click', () => { selected = new Set(DEFAULT); SERIES.forEach(s => { $('tbs-' + s.id).checked = selected.has(s.id); if (s.win) { winOf[s.id] = s.win; $('tbw-' + s.id).value = s.win; } }); pre.value = '12m'; setPreset('12m'); $('tb-minlen').value = '0.75'; $('tb-tread').checked = true; $('tb-nofirst').checked = false; $('tb-slow').checked = false; $('tb-kast').checked = false; $('tb-layout').value = 'grouped'; $('tb-smooth').value = '0'; $('tb-blocks').checked = true; $('tb-races').checked = true; draw(); });
+  const CTRLS = ['tb-preset', 'tb-from', 'tb-to', 'tb-minlen', 'tb-nofirst', 'tb-slow', 'tb-kast', 'tb-tread', 'tb-layout', 'tb-smooth', 'tb-blocks', 'tb-races'];
   const KEY = 'rf-trend-view-v4';
   const snapshot = () => ({ sel: [...selected], win: { ...winOf }, c: Object.fromEntries(CTRLS.map(id => { const e = $(id); return [id, e.type === 'checkbox' ? e.checked : e.value]; })) });
   try { const v = JSON.parse(localStorage.getItem(KEY) || 'null'); if (v) { if (Array.isArray(v.sel)) { selected = new Set(v.sel.filter(id => SERIES.some(s => s.id === id))); SERIES.forEach(s => { $('tbs-' + s.id).checked = selected.has(s.id); }); } if (v.win) Object.entries(v.win).forEach(([id, n]) => { if (winOf[id] !== undefined) { winOf[id] = n; const e = $('tbw-' + id); if (e) e.value = n; } }); if (v.c) Object.entries(v.c).forEach(([id, val]) => { const e = $(id); if (!e) return; if (e.type === 'checkbox') e.checked = !!val; else e.value = val; }); if (v.c && v.c['tb-preset'] && v.c['tb-preset'] !== 'custom') setPreset(v.c['tb-preset']); } } catch (e) {}
   $('tb-save').addEventListener('click', () => { try { localStorage.setItem(KEY, JSON.stringify(snapshot())); $('tb-saved').hidden = false; setTimeout(() => { $('tb-saved').hidden = true; }, 3000); } catch (e) { $('tb-saved').textContent = 'This browser blocked saving.'; $('tb-saved').hidden = false; } });
   const sessionSeries = (repsRows, s, opt) => {
     const minLen = s.band === 'T' ? opt.minLen : s.band === 'I' ? opt.minLenI : 0;
-    const keep = r => { if (r.session === 'E') return false; if (opt.tread && r.tread) return false; if (s.band === 'T') { if (r.band === 'T') return opt.slow || !r.slow; if (opt.kast && r.band === 'I' && r.d >= 0.55) return true; return false; } if (s.band === 'R') return r.band === 'R' && r.d < 0.3; return r.band === s.band; };
+    const keep = r => { if (r.session === 'E') return false; if (opt.tread && r.tread) return false; if (s.band === 'T') { if (r.band === 'T') return opt.slow || !r.slow; if (opt.kast && r.band === 'I' && r.d >= 0.55) return true; return false; } return r.band === s.band; };
     const byRun = new Map();
     // 3% slack: an 800 is 0.497 mi and a 1200 is 0.746 mi, and GPS laps run a little short; they should pass a 0.5 / 0.75 mi filter.
     repsRows.forEach(r => { if (!keep(r) || r.d < minLen * 0.97) return; if (!byRun.has(r.run)) byRun.set(r.run, []); byRun.get(r.run).push(r); });
@@ -117,7 +117,7 @@
     if (!cache) return; if (cache.error) return fail(el);
     el.classList.remove('dash-skeleton'); if ($('fitness').hidden) return;
     const D = cache;
-    const opt = { minLenI: +$('tb-minlen-i').value, minLen: +$('tb-minlen').value, noFirst: $('tb-nofirst').checked, slow: $('tb-slow').checked, kast: $('tb-kast').checked, tread: $('tb-tread').checked };
+    const opt = { minLenI: 0, minLen: +$('tb-minlen').value, noFirst: $('tb-nofirst').checked, slow: $('tb-slow').checked, kast: $('tb-kast').checked, tread: $('tb-tread').checked };
     const from = pd($('tb-from').value || '2000-01-01'), to = pd($('tb-to').value || new Date().toISOString().slice(0, 10));
     const k = +$('tb-smooth').value; const sel = SERIES.filter(s => selected.has(s.id)); const colors = C();
     const lab = s => s.win ? `${s.label}, rolling ${winOf[s.id]}d` : s.label;
