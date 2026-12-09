@@ -34,7 +34,7 @@
   const runFor = id => { const base = String(id || '').split('_')[0]; return D('runs').find(r => String(r.id).split('_')[0] === base) || null; };
   let worker = null;
   const decode = bytes => new Promise((res, rej) => {
-    worker = worker || new Worker('js/import-worker.js?v=1796901000');
+    worker = worker || new Worker('js/import-worker.js?v=1796901200');
     const w = worker; const done = e => { const m = e.data; if (m.type === 'done') { w.removeEventListener('message', done); res(m.result); } else if (m.type === 'error') { w.removeEventListener('message', done); rej(new Error(m.message)); } };
     w.addEventListener('message', done); w.postMessage({ type: 'detail', bytes }, [bytes]);
   });
@@ -121,9 +121,19 @@
   }
   // HR lags on short reps: laps at T pace and faster (from the classifier, run row qlaps) are lifted to their pace intensity,
   // as in the fitness line (calcs.js), so an interval session isn't scored like an easy run.
-  function paceBoost(r, Z) {
-    if (!r || !r.qlaps) return 0; const f = x => x * 0.64 * Math.exp(3.1 * x), xh = hr => Math.max(0, Math.min(1, (hr - Z.rest) / (Z.max - Z.rest)));
-    return String(r.qlaps).split(';').reduce((s, l) => { const [t, hr, xp] = l.split(',').map(Number); return s + (t > 0 && hr > 0 ? 0.551 * t / 60 * Math.max(0, f(xp) - f(xh(hr))) : 0); }, 0);
+  // If the stored row has no fast laps yet (not scored from laps since a hand-typed type or a cut-short refresh), build them
+  // here from the COROS laps with the classifier's rule (lap at >= 85% of VDOT pace), so this page never shows HR-only.
+  const vo2 = v => -4.6 + 0.182258 * v + 0.000104 * v * v;
+  function lapsQ(r, det) {
+    const V = +(r && r.vdot) || (() => { const R = D('runs'); for (let i = R.length - 1; i >= 0; i--) if (+R[i].vdot > 0) return +R[i].vdot; return 0; })();
+    const L = det ? (corosLaps(det, 2) || fitLaps(det)) : []; if (!(V > 30) || !L.length) return '';
+    return L.filter(l => l.t >= 30 && l.d / MI >= 0.03 && l.hr > 0).map(l => ({ l, v: l.d / (l.t / 60) })).filter(o => vo2(o.v) / V >= 0.85)
+      .map(({ l, v }) => Math.round(l.t) + ',' + Math.round(l.hr) + ',' + Math.min(1.1, (vo2(v) - 3.5) / (V - 3.5)).toFixed(3)).join(';');
+  }
+  function paceBoost(r, Z, det) {
+    const q = (r && r.qlaps) || (r && r.type !== 'Race' ? lapsQ(r, det) : ''); if (!q) return 0;
+    const f = x => x * 0.64 * Math.exp(3.1 * x), xh = hr => Math.max(0, Math.min(1, (hr - Z.rest) / (Z.max - Z.rest)));
+    return String(q).split(';').reduce((s, l) => { const [t, hr, xp] = l.split(',').map(Number); return s + (t > 0 && hr > 0 ? 0.551 * t / 60 * Math.max(0, f(xp) - f(xh(hr))) : 0); }, 0);
   }
 
   // ---------- COROS laps ----------
@@ -214,7 +224,7 @@
     const ahr = +a.avg_hr || se.hr, mhr = +a.max_hr || se.maxHr;
     if (ahr) k.push(kpi('Heart rate', n0(ahr), 'bpm', mhr ? 'max ' + mhr + ' · ' + Math.round((ahr - Z.rest) / (Z.max - Z.rest) * 100) + '% of reserve' : ''));
     // Same figure as this day's bar on the fitness line: whole-session average HR, plus the pace lift on fast laps for runs.
-    const xr = ahr > 0 ? Math.max(0, Math.min(1, (ahr - Z.rest) / (Z.max - Z.rest))) : 0, pb = isRun ? paceBoost(r, Z) : 0;
+    const xr = ahr > 0 ? Math.max(0, Math.min(1, (ahr - Z.rest) / (Z.max - Z.rest))) : 0, pb = isRun ? paceBoost(r, Z, det) : 0;
     const hl = ahr > 0 && dur > 0 ? 0.551 * dur / 60 * xr * 0.64 * Math.exp(3.1 * xr) : st ? trimp(st, Z) : null, load = hl ? hl + pb : null; if (load) k.push(kpi('Load', n0(load), '', co['Training Load'] ? 'COROS ' + co['Training Load'] : pb ? 'heart rate + pace on fast laps' : 'heart-rate model'));
     const up = +a.ascent_m || se.asc; if (up && isRun) k.push(kpi('Elevation', n0(up * 3.28084), 'ft', se.desc ? n0(se.desc * 3.28084) + ' ft down' : ''));
     const cad = se.cad || (co['Average Cadence'] ? parseInt(co['Average Cadence']) : 0); if (cad && isRun) k.push(kpi('Cadence', n0(cad), 'spm', co['Average Stride Length'] ? 'stride ' + co['Average Stride Length'] : ''));
