@@ -34,7 +34,7 @@
   const runFor = id => { const base = String(id || '').split('_')[0]; return D('runs').find(r => String(r.id).split('_')[0] === base) || null; };
   let worker = null;
   const decode = bytes => new Promise((res, rej) => {
-    worker = worker || new Worker('js/import-worker.js?v=1796900900');
+    worker = worker || new Worker('js/import-worker.js?v=1796901000');
     const w = worker; const done = e => { const m = e.data; if (m.type === 'done') { w.removeEventListener('message', done); res(m.result); } else if (m.type === 'error') { w.removeEventListener('message', done); rej(new Error(m.message)); } };
     w.addEventListener('message', done); w.postMessage({ type: 'detail', bytes }, [bytes]);
   });
@@ -118,6 +118,12 @@
     if (!st.hr) return null; let L = 0;
     for (let i = 1; i < st.n; i++) { const dt = Math.min(10, st.t[i] - st.t[i - 1]); const hr = st.hr[i]; if (!(hr > 0) || dt <= 0) continue; const x = Math.max(0, Math.min(1, (hr - Z.rest) / (Z.max - Z.rest))); L += 0.551 * (dt / 60) * x * 0.64 * Math.exp(3.1 * x); }
     return L;
+  }
+  // HR lags on short reps: laps at T pace and faster (from the classifier, run row qlaps) are lifted to their pace intensity,
+  // as in the fitness line (calcs.js), so an interval session isn't scored like an easy run.
+  function paceBoost(r, Z) {
+    if (!r || !r.qlaps) return 0; const f = x => x * 0.64 * Math.exp(3.1 * x), xh = hr => Math.max(0, Math.min(1, (hr - Z.rest) / (Z.max - Z.rest)));
+    return String(r.qlaps).split(';').reduce((s, l) => { const [t, hr, xp] = l.split(',').map(Number); return s + (t > 0 && hr > 0 ? 0.551 * t / 60 * Math.max(0, f(xp) - f(xh(hr))) : 0); }, 0);
   }
 
   // ---------- COROS laps ----------
@@ -207,7 +213,9 @@
     if (isRun && mi > 0.1) k.push(kpi('Avg pace', fpace(dur / mi), '/mi', co['Adjusted Pace'] ? 'grade-adjusted ' + fpace(kmPace(co['Adjusted Pace']) * 1.609344) + '/mi' : co['Best Kilometer'] ? 'best km ' + co['Best Kilometer'].replace(' /km', '/km') : ''));
     const ahr = +a.avg_hr || se.hr, mhr = +a.max_hr || se.maxHr;
     if (ahr) k.push(kpi('Heart rate', n0(ahr), 'bpm', mhr ? 'max ' + mhr + ' · ' + Math.round((ahr - Z.rest) / (Z.max - Z.rest) * 100) + '% of reserve' : ''));
-    const load = st ? trimp(st, Z) : null; if (load) k.push(kpi('Load', n0(load), '', co['Training Load'] ? 'COROS ' + co['Training Load'] : 'heart-rate model'));
+    // Same figure as this day's bar on the fitness line: whole-session average HR, plus the pace lift on fast laps for runs.
+    const xr = ahr > 0 ? Math.max(0, Math.min(1, (ahr - Z.rest) / (Z.max - Z.rest))) : 0, pb = isRun ? paceBoost(r, Z) : 0;
+    const hl = ahr > 0 && dur > 0 ? 0.551 * dur / 60 * xr * 0.64 * Math.exp(3.1 * xr) : st ? trimp(st, Z) : null, load = hl ? hl + pb : null; if (load) k.push(kpi('Load', n0(load), '', co['Training Load'] ? 'COROS ' + co['Training Load'] : pb ? 'heart rate + pace on fast laps' : 'heart-rate model'));
     const up = +a.ascent_m || se.asc; if (up && isRun) k.push(kpi('Elevation', n0(up * 3.28084), 'ft', se.desc ? n0(se.desc * 3.28084) + ' ft down' : ''));
     const cad = se.cad || (co['Average Cadence'] ? parseInt(co['Average Cadence']) : 0); if (cad && isRun) k.push(kpi('Cadence', n0(cad), 'spm', co['Average Stride Length'] ? 'stride ' + co['Average Stride Length'] : ''));
     const pw = se.power || (co['Average Power'] ? parseInt(co['Average Power']) : 0); if (pw) k.push(kpi('Power', n0(pw), 'W'));
