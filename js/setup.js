@@ -4,7 +4,7 @@
   const S = () => GriffinStore.settings();
   const tz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { return 'UTC'; } };
   let worker = null, tab = 'data';
-  const wk = () => worker || (worker = new Worker('js/import-worker.js?v=1796900500'));
+  const wk = () => worker || (worker = new Worker('js/import-worker.js?v=1796900600'));
   function run(msg, onProgress) {
     return new Promise((res, rej) => { const w = wk(); w.onmessage = e => { const m = e.data; if (m.type === 'progress') onProgress && onProgress(m); else if (m.type === 'done') { syncUp().finally(() => { window.dispatchEvent(new Event('griffin-data')); res(m.result); }); } else if (m.type === 'error') rej(new Error(m.message)); }; w.postMessage(msg); });
   }
@@ -82,7 +82,9 @@
   // ---------- races ----------
   const PRESET = [['5K', 3.107], ['10K', 6.214], ['10 mi', 10], ['Half', 13.109], ['Marathon', 26.219]];
   function racesPane() {
-    const list = (S().races || []).slice().sort((a, b) => a.date < b.date ? 1 : -1);
+    // Your races list: Settings once saved, else the races dataset (races carried over from the original hub live there).
+    const base = () => Array.isArray(S().races) ? S().races : (((window.dash && dash.data('races')) || {}).data || []).map(r => ({ date: r.date, race: r.race, distance_mi: +r.distance_mi, time_s: +r.time_s, fitness_marker: +r.fitness_marker ? 1 : 0, goal: +r.goal ? 1 : 0 }));
+    const list = base().slice().sort((a, b) => a.date < b.date ? 1 : -1);
     const date = h('input', { type: 'date' }), nm = h('input', { type: 'text', placeholder: 'Brooklyn Half 26' });
     const dist = h('input', { type: 'number', step: '0.001', min: '0.5', placeholder: '13.109' });
     const pre = h('select', { onchange: () => { if (pre.value) dist.value = pre.value; } }, h('option', { value: '', text: 'Distance…' }), ...PRESET.map(([l, v]) => h('option', { value: String(v), text: l })));
@@ -94,11 +96,11 @@
       note('Races calibrate everything: paces, run types (easy, threshold, intervals) and VDOT over time. Tick "all-out" for real efforts; goal races get a build-block breakdown.'),
       h('div', { class: 'gf-grid' }, field('Date', date), field('Name', nm), field('Distance (mi)', h('div', { class: 'gf-row' }, pre, dist)), field('Time', time, 'h:mm:ss or mm:ss')),
       h('div', { class: 'gf-row' }, h('label', { class: 'gf-chk' }, fm, ' All-out effort'), h('label', { class: 'gf-chk' }, goal, ' Goal race (show build block)'),
-        h('button', { class: 'tb-btn primary', type: 'button', text: 'Add race', onclick: () => { const t = toSec(time.value); if (!date.value || !(+dist.value > 0) || !t) { msg.textContent = 'Date, distance and time are required.'; return; } save([...(S().races || []), { date: date.value, race: nm.value.trim() || 'Race', distance_mi: +dist.value, time_s: t, fitness_marker: fm.checked ? 1 : 0, goal: goal.checked ? 1 : 0 }]); } })),
+        h('button', { class: 'tb-btn primary', type: 'button', text: 'Add race', onclick: () => { const t = toSec(time.value); if (!date.value || !(+dist.value > 0) || !t) { msg.textContent = 'Date, distance and time are required.'; return; } save([...base(), { date: date.value, race: nm.value.trim() || 'Race', distance_mi: +dist.value, time_s: t, fitness_marker: fm.checked ? 1 : 0, goal: goal.checked ? 1 : 0 }]); } })),
       msg,
       list.length ? h('div', { class: 'rf-tbl-wrap short' }, h('table', null, h('thead', null, h('tr', null, ...['Date', 'Race', 'Mi', 'Time', 'All-out', 'Goal', ''].map(t => h('th', { text: t })))),
         h('tbody', null, ...list.map(r => h('tr', null, h('td', { text: r.date }), h('td', { text: r.race }), h('td', { text: String(r.distance_mi) }), h('td', { text: hmsS(r.time_s) }), h('td', { text: +r.fitness_marker ? 'Yes' : '' }), h('td', { text: +r.goal ? 'Yes' : '' }),
-          h('td', null, h('button', { class: 'tb-btn', type: 'button', text: 'Remove', onclick: () => save((S().races || []).filter(x => !(x.date === r.date && x.race === r.race))) }))))))) : note('No races yet.'));
+          h('td', null, h('button', { class: 'tb-btn', type: 'button', text: 'Remove', onclick: () => save(base().filter(x => !(x.date === r.date && x.race === r.race))) }))))))) : note('No races yet.'));
   }
 
   // ---------- lifting log ----------
