@@ -1,11 +1,17 @@
 // Derived figures. Each calc reads only its inputs.
 dash.calc('fitness', {
   title: 'Fitness, fatigue and form',
-  inputs: ['activities', 'daily', 'plan'],
-  fn: (activities, daily, plan) => {
+  inputs: ['activities', 'daily', 'plan', 'runs'],
+  fn: (activities, daily, plan, runs) => {
     const ST = window.GriffinStore ? GriffinStore.settings() : {}; const yr = new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10), mx = activities.filter(a => a.date >= yr).map(a => +a.max_hr).filter(v => v > 120 && v < 230).sort((x, y) => x - y);
     const REST = +ST.rest_hr || 50, MAX = +ST.max_hr || (mx.length >= 5 ? mx[mx.length - 2] : 190), K = 0.551, B = 3.1; // K and B fitted to COROS short / long-term load on one runner; HR inputs are per user
-    const trimp = a => { const hr = +a.avg_hr, m = (+a.duration_s || 0) / 60; if (!(hr > 0) || !(m > 0)) return 0; const x = Math.max(0, Math.min(1, (hr - REST) / (MAX - REST))); return K * m * x * 0.64 * Math.exp(B * x); };
+    const f = x => x * 0.64 * Math.exp(B * x), xh = hr => Math.max(0, Math.min(1, (hr - REST) / (MAX - REST)));
+    // Runs: HR lags on short reps, so each quality lap (T pace and faster) is scored at the higher of its HR and its pace
+    // intensity (fraction of VO2 reserve at your VDOT, from the classifier). Steady runs barely change; interval sessions
+    // stop reading as easy days.
+    const base = id => String(id || '').split('_')[0], RQ = new Map((runs || []).filter(r => r.qlaps).map(r => [base(r.id), r.qlaps]));
+    const boost = a => { const q = a.sport === 'running' && RQ.get(base(a.id)); if (!q) return 0; return q.split(';').reduce((s, l) => { const [t, hr, xp] = l.split(',').map(Number); return s + (hr > 0 && t > 0 ? K * t / 60 * Math.max(0, f(xp) - f(xh(hr))) : 0); }, 0); };
+    const trimp = a => { const hr = +a.avg_hr, m = (+a.duration_s || 0) / 60; if (!(hr > 0) || !(m > 0)) return 0; return K * m * f(xh(hr)) + boost(a); };
     const load = new Map(); let first = null, last = null;
     activities.forEach(a => { if (!a.date || !(+a.avg_hr > 0)) return; load.set(a.date, (load.get(a.date) || 0) + trimp(a)); if (!first || a.date < first) first = a.date; if (!last || a.date > last) last = a.date; });
     if (!first) return [];

@@ -74,7 +74,7 @@ export function enrichRaces(list) {
 
 const P0 = { E: 0.75, MMAX: 0.82, M: 0.84, T: 0.92, I: 1.03 };
 const PF = { E: .2, M: .4, T: .6, I: 1.0, R: 1.5 };
-const REP_MAX_S = 120, I_MAX_S = 360;
+const REP_MAX_S = 120, I_MAX_S = 360, M_MIN_MI = 1.95;
 const raceRate = mi => mi < 4 ? 1 : mi < 8 ? .8 : mi < 12 ? .7 : mi < 20 ? .6 : .4;
 const emptyDay = d => ({ date: d, miles: 0, m_mi: 0, t_mi: 0, i_mi: 0, r_mi: 0, lifts: 0, pts: 0, q_pts: 0, race_pts: 0, beats: 0, meters: 0 });
 const SPLIT_NAMES = ['0-5K', '5-10K', '10-15K', '15-20K', '20-25K', '25-30K', '30-35K', '35-40K', '40K-finish'];
@@ -172,7 +172,7 @@ export function classifyRun(v, C, isBest) {
     const joined = [];
     for (let i = 0; i < segs.length;) {
       let x = segs[i];
-      if (x.b === 'M' && x.pct <= P.MMAX && i + 2 < segs.length && segs[i + 1].b === 'E' && segs[i + 1].t < 240 && segs[i + 2].b === 'M' && x.d >= 3 && segs[i + 2].d >= 3) {
+      if (x.b === 'M' && x.pct <= P.MMAX && i + 2 < segs.length && segs[i + 1].b === 'E' && segs[i + 1].t < 240 && segs[i + 2].b === 'M' && x.d >= M_MIN_MI && segs[i + 2].d >= M_MIN_MI) {
         const y = segs[i + 2], tt = x.t + y.t; x = { ...x, hr: (x.hr * x.t + y.hr * y.t) / tt, d: x.d + y.d, t: tt }; re(x); joined.push(x, segs[i + 1]); i += 3; continue;
       }
       joined.push(x); i++;
@@ -187,7 +187,10 @@ export function classifyRun(v, C, isBest) {
       if (x.b === 'I' && x.t >= I_MAX_S && x.pct < iMid) x.b = 'T';
     });
     const hasWork = segs.some(x => ['T', 'I', 'R'].includes(x.b));
-    segs.forEach(x => { if (x.b !== 'M') return; if (x.d >= 4 && mi >= 8 && x.pct <= P.MMAX) return; if (hasWork || x.pct > P.MMAX) { x.b = 'T'; x.slow = 1; } else x.b = 'E'; });
+    // M is decided by pace against VDOT and a minimum length: a steady bout of about 2 mi or more in the M band is M, in any run,
+    // with or without other work. Shorter M-pace bits are E, except ones close to T pace (above MMAX) in a work session,
+    // which are slow T reps.
+    segs.forEach(x => { if (x.b !== 'M') return; if (x.d >= M_MIN_MI) return; if (hasWork && x.pct > P.MMAX) { x.b = 'T'; x.slow = 1; } else x.b = 'E'; });
     const mins = {}, pts = {}; 'MTIR'.split('').forEach(b => { mins[b] = segs.filter(x => x.b === b).reduce((a, x) => a + x.t, 0) / 60; pts[b] = mins[b] * PF[b]; });
     const ok = { T: mins.T >= 12, I: mins.I >= 8, R: mins.R >= 3, M: mins.M > 0 };
     const cand = 'MTIR'.split('').filter(b => ok[b]);
@@ -201,7 +204,10 @@ export function classifyRun(v, C, isBest) {
     }
     let ep = '', eps = '', eh = '', em = '';
     if (typ === 'E' && !tread && mi >= 4 && v.easy) { const pace = v.easy.t / (v.easy.d / MI), hh = v.easy.h / v.easy.t; ep = fp(pace); eps = Math.round(pace); eh = Math.round(hh); em = Math.round((v.easy.d / v.easy.t * 60) / hh * 1000) / 1000; }
-    const run = { id: v.id, date: d, type: typ, miles: mi.toFixed(2), avg_pace: fp(t / mi), avg_pace_s: Math.round(t / mi), avg_hr: hr || '', easy_pace: ep, easy_pace_s: eps, easy_hr: eh, easy_mpb: em, work: work.join('; '), treadmill: tread, vdot: Math.round(V * 10) / 10, vdot_src: VI.src };
+    // Quality laps (T pace and faster) for the load model: seconds, avg HR, and intensity from pace as a fraction of VO2 reserve
+    // (capped at 1.1). HR lags on short reps, so HR alone scored an 800s session at ~60% of COROS while steady runs matched.
+    const ql = isRace ? '' : laps.filter(l => l.pct >= 0.85).map(l => Math.round(l.t) + ',' + Math.round(l.hr || 0) + ',' + Math.min(1.1, (vo2(MI / l.pace * 60) - 3.5) / (V - 3.5)).toFixed(3)).join(';');
+    const run = { id: v.id, date: d, type: typ, miles: mi.toFixed(2), avg_pace: fp(t / mi), avg_pace_s: Math.round(t / mi), avg_hr: hr || '', easy_pace: ep, easy_pace_s: eps, easy_hr: eh, easy_mpb: em, work: work.join('; '), treadmill: tread, vdot: Math.round(V * 10) / 10, vdot_src: VI.src, qlaps: ql };
     o.miles += mi; o.meters += mi * MI; o.beats += hr * t / 60;
     if (typ === 'Race') { const rp = t / 60 * raceRate(mi); o.race_pts += rp; o.pts += rp; }
     else { let wmin = 0, q = 0; if (typ !== 'E') 'MTIR'.split('').forEach(b => { o[b.toLowerCase() + '_mi'] += segs.filter(x => x.b === b).reduce((a, x) => a + x.d, 0); wmin += mins[b]; q += pts[b]; }); o.q_pts += q; o.pts += q + Math.max(0, t / 60 - wmin) * 0.2; }
