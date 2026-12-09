@@ -4,7 +4,7 @@
   const S = () => GriffinStore.settings();
   const tz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { return 'UTC'; } };
   let worker = null, tab = 'data';
-  const wk = () => worker || (worker = new Worker('js/import-worker.js'));
+  const wk = () => worker || (worker = new Worker('js/import-worker.js?v=1796900300'));
   function run(msg, onProgress) {
     return new Promise((res, rej) => { const w = wk(); w.onmessage = e => { const m = e.data; if (m.type === 'progress') onProgress && onProgress(m); else if (m.type === 'done') { syncUp().finally(() => { window.dispatchEvent(new Event('griffin-data')); res(m.result); }); } else if (m.type === 'error') rej(new Error(m.message)); }; w.postMessage(msg); });
   }
@@ -74,7 +74,7 @@
     const ln = h('textarea', { rows: 3, placeholder: 'e.g. 6-8 reps then add load, 3 working sets.' }); ln.value = s.lift_notes || '';
     const msg = note('');
     return h('div', { class: 'gf-pane' },
-      h('div', { class: 'gf-grid' }, field('Name', name), field('Resting HR', rest, 'Used for the load model'), field('Max HR', max, 'Blank = estimated from your data'), field('Fallback VDOT', vd, 'Only used until you add a race'), field('Bodyweight (lb)', bw, 'Only used when there is no weight from COROS or your food log')),
+      h('div', { class: 'gf-grid' }, field('Name', name), field('Resting HR', rest, 'Used for the load model'), field('Max HR', max, 'Blank = estimated from your data'), field('Fallback VDOT', vd, 'Only used before Griffin has any races or runs; after that VDOT comes from your races and workouts'), field('Bodyweight (lb)', bw, 'Only used when there is no weight from COROS or your food log')),
       field('Notes for the coach', cn, 'Goals, schedule, rules. The planner and coach read this.'), field('Lifting notes', ln),
       h('div', { class: 'cal-acts' }, h('button', { class: 'tb-btn primary', type: 'button', text: 'Save', onclick: async () => { GriffinStore.saveSettings({ name: name.value.trim(), rest_hr: +rest.value || null, max_hr: +max.value || null, vdot: +vd.value || null, bw_lb: +bw.value || null, coach_notes: cn.value.trim(), lift_notes: ln.value.trim() }); msg.textContent = 'Saved. Rebuilding…'; await rebuild(); msg.textContent = 'Saved.'; } })), msg);
   }
