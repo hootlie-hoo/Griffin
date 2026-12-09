@@ -201,10 +201,10 @@
   // Runs are classified from their laps with the same rules as a watch-file import (VDOT bands, Daniels points),
   // so an interval day reads as intervals even though warm-up, jogs and cool-down pull the average pace down.
   const PROV = 'Provisional';
-  const CLS_V = 4;
+  const CLS_V = 5, HIST_V = 4, QL_V = '1'; // HIST_V: history pass version (unchanged since 4, so a finished or half-done pass isn't restarted)
   let wk = null;
   const classify = (items, history, maxHr) => new Promise((res, rej) => {
-    wk = wk || new Worker('js/import-worker.js?v=1796901000'); const w = wk;
+    wk = wk || new Worker('js/import-worker.js?v=1796901200'); const w = wk;
     const done = e => { const m = e.data; if (m.type === 'done') { w.removeEventListener('message', done); res(m.result); } else if (m.type === 'error') { w.removeEventListener('message', done); rej(new Error(m.message)); } };
     w.addEventListener('message', done); w.postMessage({ type: 'classify', items, history: history || [], maxHr: maxHr || null, settings: GriffinStore.settings() });
   });
@@ -271,10 +271,13 @@
         const kN = kid(rN), repsN = repsOf(kN);
         if (rK && rK !== rN) {
           const kK = kid(rK);
-          if (!+rK.type_manual && +rN.vdot > 0 && !(+rK.vdot > 0)) {
+          if (+rN.vdot > 0 && (!(+rK.vdot > 0) || (rN.qlaps && !rK.qlaps))) {
+            // Take the lap classification (laps, reps, VDOT, fast laps for Load). A type you set by hand stays.
+            const man = +rK.type_manual ? rK.type : null;
             const o = contrib(rK, repsOf(kK)); for (const k in o) bump(rK.date, k, -o[k]); delReps(kK);
             for (const k in rN) if (k !== 'id' && k !== 'type_manual') rK[k] = rN[k];
-            repsN.forEach((p, q) => { p.run_id = rK.id; p.rep_id = rK.id + '_' + q; });
+            if (man) rK.type = man;
+            repsN.forEach((p, q) => { p.run_id = rK.id; p.rep_id = rK.id + '_' + q; if (man) p.session = man; });
           } else { const o = contrib(rN, repsN); for (const k in o) bump(rN.date, k, -o[k]); delReps(kN); }
           runs.splice(runs.indexOf(rN), 1); runOf.delete(kN);
         } else if (!rK) { rN.id = K.id; repsN.forEach((p, q) => { p.run_id = K.id; p.rep_id = K.id + '_' + q; }); runOf.delete(kN); runOf.set(kid(K), rN); }
@@ -295,7 +298,10 @@
     const reCls = (+GriffinStore.settings().cls_v || 0) < CLS_V;
     const reFrom = new Date(Date.parse(today + 'T00:00:00Z') - 42 * 864e5).toISOString().slice(0, 10);
     // Runs whose type you set by hand are re-classified lap by lap too (their laps and miles were stuck on the old bands); your label stays.
-    const prov = runs.filter(r => isProv(r) || (reCls && r.date >= reFrom));
+    // Load needs each run's fast laps (qlaps, from the classifier). A run in the last 6 weeks that was never scored from its
+    // laps (hand-typed type, merged duplicate, a refresh cut short) is re-pulled on every refresh until it is: no done-flag to go stale.
+    const needQl = r => r.date >= reFrom && +r.miles > 0 && r.type !== 'Race' && r.ql_v !== QL_V;
+    const prov = runs.filter(r => isProv(r) || (reCls && r.date >= reFrom) || needQl(r));
     const fromD = [lastD, ...prov.map(r => r.date)].reduce((m, d) => d < m ? d : m);
     const from = new Date(Date.parse(fromD + 'T00:00:00Z') - 864e5).toISOString().slice(0, 10);
     let recs; try { recs = parseRecords(txt(await call('querySportRecords', { startDate: ymd(from), endDate: ymd(today), limit: 100 }))); } catch (e) { return { ok: false, message: err(e) }; }
@@ -352,7 +358,7 @@
         // A firm run already counted everything on its day: take its old totals off before adding the new ones.
         if (firmWas) { const o = oldAdd(was, wasReps); for (const k in o) bump(was.date, k, -o[k]); }
         if (x) {
-          const row = { ...blankRun }; for (const k in x.run) row[k] = x.run[k] == null ? '' : String(x.run[k]); row.id = was ? was.id : id;
+          const row = { ...blankRun }; for (const k in x.run) row[k] = x.run[k] == null ? '' : String(x.run[k]); row.id = was ? was.id : id; row.ql_v = QL_V;
           if (was && +was.type_manual) { row.type = was.type; row.type_manual = '1'; x.reps.forEach(p => { p.session = was.type; }); }
           runs.push(row);
           x.reps.forEach((p, q) => { const o = {}; for (const k in p) o[k] = p[k] == null ? '' : String(p[k]); o.run_id = row.id; o.rep_id = row.id + '_' + q; reps.push(o); });
@@ -369,26 +375,29 @@
     };
     const todo = [...fresh.filter(r => r.sport === 'running' && +r.miles > 0), ...redo];
     const res = todo.length ? await reclass(todo) : { firm: 0, soft: 0, names: [], got: 0 };
+    // Save before the history pass, and only then mark the re-classify done: a refresh cut short (page reload, tab closed)
+    // must not record the 6-week re-classify as finished when its results were never written.
+    if (fresh.length || res.firm || res.soft || fixed) await save();
     if (reCls && (!redo.length || res.got)) GriffinStore.saveSettings({ cls_v: CLS_V });
     // History: once per classifier version, re-pull laps for every older run, a month at a time going back, each judged at the
     // VDOT you had on that date. Resumes where it left off if a refresh runs out of time or COROS errors.
     let hp = null;
     { const S = GriffinStore.settings(), first = runs.reduce((m, r) => r.date && r.date < m ? r.date : m, reFrom);
-      let upto = +S.cls_hist_v === CLS_V && S.cls_hist ? S.cls_hist : reFrom, n = 0, err0 = null;
+      let upto = +S.cls_hist_v === HIST_V && S.cls_hist ? S.cls_hist : reFrom, n = 0, err0 = null;
       const until = Date.now() + 150000, back = (d, k) => new Date(Date.parse(d + 'T00:00:00Z') - k * 864e5).toISOString().slice(0, 10);
       while (upto > first && Date.now() < until) {
         let span = 31, rs;
         try { for (;;) { rs = parseRecords(txt(await call('querySportRecords', { startDate: ymd(back(upto, span)), endDate: ymd(back(upto, 1)), limit: 100 }))); if (rs.length < 100 || span <= 4) break; span = Math.ceil(span / 2); } }
         catch (e) { err0 = e; break; }
         const td = rs.filter(r => r.sport === 'running' && +r.miles > 0 && (w => w && !isProv(w))(runFor(r)));
-        if (td.length) n += (await reclass(td)).firm;
+        let k = 0; if (td.length) { k = (await reclass(td)).firm; n += k; }
         upto = back(upto, span);
+        // Write each month as it finishes, then move the bookmark, so an interrupted pass resumes without losing work.
+        if (k) await save(); GriffinStore.saveSettings({ cls_hist_v: HIST_V, cls_hist: upto });
       }
       if (n || upto !== S.cls_hist || err0) hp = { n, upto, done: upto <= first, err: err0 };
     }
-    if (!fresh.length && !res.firm && !res.soft && !fixed && !(hp && (hp.n || hp.err))) { if (hp) GriffinStore.saveSettings({ cls_hist_v: CLS_V, cls_hist: hp.upto }); return { ok: true, message: 'Up to date. Nothing new on COROS since ' + fmtD(lastD, '%-d %b') + '.' }; }
-    await save();
-    if (hp) GriffinStore.saveSettings({ cls_hist_v: CLS_V, cls_hist: hp.upto });
+    if (!fresh.length && !res.firm && !res.soft && !fixed && !(hp && (hp.n || hp.err))) { return { ok: true, message: 'Up to date. Nothing new on COROS since ' + fmtD(lastD, '%-d %b') + '.' }; }
     const { firm, soft, names } = res;
     const parts = fixed ? ['Removed ' + fixed + ' duplicate session' + (fixed === 1 ? '' : 's')] : [];
     if (fresh.length) parts.push('Added ' + fresh.length + ' new activit' + (fresh.length === 1 ? 'y' : 'ies') + ' from COROS');
