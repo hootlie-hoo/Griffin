@@ -311,3 +311,13 @@
 .lbx-mode.added{color:var(--color-fg);font-weight:500}
 @media (max-width:900px){.lbx-lib{max-height:14rem}}
 @media (max-width:640px){.lbx .rp-main{padding-bottom:72px}.ll-card{padding-bottom:72px}}
+/* lift history import review */
+.li-opts{display:grid;gap:6px;margin:8px 0}
+.li-t tr.warn td:nth-child(2) b{color:var(--color-warn)}
+.li-t tr.warn .li-pick{border-color:var(--color-warn)}
+.li-t tr.bad .li-pick{border-color:var(--color-bad);color:var(--color-bad)}
+.li-t tr.off td{opacity:.5}
+.li-pick{text-align:left;white-space:normal;max-width:100%}
+.li-apps{margin:6px 0 0;padding-left:18px;font-size:12.5px;color:var(--color-fg-muted)}
+.li-apps li{margin:2px 0}
+.cal-sheet .li-row{flex-direction:row;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px;color:var(--color-fg)}

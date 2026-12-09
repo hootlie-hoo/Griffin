@@ -120,4 +120,12 @@ ALIAS = {
     'push-ups-close-triceps-position': ['diamond push up', 'close grip push up'],
     'dips-triceps-version': ['tricep dips', 'parallel bar dips'],
     'inverted-row': ['australian pull up', 'bodyweight row'],
+    # names other apps export (Hevy, Strong, FitNotes), for the lift history import
+    'incline-dumbbell-press': ['incline bench press', 'incline dumbbell bench press'],
+    'barbell-curl': ['barbell bicep curl', 'barbell biceps curl'],
+    'lying-triceps-press': ['skullcrusher', 'skull crusher', 'lying triceps extension'],
+    'one-arm-dumbbell-row': ['single arm row', 'single arm dumbbell row', 'one arm row'],
+    'crunches': ['crunch'],
+    'assisted-pull-up-machine': ['assisted pull up', 'assisted pull-up'],
+    'leverage-chest-press': ['iso-lateral chest press', 'chest press machine'],
 }

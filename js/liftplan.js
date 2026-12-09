@@ -52,6 +52,25 @@
     return list.map(x => [x, score(x, q) + (f.muscle && x.pri.includes(f.muscle) ? 0.5 : 0)]).filter(([, s]) => !q.length || s > 0).sort((a, b) => b[1] - a[1] || a[0].name.localeCompare(b[0].name)).map(r => r[0]);
   }
   const best = text => search(text)[0] || null;
+  // Import matching: the best library entry for a name from another app, and whether to trust it without a look.
+  // Hevy and Strong put the equipment in brackets ("Hammer Curl (Dumbbell)"): match the name, then prefer that equipment.
+  const EQH = [[/smith/, 'machine', 1], [/trap|hex/, 'barbell', 1], [/barbell|olympic/, 'barbell'], [/dumbbell/, 'dumbbell'], [/kettlebell/, 'kettlebells'], [/cable/, 'cable'], [/machine|plate|lever/, 'machine'], [/band/, 'bands'], [/ez ?bar|e-z/, 'e-z curl bar'], [/body ?weight/, 'body only'], [/ring/, 'rings']];
+  function matchOne(text, hint) {
+    const q = norm(text); if (!q.length) return { x: null, sure: false };
+    const fit = y => { let e = Infinity; [tok(y), ...(y.mine ? [] : atok(y))].forEach(t => { if (q.every(w => t.includes(w))) e = Math.min(e, t.length - q.length); }); return e; }; // extra words when every word matched
+    const r = [...EX.values()].map(y => [y, score(y, q)]).filter(([, v]) => v > 0).map(([y, v]) => [y, v + (hint ? (y.eq === hint ? 1.5 : -0.5) : 0)]).sort((a, b) => b[1] - a[1]);
+    if (!r.length) return { x: null, sure: false };
+    const x = r[0][0], e1 = fit(x), rival = r.slice(1).find(([y]) => !hint || y.eq === hint), e2 = rival ? fit(rival[0]) : Infinity;
+    // sure: every word matched, the equipment fits, and the pick is exact, a common lift, or tighter than the runner-up (kb press could be floor, seated or Arnold)
+    return { x, sure: e1 <= 3 && (!hint || x.eq === hint) && (e1 === 0 || COMMON.has(x.id) || e2 > e1) };
+  }
+  function matchName(text) {
+    const t = String(text || '').trim(); const pm = t.match(/^(.*?)\s*\(([^)]*)\)\s*$/);
+    const e = pm && EQH.find(([re]) => re.test(pm[2].toLowerCase()));
+    if (!e) return matchOne(t);
+    const a = matchOne(e[2] ? pm[1] + ' ' + pm[2] : pm[1], e[1]); if (a.sure) return a;
+    const b = matchOne(t); return b.sure ? b : a.x ? a : b;
+  }
 
   // ---------- shorthand parser ----------
   // Blocks split on "then", "superset" (typos allowed), "ss", ";" or new lines. Items inside a block split on , / + "and".
@@ -768,5 +787,5 @@
   // Calendar hooks: lift plans open here; day summaries for the activity popup.
   function daySummary(date) { return sessions().filter(p => p.date === date && p.L.blocks.length).map(p => ({ title: p.title, lines: p.L.blocks.map((b, bi) => (b.label || L_(bi, p.L.blocks)) + ': ' + b.items.map(it => { const x = ex(it.ex); const lg = +p.lift_done && it.log && it.log.length ? it.log.map(s => s.r).join('/') : (it.sets + '×' + (it.reps || '?')); return x.name + ' ' + lg + (it.load ? ' @ ' + it.load : ''); }).join(' + ')), done: !!+p.lift_done })); }
   window.RFLiftPlan = { isBW, lbOf, toLoad, numIn, parseLogLine, parseRunning, dateLine, edit, log: logSession, parse, search, ex, daySummary, asText, muscleSets, MNAME, flat, parseLift,
-    _: { parseRunning, reviewLog: (text, date) => { logState = { date: date || today(), sid: '', text: String(text || '') }; saveRunning(); }, ex, MNAME, legacyId, legItems, best, EX, GROUPS, EQN, MUS, today, addDays, n1, newId, wPath, write, sessions, templates, clean, estMin, repNum, loadNum, lastFor, lastTxt, chipsFor, syncUserLib, letter, L_, ownForm, modal, sheet, open, close, renderPlan, renderLog: () => renderLog(), uses: () => useCount, setUses: m => { useCount = m; }, facts: () => { const D = dash.data('lift_sets'); return D && D.status === 'ok' ? D.data : []; }, commitRunning: (S, st) => commitRunning(S, st) } };
+    _: { parseRunning, matchName, picker, reviewLog: (text, date) => { logState = { date: date || today(), sid: '', text: String(text || '') }; saveRunning(); }, ex, MNAME, legacyId, legItems, best, EX, GROUPS, EQN, MUS, today, addDays, n1, newId, wPath, write, sessions, templates, clean, estMin, repNum, loadNum, lastFor, lastTxt, chipsFor, syncUserLib, letter, L_, ownForm, modal, sheet, open, close, renderPlan, renderLog: () => renderLog(), uses: () => useCount, setUses: m => { useCount = m; }, facts: () => { const D = dash.data('lift_sets'); return D && D.status === 'ok' ? D.data : []; }, commitRunning: (S, st) => commitRunning(S, st) } };
 })();
