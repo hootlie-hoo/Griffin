@@ -3,8 +3,8 @@ dash.calc('fitness', {
   title: 'Fitness, fatigue and form',
   inputs: ['activities', 'daily', 'plan'],
   fn: (activities, daily, plan) => {
-    const ST = window.GriffinStore ? GriffinStore.settings() : {}; const mx = activities.map(a => +a.max_hr).filter(v => v > 100).sort((x, y) => x - y);
-    const REST = +ST.rest_hr || 50, MAX = +ST.max_hr || (mx.length ? mx[Math.floor(mx.length * 0.995)] : 190), K = 0.551, B = 3.1; // K and B fitted to COROS short / long-term load on one runner; HR inputs are per user
+    const ST = window.GriffinStore ? GriffinStore.settings() : {}; const yr = new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10), mx = activities.filter(a => a.date >= yr).map(a => +a.max_hr).filter(v => v > 120 && v < 230).sort((x, y) => x - y);
+    const REST = +ST.rest_hr || 50, MAX = +ST.max_hr || (mx.length >= 5 ? mx[mx.length - 2] : 190), K = 0.551, B = 3.1; // K and B fitted to COROS short / long-term load on one runner; HR inputs are per user
     const trimp = a => { const hr = +a.avg_hr, m = (+a.duration_s || 0) / 60; if (!(hr > 0) || !(m > 0)) return 0; const x = Math.max(0, Math.min(1, (hr - REST) / (MAX - REST))); return K * m * x * 0.64 * Math.exp(B * x); };
     const load = new Map(); let first = null, last = null;
     activities.forEach(a => { if (!a.date || !(+a.avg_hr > 0)) return; load.set(a.date, (load.get(a.date) || 0) + trimp(a)); if (!first || a.date < first) first = a.date; if (!last || a.date > last) last = a.date; });
@@ -22,7 +22,7 @@ dash.calc('fitness', {
     let ctl = 0, atl = 0; const out = [];
     for (let t = Date.parse(first + 'T00:00:00Z'), e = Date.parse(end + 'T00:00:00Z'); t <= e; t += 864e5) {
       const d = new Date(t).toISOString().slice(0, 10); const proj = d > last; const l = proj ? (pl.get(d) || 0) : (load.get(d) || 0);
-      const tsb = ctl - atl; ctl += (l - ctl) * kc; atl += (l - atl) * ka;
+      ctl += (l - ctl) * kc; atl += (l - atl) * ka; const tsb = ctl - atl; // end-of-day: includes that day's activities
       out.push({ date: d, load: +l.toFixed(1), ctl: +ctl.toFixed(1), atl: +atl.toFixed(1), tsb: +tsb.toFixed(1), projected: proj ? 1 : 0 });
     }
     return out;

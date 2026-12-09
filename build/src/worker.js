@@ -8,9 +8,12 @@ const get = k => idb().then(db => new Promise((res, rej) => { const q = db.trans
 const put = (k, v) => idb().then(db => new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = res; t.onerror = () => rej(t.error); }));
 const str = rows => rows.map(r => { const o = {}; for (const k in r) o[k] = r[k] == null ? '' : String(r[k]); return o; });
 
+// Races: your Settings list once you have one (even empty), else the races dataset (e.g. carried over from the original hub).
+const racesOf = async s => Array.isArray((s || {}).races) ? s.races : ((await get('ds:races')) || []);
+
 async function rebuild(settings) {
   const acts = (await get('raw:acts')) || [], runsRaw = (await get('raw:runs')) || [];
-  const out = buildAll({ acts, runsRaw, races: settings.races || [], settings });
+  const out = buildAll({ acts, runsRaw, races: await racesOf(settings), settings });
   // No watch files on this device (data came from the cloud or COROS refresh): rebuilding would replace your runs with
   // nothing and sync that up. Only refresh the races list.
   if (!runsRaw.length) { await put('ds:races', str(out.races)); return { activities: 0, runs: 0, races: out.races.length, from: null, to: null, skipped: 'no watch files on this device' }; }
@@ -42,7 +45,7 @@ onmessage = async e => {
   try {
     if (m.type === 'import') postMessage({ type: 'done', result: await importFiles(m.files, m.tz, m.settings) });
     else if (m.type === 'detail') postMessage({ type: 'done', result: parseDetail(new Uint8Array(m.bytes)) });
-    else if (m.type === 'classify') { const C = classCtx(m.settings, (m.settings || {}).races || [], m.history || [], m.maxHr || null); postMessage({ type: 'done', result: (m.items || []).map(v => { const rr = C.raceFor(v.date); return classifyRun(v, C, !!rr && Math.abs(v.meters / 1609.344 - rr.distance_mi) < Math.max(0.6, 0.2 * rr.distance_mi)); }) }); }
+    else if (m.type === 'classify') { const C = classCtx(m.settings, await racesOf(m.settings), m.history || [], m.maxHr || null); postMessage({ type: 'done', result: (m.items || []).map(v => { const rr = C.raceFor(v.date); return classifyRun(v, C, !!rr && Math.abs(v.meters / 1609.344 - rr.distance_mi) < Math.max(0.6, 0.2 * rr.distance_mi)); }) }); }
     else if (m.type === 'build') postMessage({ type: 'done', result: await rebuild(m.settings) });
   } catch (err) { postMessage({ type: 'error', message: String(err && err.message || err) }); }
 };

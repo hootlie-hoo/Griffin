@@ -201,10 +201,10 @@
   // Runs are classified from their laps with the same rules as a watch-file import (VDOT bands, Daniels points),
   // so an interval day reads as intervals even though warm-up, jogs and cool-down pull the average pace down.
   const PROV = 'Provisional';
-  const CLS_V = 2;
+  const CLS_V = 3;
   let wk = null;
   const classify = (items, history, maxHr) => new Promise((res, rej) => {
-    wk = wk || new Worker('js/import-worker.js?v=1796900400'); const w = wk;
+    wk = wk || new Worker('js/import-worker.js?v=1796900700'); const w = wk;
     const done = e => { const m = e.data; if (m.type === 'done') { w.removeEventListener('message', done); res(m.result); } else if (m.type === 'error') { w.removeEventListener('message', done); rej(new Error(m.message)); } };
     w.addEventListener('message', done); w.postMessage({ type: 'classify', items, history: history || [], maxHr: maxHr || null, settings: GriffinStore.settings() });
   });
@@ -291,10 +291,11 @@
     const today = P().todayISO(); const lastD = acts.reduce((m, a) => a.date > m ? a.date : m, '') || new Date(Date.parse(today + 'T00:00:00Z') - 60 * 864e5).toISOString().slice(0, 10);
     const runs = (await GriffinStore.get('ds:runs')) || [], reps = (await GriffinStore.get('ds:reps')) || [], daily = (await GriffinStore.get('ds:daily')) || [];
     const isProv = r => /^(From COROS refresh, provisional|Provisional)/.test(r.work || '') && !+r.type_manual;
-    // Classifier v2 (VDOT training floor, rep-length rule): once, re-pull laps for the last 6 weeks of runs you haven't set by hand.
+    // Classifier v3 (races from your races list, max HR from the last year): once, re-pull laps for the last 6 weeks.
     const reCls = (+GriffinStore.settings().cls_v || 0) < CLS_V;
     const reFrom = new Date(Date.parse(today + 'T00:00:00Z') - 42 * 864e5).toISOString().slice(0, 10);
-    const prov = runs.filter(r => isProv(r) || (reCls && !+r.type_manual && r.date >= reFrom));
+    // Runs whose type you set by hand are re-classified lap by lap too (their laps and miles were stuck on the old bands); your label stays.
+    const prov = runs.filter(r => isProv(r) || (reCls && r.date >= reFrom));
     const fromD = [lastD, ...prov.map(r => r.date)].reduce((m, d) => d < m ? d : m);
     const from = new Date(Date.parse(fromD + 'T00:00:00Z') - 864e5).toISOString().slice(0, 10);
     let recs; try { recs = parseRecords(txt(await call('querySportRecords', { startDate: ymd(from), endDate: ymd(today), limit: 100 }))); } catch (e) { return { ok: false, message: err(e) }; }
@@ -328,8 +329,9 @@
       (repsBy.get(String(r.id).split('_')[0]) || []).forEach(p => { const ps = +p.pace_s, t = (+p.dist_mi || 0) * ps; if (ps > 0 && +p.hr > 0 && t >= 180) hrp.push([MPS / ps * 60, +p.hr, t]); });
       return { date: r.date, meters: +r.miles * MPS, t: +r.miles * +r.avg_pace_s, tread: +r.treadmill ? 1 : 0, hrp };
     });
-    const st = GriffinStore.settings(), mxs = acts.map(a => +a.max_hr).filter(v => v > 120 && v < 230).sort((x, y) => x - y);
-    const maxHr = +st.max_hr > 120 ? +st.max_hr : mxs.length >= 5 ? mxs[Math.floor(mxs.length * 0.995)] : null;
+    const yr = new Date(Date.parse(today + 'T00:00:00Z') - 365 * 864e5).toISOString().slice(0, 10);
+    const st = GriffinStore.settings(), mxs = acts.filter(a => a.date >= yr).map(a => +a.max_hr).filter(v => v > 120 && v < 230).sort((x, y) => x - y);
+    const maxHr = +st.max_hr > 120 ? +st.max_hr : mxs.length >= 5 ? mxs[mxs.length - 2] : null; // second-highest: skips one strap spike
     if (okRaw.length) { try { out = await classify(okRaw, hist, maxHr); } catch (e) { console.warn('classify', e); } }
     const byId = new Map(); okRaw.forEach((v, i) => { if (out[i]) byId.set(v.id, out[i]); });
     if (reCls && (!redo.length || byId.size)) GriffinStore.saveSettings({ cls_v: CLS_V });
@@ -344,7 +346,9 @@
       // A firm run already counted everything on its day: take its old totals off before adding the new ones.
       if (firmWas) { const o = oldAdd(was, wasReps); for (const k in o) bump(was.date, k, -o[k]); }
       if (x) {
-        const row = { ...blankRun }; for (const k in x.run) row[k] = x.run[k] == null ? '' : String(x.run[k]); row.id = was ? was.id : id; runs.push(row);
+        const row = { ...blankRun }; for (const k in x.run) row[k] = x.run[k] == null ? '' : String(x.run[k]); row.id = was ? was.id : id;
+        if (was && +was.type_manual) { row.type = was.type; row.type_manual = '1'; x.reps.forEach(p => { p.session = was.type; }); }
+        runs.push(row);
         x.reps.forEach((p, q) => { const o = {}; for (const k in p) o[k] = p[k] == null ? '' : String(p[k]); o.run_id = row.id; o.rep_id = row.id + '_' + q; reps.push(o); });
         // A provisional row already counted its miles and meters; add the rest.
         for (const k in x.add) if (!(was && !firmWas && (k === 'miles' || k === 'meters'))) bump(x.date, k, x.add[k]);
