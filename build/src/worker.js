@@ -45,7 +45,7 @@ onmessage = async e => {
   try {
     if (m.type === 'import') postMessage({ type: 'done', result: await importFiles(m.files, m.tz, m.settings) });
     else if (m.type === 'detail') postMessage({ type: 'done', result: parseDetail(new Uint8Array(m.bytes)) });
-    else if (m.type === 'classify') { const C = classCtx(m.settings, await racesOf(m.settings), m.history || [], m.maxHr || null); postMessage({ type: 'done', result: (m.items || []).map(v => { const rr = C.raceFor(v.date); return classifyRun(v, C, !!rr && Math.abs(v.meters / 1609.344 - rr.distance_mi) < Math.max(0.6, 0.2 * rr.distance_mi)); }) }); }
+    else if (m.type === 'classify') { const C = classCtx(m.settings, await racesOf(m.settings), m.history || [], m.maxHr || null); postMessage({ type: 'done', result: (m.items || []).map(v => { const rr = C.raceFor(v.date); return classifyRun(v, C, v.race != null ? !!v.race : !!rr && Math.abs(v.meters / 1609.344 - rr.distance_mi) < Math.max(0.6, 0.2 * rr.distance_mi)); }) }); }
     else if (m.type === 'build') postMessage({ type: 'done', result: await rebuild(m.settings) });
   } catch (err) { postMessage({ type: 'error', message: String(err && err.message || err) }); }
 };
