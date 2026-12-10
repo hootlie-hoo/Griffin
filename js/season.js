@@ -258,13 +258,12 @@
   }
   const openBlock = id => { view = 'blocks'; openId = id; draw(); const el = document.getElementById('ss-' + id); if (el) setTimeout(() => el.scrollIntoView({ block: 'start' }), 30); };
 
-  // The plan's VDOT curve and where you are today: one horizontal line at your current training estimate (js/vdot-model.js),
-  // else the VDOT in use. Green lights, races-vs-training and the marathon-equivalent line live elsewhere on the page.
+  // The plan's VDOT curve and where you are today: one horizontal line at the VDOT in use (what your paces are set from). Green lights, races-vs-training and the marathon-equivalent line live elsewhere on the page.
   function vdotChart(E, el) {
     const P = E.P, Wd = el.clientWidth || 700, Hh = 320, narrow = Wd < 520;
     const L = narrow ? 30 : 44, Rt = narrow ? 14 : 24, Tp = 30, Bm = narrow ? 24 : 30, iw = Wd - L - Rt, ih = Hh - Tp - Bm;
     const t0 = T(P.start), t1 = T(P.goal.date), span = Math.max(1, t1 - t0), nw = span / (7 * D8);
-    const est = window.GriffinVdot ? GriffinVdot.now() : null, you = est ? est.v : E.inUse, youLab = est ? 'training estimate' : 'VDOT in use';
+    const you = E.inUse, youLab = 'VDOT in use';
     const vals = P.curve.map(c => c[1]).concat([E.needV]).concat(you ? [you] : []);
     const lo = Math.floor(Math.min(...vals) - 1), hi = Math.ceil(Math.max(...vals) + 1);
     const x = d => L + (T(d) - t0) / span * iw, y = v => Tp + (1 - (v - lo) / (hi - lo)) * ih;
@@ -327,7 +326,7 @@
     out.push(sec(null, todayView(E), proposalCard(E), ...reevalCards(E)));
     out.push(sec('Season', small(G.name + ', ' + fmt(G.date) + (G.date_note ? ' (' + G.date_note + ')' : '') + ', ' + wksLeft + ' wks out. Goal pace ' + fp(gp) + '/mi; the ' + P.scale.name + ' that says goal is ' + hms(E.needS) + ' (VDOT ' + n1(E.needV) + '). Today: ' + (E.raced ? n1(+E.raced.vdot) + ' raced' : '—') + (E.est ? ', ' + n1(+E.est.vdot) + ' estimated' : '') + '.'),
       svgBox('ss-fig-v', box => vdotChart(E, box)),
-      small('Black line: planned ' + P.scale.name + ' VDOT. Dashed: the VDOT that says goal. Red line: you today, from the training estimate (heart rate against pace on your runs over the last 6 weeks, matched to your races; set it up under Trends), or the VDOT in use when there isn\'t enough data. Tap a band to open that block.'),
+      small('Black line: planned ' + P.scale.name + ' VDOT. Dashed: the VDOT that says goal. Red line: you today, the VDOT in use (what your paces are set from). Tap a band to open that block.'),
       h('h2', { class: 'ss-h2s', text: 'Weekly and cumulative miles' }),
       (() => { let info = h('span'); const box = svgBox('ss-fig-m', b => { const r = milesChart(E, b); info.textContent = 'Plan ~' + (Math.round(r.plan / 10) * 10).toLocaleString('en-US') + ' mi, peak week ~' + r.peak + ' mi. Run so far ' + Math.round(r.actual).toLocaleString('en-US') + ' mi.'; return r; }); return h('div', null, box, h('p', { class: 'ss-small' }, 'Grey bars: planned miles (lighter = estimate); green: green-light weeks. Red bars: what you ran, including the 8 weeks before the plan. Dashed line: planned running total from 1 January; solid: yours. ', info)); })()));
     out.push(h('section', { class: 'ss-band ss-card-bg' }, h('div', { class: 'ss-wrap' }, h('h2', { text: 'Week by week' }), small('Each tile is a training week, labelled with its Monday and showing miles run / planned. Red outline: race week. Green square: green-light week. Ringed: this week.'), calendar(E))));
