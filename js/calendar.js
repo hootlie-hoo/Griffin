@@ -523,7 +523,7 @@
     }).on('pointerleave', () => { tip.hidden = true; cross.style('display', 'none'); });
   }
 
-  window.Plan = { openEditor, paces, totals, stepText, rowFor, parseSteps, autoTitle, newId, wPath, write, todayISO, stepCalc };
+  window.Plan = { openEditor, paces, totals, stepText, rowFor, parseSteps, autoTitle, newId, wPath, write, todayISO, stepCalc, calRange: () => ({ view, anchor, ...range() }), sheet, showModal, closeModal, forgetOnCoros };
   const on = (id, ev, fn) => { const e = $(id); if (e) e.addEventListener(ev, fn); };
   on('cal-prev', 'click', () => { anchor = view === 'week' ? addDays(anchor, -7) : shiftMonth(anchor, -1); renderCal(); });
   on('cal-next', 'click', () => { anchor = view === 'week' ? addDays(anchor, 7) : shiftMonth(anchor, 1); renderCal(); });
