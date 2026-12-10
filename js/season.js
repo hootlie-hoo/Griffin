@@ -474,23 +474,29 @@
   }
 
   let refBand = 'T';
+  const refMore = {}; // which Reference tables are expanded to +/-10 (per table, kept across redraws)
   function paceChart(E) {
-    const V = E.inUse, mid = V ? Math.round(V) : 53, rows = []; for (let v = mid + 10; v >= mid - 10; v--) rows.push(v);
+    const V = E.inUse, mid = V ? Math.round(V) : 53;
+    const rowsFor = id => { const k = refMore[id] ? 10 : 5, out = []; for (let v = mid + k; v >= mid - k; v--) out.push(v); return out; };
+    const more = id => h('button', { type: 'button', class: 'ss-btn ss-more', 'aria-expanded': String(!!refMore[id]), text: refMore[id] ? 'Show less' : 'Show more (±10)', onclick: () => { refMore[id] = !refMore[id]; draw(); } });
     const BANDS = { E: ['Easy', v => paceAt(v, 0.70)], M: ['Marathon', mPace], T: ['Threshold', v => paceAt(v, 0.88)], I: ['Interval', v => paceAt(v, 0.975)], R: ['Repetition', v => paceAt(v, 1.10)] };
+    const RACES = [['1 mi', MI_M], ['5K', 5000], ['10K', 10000], ['15K', 15000], ['Half', 21097.5], ['Marathon', 42195]];
     const SEG = [['200 m', 200], ['300 m', 300], ['400 m', 400], ['600 m', 600], ['800 m', 800], ['1K', 1000], ['1200 m', 1200], ['1 mi', MI_M]];
     const t = s => s < 60 ? String(Math.round(s)) : fp(s);
     const rowCls = v => 'ss-pcr' + (V && Math.round(V) === v ? ' cur' : '');
-    const perMi = h('table', { class: 'ss-table ss-pct' }, h('thead', null, h('tr', null, h('th', { text: 'VDOT' }), Object.entries(BANDS).map(([k, [n]]) => h('th', { class: 'n', title: n, text: k + ' /mi' })), h('th', { class: 'n', text: 'Half' }), h('th', { class: 'n', text: 'Marathon' }))),
-      h('tbody', null, rows.map(v => h('tr', { class: rowCls(v) }, h('td', { text: String(v) }), Object.values(BANDS).map(([, f]) => h('td', { class: 'n', text: fp(f(v)) })), h('td', { class: 'n', text: hms(raceMin(v, 21097.5) * 60) }), h('td', { class: 'n', text: hms(raceMin(v, 42195) * 60) })))));
+    const table = (id, heads, cells) => h('div', null, h('div', { class: 'ss-scroll' }, h('table', { class: 'ss-table ss-pct' }, h('thead', null, h('tr', null, h('th', { text: 'VDOT' }), heads)),
+      h('tbody', null, rowsFor(id).map(v => h('tr', { class: rowCls(v) }, h('td', { text: String(v) }), cells(v)))))), more(id));
+    const races = table('race', RACES.map(([n]) => h('th', { class: 'n', text: n })), v => RACES.map(([, m]) => h('td', { class: 'n', text: hms(raceMin(v, m) * 60) })));
+    const perMi = table('pace', Object.entries(BANDS).map(([k, [n]]) => h('th', { class: 'n', title: n, text: k + ' /mi' })), v => Object.values(BANDS).map(([, f]) => h('td', { class: 'n', text: fp(f(v)) })));
     const f = BANDS[refBand][1];
-    const seg = h('table', { class: 'ss-table ss-pct' }, h('thead', null, h('tr', null, h('th', { text: 'VDOT' }), SEG.map(([n]) => h('th', { class: 'n', text: n })))),
-      h('tbody', null, rows.map(v => h('tr', { class: rowCls(v) }, h('td', { text: String(v) }), SEG.map(([, m]) => h('td', { class: 'n', text: t(f(v) * m / MI_M) }))))));
+    const seg = table('rep', SEG.map(([n]) => h('th', { class: 'n', text: n })), v => SEG.map(([, m]) => h('td', { class: 'n', text: t(f(v) * m / MI_M) })));
     const pills = h('div', { class: 'ss-pills', role: 'tablist' }, Object.entries(BANDS).filter(([k]) => k !== 'E').map(([k, [n]]) => h('button', { type: 'button', class: 'ss-pill' + (k === refBand ? ' on' : ''), 'aria-pressed': String(k === refBand), text: k + ' · ' + n, onclick: () => { refBand = k; draw(); } })));
     return h('div', null,
-      small((V ? 'VDOT in use: ' + n1(V) + ' (highlighted). ' : '') + 'VDOT ' + (mid - 10) + ' to ' + (mid + 10) + ', centered on the VDOT in use, so it moves when your paces do.'),
-      h('h3', { text: 'Pace per mile' }), h('div', { class: 'ss-scroll' }, perMi),
-      h('h3', { text: 'Time per rep' }), pills, h('div', { class: 'ss-scroll' }, seg),
-      small('Daniels VO2 equations, same as Calendar > Paces: E 70%, T 88%, I 97.5%, R 110% of VO2max; M is marathon race pace at that VDOT. Half and Marathon are equivalent race times. Rep times under a minute are seconds.'));
+      small((V ? 'VDOT in use: ' + n1(V) + ' (highlighted). ' : '') + 'Centered on the VDOT in use, so it moves when your paces do. Each table shows ±5; Show more opens it to ±10.'),
+      h('h3', { text: 'Race equivalents' }), races,
+      h('h3', { text: 'Pace per mile' }), perMi,
+      h('h3', { text: 'Time per rep' }), pills, seg,
+      small('Daniels VO2 equations, same as Calendar > Paces: E 70%, T 88%, I 97.5%, R 110% of VO2max; M is marathon race pace at that VDOT. Race equivalents are all-out times at that VDOT. Rep times under a minute are seconds.'));
   }
 
   function referenceView(P) {
