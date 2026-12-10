@@ -1,4 +1,4 @@
-// Backups: everything you typed (plan, lift logs, templates, favorites, races, profile, lifting CSVs) as one JSON file.
+// Backups: everything you typed (plan, lift logs, templates, favorites, races, profile, Season plan, lifting CSVs) as one JSON file.
 // Reminder: weekly in this-device-only mode, monthly when signed in (data already lives in the account).
 //  - With a Google OAuth client ID set (Settings > Backup), it uploads to your Google Drive (drive.file scope: Griffin only sees files it made).
 //  - Without one, it opens the share sheet (on iPhone: Save to Files > Google Drive) or downloads the file.
@@ -15,7 +15,7 @@
   async function payload() {
     const s = { ...S() }; delete s.ai;
     let plan = GriffinStore.exportPlan();
-    if (GriffinStore.cloud) { plan = {}; const base = 'data/users/' + GriffinStore.uid + '/'; for (const c of ['plan/workouts', 'plan/weeks', 'lift/templates', 'run/favorites']) { const q = await GriffinStore.db.collection(base + c).get(); q.docs.forEach(d => { const v = { ...d.data() }; if (v._del) return; delete v._u; plan[base + c + '/' + d.id] = v; }); } for (const d of ['paces', 'prefs_liftlib']) { const g = await GriffinStore.db.doc(base + d).get(); if (g.exists) plan[base + d] = g.data(); } }
+    if (GriffinStore.cloud) { plan = {}; const base = 'data/users/' + GriffinStore.uid + '/'; for (const c of ['plan/workouts', 'plan/weeks', 'lift/templates', 'run/favorites']) { const q = await GriffinStore.db.collection(base + c).get(); q.docs.forEach(d => { const v = { ...d.data() }; if (v._del) return; delete v._u; plan[base + c + '/' + d.id] = v; }); } for (const d of ['paces', 'prefs_liftlib', 'season']) { const g = await GriffinStore.db.doc(base + d).get(); if (g.exists) plan[base + d] = g.data(); } }
     const out = { app: 'griffin', version: 3, saved: new Date().toISOString(), settings: s, plan };
     for (const k of DS) { const v = await GriffinStore.get('ds:' + k); if (Array.isArray(v) && v.length) out[k] = v; }
     return out;
