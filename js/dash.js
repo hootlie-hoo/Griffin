@@ -1,7 +1,7 @@
 // Small data layer: CSV files, per-viewer store rows and derived calcs, with change notifications.
 window.dash = (function () {
   const FILES = { runs: 'data/runs.csv', reps: 'data/reps.csv', daily: 'data/daily.csv', races: 'data/races.csv', blocks: 'data/blocks.csv', marathon_splits: 'data/splits.csv', activities: 'data/activities.csv', lifts: 'data/lifts.csv', lift_legs: 'data/lift_legs.csv', wellness: 'data/wellness.csv' };
-  const STORE = { plan: { coll: 'plan/workouts' }, weeks: { coll: 'plan/weeks' }, paces: { doc: 'paces' }, liftlib: { doc: 'prefs_liftlib' }, lifttpl: { coll: 'lift/templates' }, runfav: { coll: 'run/favorites' }, nday: { coll: 'nutrition/days' }, nfoods: { coll: 'nutrition/foods' }, nprefs: { doc: 'prefs_nutrition' } };
+  const STORE = { plan: { coll: 'plan/workouts' }, weeks: { coll: 'plan/weeks' }, paces: { doc: 'paces' }, liftlib: { doc: 'prefs_liftlib' }, lifttpl: { coll: 'lift/templates' }, runfav: { coll: 'run/favorites' }, nday: { coll: 'nutrition/days' }, nfoods: { coll: 'nutrition/foods' }, nprefs: { doc: 'prefs_nutrition' }, season: { doc: 'season' } };
   const src = {}; const calcs = {}; const memo = {}; const subs = []; let ver = 0; let queued = false;
   Object.keys(FILES).forEach(k => { src[k] = { status: 'loading', data: [] }; });
   Object.keys(STORE).forEach(k => { src[k] = { status: 'loading', data: [] }; });
@@ -45,6 +45,7 @@ window.dash = (function () {
       const base = 'data/users/' + c.uid + '/';
       const err = e => { if (e) console.error('sync ' + k, e); src[k] = { status: 'ok', data: src[k].data || [], stale: true }; emit(); };
       if (GriffinStore.cloud && !NUTRI && (k === 'nfoods' || k === 'nprefs')) { src[k] = { status: 'ok', data: [] }; return; } // Nutrition tab is off
+      if (k === 'season' && !(((window.GriffinConfig || {}).features || {}).season)) { src[k] = { status: 'ok', data: [] }; return; } // Season tab is off
       if (s.coll && GriffinStore.cloud) syncColl(c, k, s.coll, err);
       else if (s.coll) c.db.collection(base + s.coll).onSnapshot(snap => { src[k] = { status: 'ok', data: snap.docs.map(d => ({ id: d.id, ...d.data() })) }; emit(); }, err);
       else c.db.doc(base + s.doc).onSnapshot(d => { src[k] = { status: 'ok', data: d.exists ? [{ id: d.id, ...d.data() }] : [] }; emit(); }, err);
