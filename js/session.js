@@ -1,7 +1,7 @@
 // Session detail: open any run or lift for charts, laps, zones and best efforts (intervals.icu-style).
 // Streams come from the activity's FIT file and laps from COROS, fetched when you open it and kept on this device.
 (function () {
-  const { h, fmtD, hms, esc } = window.RF;
+  const { h, fmtD, hms } = window.RF;
   const $ = id => document.getElementById(id);
   const MI = 1609.344;
   const D = n => { const d = dash.data(n); return d && d.status === 'ok' ? d.data : []; };

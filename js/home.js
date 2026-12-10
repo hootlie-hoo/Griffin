@@ -9,7 +9,6 @@
   const fd = (d, o) => new Date(d + 'T12:00:00Z').toLocaleDateString(undefined, { timeZone: 'UTC', ...(o || { weekday: 'short', day: 'numeric', month: 'short' }) });
   const rel = d => { const t = today(); if (d === t) return 'Today'; if (d === addD(t, 1)) return 'Tomorrow'; return fd(d); };
   const n1 = v => (Math.round(v * 10) / 10).toString();
-  const hm = v => { const m = Math.round(v); return Math.floor(m / 60) + 'h ' + String(m % 60).padStart(2, '0') + 'm'; };
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const D = k => { const x = dash.data(k); return x && Array.isArray(x.data) ? x.data : []; };
   const kindOf = p => p.kind || 'run';
@@ -19,12 +18,6 @@
   const liftDone = p => +p.lift_done === 1 || p.lift_done === true;
   const byDate = (a, b) => a.date.localeCompare(b.date) || (+a.order || 0) - (+b.order || 0);
 
-  function tile(lab, val, unit, det, cls, go) {
-    const t = el(go ? 'button' : 'div', 'st' + (go ? ' st-go' : '')); if (go) { t.type = 'button'; t.dataset.go = go; }
-    const v = el('span', 'val'); v.append(document.createTextNode(val)); if (unit) v.append(el('small', '', unit));
-    t.append(el('span', 'lab', lab), v, el('span', 'det' + (cls ? ' ' + cls : ''), det || ''));
-    return t;
-  }
 
   // next planned item that isn't done yet
   function upcoming(plan, daily, from, to) {
@@ -40,29 +33,13 @@
   function banner() {
     if (!$('wk-lede')) return;
     const t = today(), w0 = monday(t), w6 = addD(w0, 6), dow = gap(w0, t);
-    const plan = D('plan'), daily = D('daily'), fit = (dash.data('fitness').data || []), well = D('wellness');
+    const plan = D('plan'), daily = D('daily');
     $('wk-range').textContent = fd(w0, { day: 'numeric', month: 'short' }) + ' to ' + fd(w6, { day: 'numeric', month: 'short' });
     const inW = r => r.date >= w0 && r.date <= w6;
-    // load
-    const actual = fit.filter(r => +r.projected !== 1);
-    const sumLoad = (a, b) => actual.filter(r => r.date >= a && r.date <= b).reduce((s, r) => s + (+r.load || 0), 0);
-    const lw = sumLoad(w0, t), pw = sumLoad(addD(w0, -7), addD(t, -7));
-    const projW = fit.filter(r => inW(r)).reduce((s, r) => s + (+r.load || 0), 0);
-    const f = actual[actual.length - 1];
-    // running
-    const miDone = daily.filter(inW).reduce((s, r) => s + (+r.miles || 0), 0);
-    const runPlan = plan.filter(p => inW(p) && isRun(p)); const miPlan = runPlan.reduce((s, p) => s + (+p.planned_mi || 0), 0);
-    const runsDone = D('runs').filter(inW).length;
-    // strength
+    const runPlan = plan.filter(p => inW(p) && isRun(p));
     const liftPlan = plan.filter(p => inW(p) && kindOf(p) === 'lift');
-    const liftsDone = Math.max(liftPlan.filter(liftDone).length, daily.filter(inW).reduce((s, r) => s + (+r.lifts || 0), 0));
-    const sets = liftPlan.filter(liftDone).reduce((s, p) => s + loggedSets(p), 0);
     // next
     const nx = upcoming(plan, daily, t, addD(t, 30))[0];
-    // recovery
-    const W = well.filter(r => r.hrv != null || r.sleep_min != null);
-    const lastW = W[W.length - 1];
-    const avg = (k, n) => { const v = W.filter(r => r.date > addD(t, -n) && r[k] != null).map(r => +r[k]); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
 
     if (window.GriffinTiles) window.GriffinTiles.render('week');
     const left = runPlan.filter(p => p.date > t || (p.date === t && !(daily.find(r => r.date === t) || {}).miles && !D('runs').some(r => r.date === t))).length + liftPlan.filter(p => !liftDone(p) && p.date >= t).length;
