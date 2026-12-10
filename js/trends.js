@@ -2,6 +2,7 @@
   const { fp, pd, cleanAxis, measure, fail, tipFor, showTip, esc, legend } = window.RF;
   const C = () => dash.colors;
   const SERIES = [
+    { g: 'VDOT', id: 'vdot_est', label: 'VDOT, fitness estimate (races + HR)', kind: 'runs', f: 'vdot', u: 'vdot' },
     { g: 'Threshold (T)', id: 't_pace', label: 'T pace', kind: 'reps', band: 'T', f: 'pace', u: 'pace' },
     { g: 'Threshold (T)', id: 't_hr', label: 'Avg HR on T reps', kind: 'reps', band: 'T', f: 'hr', u: 'bpm' },
     { g: 'Threshold (T)', id: 't_mpb', label: 'T efficiency (m per beat)', kind: 'reps', band: 'T', f: 'mpb', u: 'mpb' },
@@ -32,9 +33,9 @@
     { g: 'Daniels points (rolling)', id: 'pts_wk', label: 'Total points per week', kind: 'roll', f: 'pts', agg: 'wk', u: 'mi0', win: 42 },
     { g: 'Daniels points (rolling)', id: 'qpts_wk', label: 'Workout quality points per week', kind: 'roll', f: 'q_pts', agg: 'wk', u: 'mi0', win: 42 },
     { g: 'Daniels points (rolling)', id: 'qpts_share', label: 'Workout quality share of points', kind: 'roll', f: 'pshare', agg: 'pshare', u: 'pct', win: 42 },
-    { g: 'Races', id: 'vdot', label: 'Race VDOT (all-out races)', kind: 'races', f: 'vdot', u: 'vdot' }
+    { g: 'VDOT', id: 'vdot', label: 'Race VDOT (all-out races)', kind: 'races', f: 'vdot', u: 'vdot' }
   ];
-  const DEFAULT = ['t_pace', 'i_pace', 'roll_wk', 'vdot'];
+  const DEFAULT = ['vdot_est', 'vdot', 't_pace', 'i_pace', 'roll_wk'];
   const WINS = [7, 14, 28, 42, 90, 180, 365];
   const winOf = {}; SERIES.forEach(s => { if (s.win) winOf[s.id] = s.win; });
   const fmtU = { pace: fp, bpm: v => String(Math.round(v)), mpb: v => (+v).toFixed(2), mi: v => (+v).toFixed(1), c: v => (+v).toFixed(0) + '°C', sec: v => (+v).toFixed(1) + 's', vdot: v => (+v).toFixed(1), mi0: v => d3.format(',')(Math.round(v)), pct: v => Math.round(v * 100) + '%' };
@@ -64,7 +65,7 @@
   const RF_ = window.RF, h = RF_.h;
   const layoutEl = document.querySelector('#trends .tb-layout'), sideEl = document.querySelector('#trends .tb-side');
   const syncChecks = () => SERIES.forEach(s => { const c = $('tbs-' + s.id); if (c) c.checked = selected.has(s.id); });
-  const QUICK = [['Threshold', ['t_pace', 't_mpb']], ['Speed', ['i_pace', 'r_200']], ['Efficiency', ['e_mpb', 't_mpb', 'roll_bpm']], ['Volume', ['roll_wk', 'roll_q', 'roll_qs']], ['Race fitness', ['vdot', 't_pace', 'i_pace']], ['Easy runs', ['e_pace', 'e_hr']]];
+  const QUICK = [['VDOT', ['vdot_est', 'vdot']], ['Threshold', ['t_pace', 't_mpb']], ['Speed', ['i_pace', 'r_200']], ['Efficiency', ['e_mpb', 't_mpb', 'roll_bpm']], ['Volume', ['roll_wk', 'roll_q', 'roll_qs']], ['Race fitness', ['vdot_est', 'vdot', 't_pace', 'i_pace']], ['Easy runs', ['e_pace', 'e_hr']]];
   const pills = (name, opts, get, set) => h('div', { class: 'tb2-pills', role: 'group', 'aria-label': name }, opts.map(([v, l]) => h('button', { type: 'button', 'aria-pressed': String(get() === v), text: l, onclick: () => { set(v); render(); draw(); } })));
   let menuOpen = false, filtOpen = false, q = '';
   const bar = h('div', { class: 'tb2' }); const chipsEl = h('div', { class: 'tb2-chips' }), ctrlEl = h('div', { class: 'tb2-ctrls' }), quickEl = h('div', { class: 'tb2-quick' }), filtEl = h('div', { class: 'tb2-pop tb2-filt', hidden: true }), menuEl = h('div', { class: 'tb2-pop tb2-menu', hidden: true });
@@ -136,7 +137,7 @@
     if (st.some(d => d.status === 'error')) return { error: true };
     if (st.some(d => d.status !== 'ok')) return null;
     const reps = RP.data.map((r, i) => ({ run: r.run_id, idx: i, date: r.date, dd: pd(r.date), band: r.band, session: r.session, d: +r.dist_mi, p: +r.pace_s, hr: +r.hr || 0, temp: r.temp === '' || r.temp == null ? null : +r.temp, slow: +r.slow_t === 1, tread: +r.treadmill === 1 }));
-    const runs = RU.data.map(r => ({ date: r.date, d: pd(r.date), easy_pace_s: r.easy_pace_s, easy_hr: r.easy_hr, easy_mpb: r.easy_mpb }));
+    const runs = RU.data.map(r => ({ date: r.date, d: pd(r.date), easy_pace_s: r.easy_pace_s, easy_hr: r.easy_hr, easy_mpb: r.easy_mpb, vdot: +r.vdot > 0 ? r.vdot : '' }));
     const daily = DY.data.map(r => { const m = +r.m_mi, t = +r.t_mi, i = +r.i_mi, rr = +r.r_mi; return { date: r.date, d: pd(r.date), miles: +r.miles, m_mi: m, t_mi: t, i_mi: i, r_mi: rr, q: m + t + i + rr, lifts: +r.lifts, pts: +r.pts, q_pts: +r.q_pts, beats: +r.beats || 0, meters: +r.meters || 0 }; });
     const cum = {}; ['miles', 'm_mi', 't_mi', 'i_mi', 'r_mi', 'q', 'lifts', 'pts', 'q_pts', 'beats', 'meters'].forEach(k => { let a = 0; cum[k] = [0].concat(daily.map(r => (a += r[k]))); });
     const races = RC.data.map(r => ({ date: r.date, d: pd(r.date), race: r.race, vdot: +r.vdot, marker: +r.fitness_marker === 1 }));
@@ -179,7 +180,7 @@
     const isMiles = d => d.s.kind === 'roll' && d.s.agg === 'sum' && (d.s.u === 'mi' || d.s.u === 'mi0') && !['pts', 'q_pts'].includes(d.s.f);
     let groups;
     if (mode === 'overlay') groups = [data.map((_, i) => i)]; else if (mode === 'stack') groups = data.map((_, i) => [i]);
-    else { groups = []; const mi = []; data.forEach((d, i) => { if (isMiles(d)) mi.push(i); else groups.push([i]); }); if (mi.length) groups.push(mi); }
+    else { groups = []; const mi = [], vd = []; data.forEach((d, i) => { if (isMiles(d)) mi.push(i); else if (d.s.u === 'vdot') vd.push(i); else groups.push([i]); }); if (vd.length) groups.unshift(vd); if (mi.length) groups.push(mi); }
     const shared = gi => mode === 'grouped' && groups[gi].length > 1;
     const W = el.clientWidth; const nP = groups.length; const panelH = nP === 1 ? 340 : Math.max(120, Math.min(170, 560 / nP)); const gap = 16; const H = nP * panelH + (nP - 1) * gap + 30;
     const svg = d3.select(el).append('svg').attr('width', '100%').attr('viewBox', `0 0 ${W} ${H}`).attr('role', 'img').attr('aria-label', 'Trend chart of the selected series');
@@ -201,15 +202,16 @@
       g.append('g').call(d3.axisLeft(ys[ai]).tickValues(tickSets[gi]).tickFormat(fmtU[data[ai].s.u]).tickSize(0).tickPadding(6)).call(cleanAxis).call(ax => ax.select('.domain').remove());
       if (rIdx != null) g.append('g').attr('transform', `translate(${w},0)`).call(d3.axisRight(ys[1]).ticks(5).tickFormat(fmtU[data[1].s.u]).tickSize(0).tickPadding(6)).call(cleanAxis).call(ax => ax.select('.domain').remove()).call(ax => ax.selectAll('text').style('fill', data[1].color));
       if (mode !== 'overlay') {
-        g.append('text').attr('x', 6).attr('y', 16).text(gr.length > 1 ? 'Rolling miles' : lab(data[ai].s)).attr('fill', 'var(--color-fg)').style('font-size', '14px').style('font-weight', '600');
+        g.append('text').attr('x', 6).attr('y', 16).text(gr.length > 1 ? (data[ai].s.u === 'vdot' ? 'VDOT: fitness estimate (line) and races (dots)' : 'Rolling miles') : lab(data[ai].s)).attr('fill', 'var(--color-fg)').style('font-size', '14px').style('font-weight', '600');
         // headline: latest value and where the range started
-        const pts = data[ai].pts; if (gr.length === 1 && pts.length > 1) { const f = fmtTip[data[ai].s.u] || String, v = p => p.sv ?? p.v; const t = g.append('text').attr('x', w - 6).attr('y', 18).attr('text-anchor', 'end'); t.append('tspan').text(f(v(pts[pts.length - 1]))).attr('fill', data[ai].color).style('font-size', '18px').style('font-weight', '700').style('font-family', 'var(--font-cond, inherit)'); t.append('tspan').text('  from ' + f(v(pts[0]))).attr('fill', 'var(--color-fg-muted)').style('font-size', '12px'); }
+        const pts = data[ai].pts; if ((gr.length === 1 || data[ai].s.u === 'vdot') && pts.length > 1) { const f = fmtTip[data[ai].s.u] || String, v = p => p.sv ?? p.v; const t = g.append('text').attr('x', w - 6).attr('y', 18).attr('text-anchor', 'end'); t.append('tspan').text(f(v(pts[pts.length - 1]))).attr('fill', data[ai].color).style('font-size', '18px').style('font-weight', '700').style('font-family', 'var(--font-cond, inherit)'); t.append('tspan').text('  from ' + f(v(pts[0]))).attr('fill', 'var(--color-fg-muted)').style('font-size', '12px'); }
       }
       gr.forEach(i => {
         const d = data[i]; const y = ys[i];
         if (!d.pts.length) { if (gr.length === 1) g.append('text').attr('x', w / 2).attr('y', panelH / 2).attr('text-anchor', 'middle').text('No sessions match these filters in this range').attr('fill', 'var(--color-fg-muted)').style('font-size', '12px'); return; }
         const val = p => p.sv ?? p.v;
         if (d.s.kind === 'roll') { if (gr.length === 1 && mode !== 'overlay') g.append('path').datum(d.pts).style('fill', d.color).attr('opacity', 0.12).attr('d', d3.area().x(p => x(p.d)).y0(panelH).y1(p => y(val(p)))); g.append('path').datum(d.pts).attr('fill', 'none').style('stroke', d.color).attr('stroke-width', 2.25).attr('stroke-linejoin', 'round').attr('d', d3.line().x(p => x(p.d)).y(p => y(val(p)))); }
+        else if (d.s.id === 'vdot_est') { g.append('path').datum(d.pts).attr('fill', 'none').style('stroke', d.color).attr('stroke-width', 2.5).attr('stroke-linejoin', 'round').attr('d', d3.line().curve(d3.curveStepAfter).x(p => x(p.d)).y(p => y(val(p)))); }
         else { g.append('g').selectAll('circle').data(d.pts).join('circle').attr('cx', p => x(p.d)).attr('cy', p => y(p.v)).attr('r', d.s.kind === 'runs' ? 2 : 3).style('fill', d.color).attr('opacity', k && d.s.kind !== 'races' ? 0.35 : (d.s.kind === 'runs' ? 0.55 : 0.9)); if (d.s.kind !== 'races' && (d.s.kind === 'reps' || k)) g.append('path').datum(d.pts).attr('fill', 'none').style('stroke', d.color).attr('stroke-width', k ? 2.25 : 1).attr('opacity', k ? 1 : 0.45).attr('stroke-linejoin', 'round').attr('d', d3.line().x(p => x(p.d)).y(p => y(val(p)))); }
       });
     });
