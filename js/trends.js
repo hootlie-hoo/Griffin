@@ -2,7 +2,7 @@
   const { fp, pd, cleanAxis, measure, fail, tipFor, showTip, esc, legend } = window.RF;
   const C = () => dash.colors;
   const SERIES = [
-    { g: 'VDOT', id: 'vdot_est', label: 'VDOT, fitness estimate (races + HR)', kind: 'runs', f: 'vdot', u: 'vdot' },
+    { g: 'VDOT', id: 'vdot_est', label: 'VDOT, training estimate (HR vs pace, 6 wks)', kind: 'model', f: 'vdot', u: 'vdot' },
     { g: 'Threshold (T)', id: 't_pace', label: 'T pace', kind: 'reps', band: 'T', f: 'pace', u: 'pace' },
     { g: 'Threshold (T)', id: 't_hr', label: 'Avg HR on T reps', kind: 'reps', band: 'T', f: 'hr', u: 'bpm' },
     { g: 'Threshold (T)', id: 't_mpb', label: 'T efficiency (m per beat)', kind: 'reps', band: 'T', f: 'mpb', u: 'mpb' },
@@ -159,6 +159,7 @@
       }
       return out;
     }
+    if (s.kind === 'model') return window.GriffinVdot ? GriffinVdot.series().pts.map(p => ({ date: p.date, d: pd(p.date), v: p.v })) : [];
     if (s.kind === 'races') return D.races.filter(r => r.marker).map(r => ({ date: r.date, d: r.d, v: r.vdot, label: r.race }));
     return [];
   }
@@ -175,7 +176,7 @@
     legend('tb-legend', sel.map((s, i) => [lab(s), colors[i % colors.length], 'line']));
     el.innerHTML = '';
     if (!sel.length) { const e = document.createElement('div'); e.className = 'tb-empty'; e.textContent = 'Pick at least one series on the left.'; el.appendChild(e); return; }
-    const data = sel.map((s, i) => { const all = seriesData(s, D, opt); const sm = smooth(all, s.kind === 'roll' ? 0 : k); return { s, color: colors[i % colors.length], pts: sm.filter(p => p.d >= from && p.d <= to) }; });
+    const data = sel.map((s, i) => { const all = seriesData(s, D, opt); const sm = smooth(all, s.kind === 'roll' || s.kind === 'model' ? 0 : k); return { s, color: colors[i % colors.length], pts: sm.filter(p => p.d >= from && p.d <= to) }; });
     const mode = $('tb-layout').value;
     const isMiles = d => d.s.kind === 'roll' && d.s.agg === 'sum' && (d.s.u === 'mi' || d.s.u === 'mi0') && !['pts', 'q_pts'].includes(d.s.f);
     let groups;
@@ -186,7 +187,7 @@
     const svg = d3.select(el).append('svg').attr('width', '100%').attr('viewBox', `0 0 ${W} ${H}`).attr('role', 'img').attr('aria-label', 'Trend chart of the selected series');
     const extOf = idxs => { const vs = idxs.flatMap(i => data[i].pts.map(p => p.sv ?? p.v)); if (!vs.length) return [0, 1]; let [lo, hi] = d3.extent(vs); if (lo === hi) { lo -= 1; hi += 1; } const pad = (hi - lo) * 0.08; return [lo - pad, hi + pad]; };
     const ys = new Array(data.length);
-    groups.forEach((gr, gi) => { if (shared(gi)) { const e = extOf(gr); const sc = d3.scaleLinear([Math.max(0, e[0]), e[1]], [panelH, mode === 'overlay' ? 0 : 28]); gr.forEach(i => { ys[i] = sc; }); } else gr.forEach(i => { const e = extOf([i]); ys[i] = d3.scaleLinear(invert(data[i].s.u) ? [e[1], e[0]] : e, [panelH, mode === 'overlay' ? 0 : 28]); }); });
+    groups.forEach((gr, gi) => { if (shared(gi)) { const e = extOf(gr); const sc = d3.scaleLinear([Math.max(0, e[0]), e[1]], [panelH, mode === 'overlay' ? 0 : data[gr[0]].s.u === 'vdot' ? 44 : 28]); gr.forEach(i => { ys[i] = sc; }); } else gr.forEach(i => { const e = extOf([i]); ys[i] = d3.scaleLinear(invert(data[i].s.u) ? [e[1], e[0]] : e, [panelH, mode === 'overlay' ? 0 : 28]); }); });
     const axisIdx = groups.map(gr => gr[0]); const tickSets = axisIdx.map(i => ys[i].ticks(nP === 1 ? 5 : 3));
     const lw = Math.max(...tickSets.map((t, gi) => measure(svg, t.map(fmtU[data[axisIdx[gi]].s.u])))) + 10;
     const rIdx = mode === 'overlay' && data[1] ? 1 : null; const rw = rIdx != null ? measure(svg, ys[1].ticks(5).map(fmtU[data[1].s.u])) + 10 : 12;
@@ -202,8 +203,9 @@
       g.append('g').call(d3.axisLeft(ys[ai]).tickValues(tickSets[gi]).tickFormat(fmtU[data[ai].s.u]).tickSize(0).tickPadding(6)).call(cleanAxis).call(ax => ax.select('.domain').remove());
       if (rIdx != null) g.append('g').attr('transform', `translate(${w},0)`).call(d3.axisRight(ys[1]).ticks(5).tickFormat(fmtU[data[1].s.u]).tickSize(0).tickPadding(6)).call(cleanAxis).call(ax => ax.select('.domain').remove()).call(ax => ax.selectAll('text').style('fill', data[1].color));
       if (mode !== 'overlay') {
-        g.append('text').attr('x', 6).attr('y', 16).text(gr.length > 1 ? (data[ai].s.u === 'vdot' ? 'VDOT: fitness estimate (line) and races (dots)' : 'Rolling miles') : lab(data[ai].s)).attr('fill', 'var(--color-fg)').style('font-size', '14px').style('font-weight', '600');
+        g.append('text').attr('x', 6).attr('y', 16).text(gr.length > 1 ? (data[ai].s.u === 'vdot' ? 'VDOT: training estimate (line) vs races (dots)' : 'Rolling miles') : lab(data[ai].s)).attr('fill', 'var(--color-fg)').style('font-size', '14px').style('font-weight', '600');
         // headline: latest value and where the range started
+        if (data[ai].s.u === 'vdot' && window.GriffinVdot) { const est = gr.map(j => data[j]).find(x => x.s.id === 'vdot_est'), rc = gr.map(j => data[j]).find(x => x.s.kind === 'races'); if (est && rc && rc.pts.length) { const all = GriffinVdot.series().pts; const diffs = rc.pts.map(r => { const e = GriffinVdot.at(all, r.date); return e == null ? null : r.v - e; }).filter(v => v != null).slice(-3); if (diffs.length) { const m = diffs.reduce((a, v) => a + v, 0) / diffs.length; g.append('text').attr('x', 6).attr('y', 34).text((diffs.length > 1 ? 'Last ' + diffs.length + ' races' : 'Last race') + ' vs training estimate: ' + (m >= 0 ? '+' : '') + m.toFixed(1) + ' VDOT' + (Math.abs(m) < 0.5 ? ' (racing matches training)' : m > 0 ? ' (racing above training)' : ' (racing below training)')).attr('fill', 'var(--color-fg-muted)').style('font-size', '12px'); } } }
         const pts = data[ai].pts; if ((gr.length === 1 || data[ai].s.u === 'vdot') && pts.length > 1) { const f = fmtTip[data[ai].s.u] || String, v = p => p.sv ?? p.v; const t = g.append('text').attr('x', w - 6).attr('y', 18).attr('text-anchor', 'end'); t.append('tspan').text(f(v(pts[pts.length - 1]))).attr('fill', data[ai].color).style('font-size', '18px').style('font-weight', '700').style('font-family', 'var(--font-cond, inherit)'); t.append('tspan').text('  from ' + f(v(pts[0]))).attr('fill', 'var(--color-fg-muted)').style('font-size', '12px'); }
       }
       gr.forEach(i => {
@@ -211,7 +213,7 @@
         if (!d.pts.length) { if (gr.length === 1) g.append('text').attr('x', w / 2).attr('y', panelH / 2).attr('text-anchor', 'middle').text('No sessions match these filters in this range').attr('fill', 'var(--color-fg-muted)').style('font-size', '12px'); return; }
         const val = p => p.sv ?? p.v;
         if (d.s.kind === 'roll') { if (gr.length === 1 && mode !== 'overlay') g.append('path').datum(d.pts).style('fill', d.color).attr('opacity', 0.12).attr('d', d3.area().x(p => x(p.d)).y0(panelH).y1(p => y(val(p)))); g.append('path').datum(d.pts).attr('fill', 'none').style('stroke', d.color).attr('stroke-width', 2.25).attr('stroke-linejoin', 'round').attr('d', d3.line().x(p => x(p.d)).y(p => y(val(p)))); }
-        else if (d.s.id === 'vdot_est') { g.append('path').datum(d.pts).attr('fill', 'none').style('stroke', d.color).attr('stroke-width', 2.5).attr('stroke-linejoin', 'round').attr('d', d3.line().curve(d3.curveStepAfter).x(p => x(p.d)).y(p => y(val(p)))); }
+        else if (d.s.id === 'vdot_est') { g.append('path').datum(d.pts).attr('fill', 'none').style('stroke', d.color).attr('stroke-width', 2.5).attr('stroke-linejoin', 'round').attr('d', d3.line().curve(d3.curveMonotoneX).x(p => x(p.d)).y(p => y(val(p)))); }
         else { g.append('g').selectAll('circle').data(d.pts).join('circle').attr('cx', p => x(p.d)).attr('cy', p => y(p.v)).attr('r', d.s.kind === 'runs' ? 2 : 3).style('fill', d.color).attr('opacity', k && d.s.kind !== 'races' ? 0.35 : (d.s.kind === 'runs' ? 0.55 : 0.9)); if (d.s.kind !== 'races' && (d.s.kind === 'reps' || k)) g.append('path').datum(d.pts).attr('fill', 'none').style('stroke', d.color).attr('stroke-width', k ? 2.25 : 1).attr('opacity', k ? 1 : 0.45).attr('stroke-linejoin', 'round').attr('d', d3.line().x(p => x(p.d)).y(p => y(val(p)))); }
       });
     });

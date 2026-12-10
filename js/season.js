@@ -260,14 +260,14 @@
 
   function legend(P) {
     return h('div', { class: 'ss-legend' }, [...new Set(P.blocks.map(b => b.kind))].map(k => h('span', null, h('i', { style: 'background:' + C(k) }), P.kinds[k])),
-      h('span', null, h('i', { class: 'ss-dot' }), 'Race'), h('span', null, h('i', { style: 'background:var(--ss-go)' }), 'Green light'), h('span', null, h('i', { class: 'ss-act' }), 'Your races'), h('span', null, h('i', { class: 'ss-nowl' }), 'Your VDOT now'));
+      h('span', null, h('i', { class: 'ss-dot' }), 'Race'), h('span', null, h('i', { style: 'background:var(--ss-go)' }), 'Green light'));
   }
 
   function vdotChart(E, el) {
     const P = E.P, Wd = el.clientWidth || 700, Hh = 340, narrow = Wd < 520;
     const L = narrow ? 30 : 44, Rt = narrow ? 24 : 34, Tp = 34, Bm = narrow ? 24 : 30, iw = Wd - L - Rt, ih = Hh - Tp - Bm;
     const t0 = T(P.start), t1 = T(P.goal.date), span = Math.max(1, t1 - t0), nw = span / (7 * D8);
-    const vals = P.curve.map(c => c[1]).concat(E.vSeries.map(x => x[1]), E.raceDots.map(x => x.v), [E.goalV, E.needV]);
+    const vals = P.curve.map(c => c[1]).concat([E.goalV, E.needV]);
     const lo = Math.floor(Math.min(...vals.map((v, i) => i < P.curve.length ? v - P.gap.start : v)) - 1), hi = Math.ceil(Math.max(...vals) + 1);
     const x = d => L + (T(d) - t0) / span * iw, y = v => Tp + (1 - (v - lo) / (hi - lo)) * ih;
     let g = '';
@@ -281,12 +281,7 @@
       g += `<polyline points="${P.curve.map(([d, v]) => `${x(d)},${y(v - E.gapAt(d))}`).join(' ')}" fill="none" stroke="var(--ss-mara)" stroke-width="2.5" stroke-linejoin="round" pointer-events="none"/>`;
       g += `<polyline points="${P.curve.map(([d, v]) => `${x(d)},${y(v)}`).join(' ')}" fill="none" stroke="var(--ss-ink)" stroke-width="2.5" stroke-linejoin="round" pointer-events="none"/>`;
     }
-    // Current estimate, point in time (trended VDOT lives in Trends): classifier estimate from races + HR, else latest race.
-    const nowV = E.est ? +E.est.vdot : E.raced ? +E.raced.vdot : null;
     const labsTop = [goalLab];
-    if (nowV) g += `<line x1="${L}" x2="${L + iw}" y1="${y(nowV)}" y2="${y(nowV)}" stroke="var(--ss-act)" stroke-width="1.6" stroke-dasharray="2 4" pointer-events="none"/>`;
-    if (nowV) labsTop.push(`<text x="${L + iw - 4}" y="${y(nowV) - 6}" text-anchor="end" font-size="12" font-weight="600" fill="var(--ss-act)" stroke="var(--ss-bg,#fff)" stroke-width="3" paint-order="stroke">you now ${n1(nowV)} (${E.est ? 'races + HR' : 'latest race'})</text>`);
-    E.raceDots.filter(r => r.date >= P.start).forEach(r => { g += `<rect x="${x(r.date) - 5}" y="${y(r.v) - 5}" width="10" height="10" transform="rotate(45 ${x(r.date)} ${y(r.v)})" fill="var(--ss-act)" stroke="var(--ss-bg)" stroke-width="1.5"><title>${esc(r.name)} ${esc(r.time || '')}: VDOT ${n1(r.v)}</title></rect>`; });
     if (E.td >= P.start && E.td <= P.goal.date) { const cx = x(E.td); g += `<line x1="${cx}" x2="${cx}" y1="${Tp}" y2="${Tp + ih}" stroke="var(--ss-ink)" stroke-width="1" opacity=".5" pointer-events="none"/><text x="${cx + 4}" y="${Tp + ih - 6}" font-size="11" fill="var(--ss-mute)">today</text>`; }
     if (!narrow && P.curve.length > 2) { const mid = P.curve[Math.floor(P.curve.length * 0.55)]; g += `<text x="${x(mid[0])}" y="${y(mid[1]) - 8}" font-size="12" fill="var(--ss-ink)" text-anchor="middle">${esc(P.scale.name)} VDOT</text><text x="${x(mid[0])}" y="${y(mid[1] - E.gapAt(mid[0])) + 16}" font-size="12" fill="var(--ss-mara)" text-anchor="middle">marathon-equivalent</text>`; }
     let lastLab = -1e9; const labs = P.races.filter(r => r.date >= P.start && r.date <= P.goal.date).sort((a, b) => a.goal ? 1 : b.goal ? -1 : 0);
@@ -294,7 +289,34 @@
     labs.forEach(r => { const cx = x(r.date); const showLab = r.goal || (Math.abs(cx - lastLab) >= minGap && (!gx || x(gx.date) - cx >= minGap)); if (showLab && !r.goal) lastLab = cx; const v = r.goal ? E.planV(r.date) - E.gapAt(r.date) : E.planV(r.date); g += `<line x1="${cx}" x2="${cx}" y1="${Tp - 4}" y2="${Tp + ih}" stroke="var(--ss-red)" stroke-width="1" pointer-events="none"/>` + (v ? `<circle cx="${cx}" cy="${y(v)}" r="5" fill="var(--ss-red)" pointer-events="none"/>` : '') + (showLab ? `<text x="${cx}" y="${Tp - 10}" text-anchor="${r.goal ? 'end' : 'middle'}" font-size="12" font-weight="600" fill="var(--ss-red)">${esc(narrow ? r.short : r.label)}</text>` : ''); });
     g += labsTop.join('');
     ticks(t0, t1).forEach(d => { g += `<text x="${x(d)}" y="${Hh - 8}" text-anchor="middle" font-size="12" fill="var(--ss-mute)">${mon3(d)}${narrow ? '' : ' ' + d.slice(2, 4)}</text>`; });
-    return `<svg viewBox="0 0 ${Wd} ${Hh}" width="100%" height="${Hh}" role="img" aria-label="Planned VDOT curve with your race and run VDOT">${g}</svg>`;
+    return `<svg viewBox="0 0 ${Wd} ${Hh}" width="100%" height="${Hh}" role="img" aria-label="Planned VDOT curve">${g}</svg>`;
+  }
+  const cumStart = P => { const y = +P.start.slice(0, 4); const j = (P.start.slice(5) === '01-01' ? y : y + 1) + '-01-01'; return j <= P.goal.date ? j : P.start; };
+
+  // Your VDOT over time against the plan: training estimate (HR vs pace, weekly, js/vdot-model.js) and races. Kept off the
+  // season chart so that one stays the plan alone.
+  function youChart(E, el) {
+    const P = E.P, Wd = el.clientWidth || 700, Hh = 280, narrow = Wd < 520;
+    const L = narrow ? 30 : 44, Rt = narrow ? 14 : 24, Tp = 26, Bm = narrow ? 24 : 30, iw = Wd - L - Rt, ih = Hh - Tp - Bm;
+    const t0 = T(addDays(P.start, -56)), t1 = T(P.goal.date), x = d => L + (T(d) - t0) / (t1 - t0) * iw;
+    const M = window.GriffinVdot ? GriffinVdot.series().pts.filter(p => T(p.date) >= t0) : [];
+    const R = E.raceDots.filter(r => T(r.date) >= t0);
+    const vals = P.curve.map(c => c[1]).concat(M.map(p => p.v), R.map(r => r.v));
+    const lo = Math.floor(Math.min(...vals) - 0.5), hi = Math.ceil(Math.max(...vals) + 0.5), y = v => Tp + (1 - (v - lo) / Math.max(1, hi - lo)) * ih;
+    let g = '';
+    for (let v = lo; v <= hi; v += (hi - lo > 8 ? 2 : 1)) g += `<line x1="${L}" x2="${L + iw}" y1="${y(v)}" y2="${y(v)}" stroke="var(--ss-line)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" font-size="12" fill="var(--ss-mute)">${v}</text>`;
+    const ps = x(P.start); g += `<rect x="${L}" y="${Tp}" width="${ps - L}" height="${ih}" fill="var(--ss-card)" opacity=".7"/><text x="${ps - 4}" y="${Tp + 12}" text-anchor="end" font-size="11" fill="var(--ss-mute)">before plan</text>`;
+    if (P.curve.length) g += `<polyline points="${P.curve.map(([d, v]) => `${x(d)},${y(v)}`).join(' ')}" fill="none" stroke="var(--ss-ink)" stroke-width="2" stroke-dasharray="5 4" stroke-linejoin="round"/>`;
+    if (M.length > 1) g += `<polyline points="${M.map(p => `${x(p.date)},${y(p.v)}`).join(' ')}" fill="none" stroke="var(--ss-act)" stroke-width="2.5" stroke-linejoin="round"/>`;
+    M.forEach(p => { g += `<circle cx="${x(p.date)}" cy="${y(p.v)}" r="2.5" fill="var(--ss-act)"><title>Week to ${fmt(p.date)}: training estimate ${n1(p.v)}</title></circle>`; });
+    R.forEach(r => { const e = window.GriffinVdot ? GriffinVdot.at(M, r.date) : null; g += `<rect x="${x(r.date) - 6}" y="${y(r.v) - 6}" width="12" height="12" transform="rotate(45 ${x(r.date)} ${y(r.v)})" fill="var(--ss-bg)" stroke="var(--ss-act)" stroke-width="2"><title>${esc(r.name)} ${esc(r.time || '')}: VDOT ${n1(r.v)}${e != null ? ' (training said ' + n1(e) + ', ' + (r.v - e >= 0 ? '+' : '') + n1(r.v - e) + ')' : ''}</title></rect>`; });
+    if (E.td >= P.start && E.td <= P.goal.date) { const cx = x(E.td); g += `<line x1="${cx}" x2="${cx}" y1="${Tp}" y2="${Tp + ih}" stroke="var(--ss-ink)" opacity=".5"/><text x="${cx + 4}" y="${Tp + ih - 6}" font-size="11" fill="var(--ss-mute)">today</text>`; }
+    const last = M[M.length - 1];
+    if (last) g += `<text x="${x(last.date) + 6}" y="${y(last.v) + 4}" font-size="12" font-weight="600" fill="var(--ss-act)" stroke="var(--ss-bg)" stroke-width="3" paint-order="stroke">${n1(last.v)}</text>`;
+    g += `<text x="${L}" y="${Tp - 10}" font-size="12" fill="var(--ss-mute)"><tspan fill="var(--ss-act)" font-weight="600">━ training estimate</tspan>   <tspan fill="var(--ss-act)">◇ races</tspan>   <tspan fill="var(--ss-ink)">┅ plan (${esc(P.scale.name)} VDOT)</tspan></text>`;
+    ticks(t0, t1).forEach(d => { g += `<text x="${x(d)}" y="${Hh - 8}" text-anchor="middle" font-size="12" fill="var(--ss-mute)">${mon3(d)}${narrow ? '' : ' ' + d.slice(2, 4)}</text>`; });
+    const diffs = R.map(r => { const e = window.GriffinVdot ? GriffinVdot.at(M, r.date) : null; return e == null ? null : r.v - e; }).filter(v => v != null);
+    return { svg: `<svg viewBox="0 0 ${Wd} ${Hh}" width="100%" height="${Hh}" role="img" aria-label="Your training VDOT estimate and races against the plan">${g}</svg>`, last, diffs, n: M.length };
   }
   const ticks = (t0, t1) => { const out = []; const d = new Date(t0); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + 1); while (d.getTime() < t1) { if (d.getUTCMonth() % 3 === 0) out.push(d.toISOString().slice(0, 10)); d.setUTCMonth(d.getUTCMonth() + 1); } return out; };
 
@@ -304,7 +326,14 @@
     const rows = E.hist.concat(E.wkRows), t0 = T(rows[0].mon), t1 = T(P.goal.date) + 7 * D8, wk = iw / Math.max(1, rows.length), bw = Math.max(2, wk * 0.38);
     const x = d => L + (T(d) - t0) / (t1 - t0) * iw;
     const top = Math.max(20, ...rows.map(r => Math.max(r.plan || 0, r.actual || 0))); const ymax = Math.ceil(top / 20) * 20;
-    const prow = E.wkRows; let pc = 0, ac = 0; const pcum = prow.map(r => [r.mon, pc += (r.plan || 0)]); const acum = prow.filter(r => r.actual != null).map(r => [r.mon, ac += r.actual]);
+    // Cumulative miles run from 1 January (the first one inside the plan), else from the plan start. The week holding
+    // 1 January counts its plan pro rata and its actual from the daily log, so both lines start at 0 on the 1st.
+    const cs = cumStart(P), dly = (() => { const x = dash.data('daily'); return x.status === 'ok' ? x.data : []; })();
+    const prow = E.wkRows.filter(r => addDays(r.mon, 6) >= cs); let pc = 0, ac = 0;
+    const share = r => r.mon >= cs ? 1 : (7 - Math.round((T(cs) - T(r.mon)) / D8)) / 7;
+    const pcum = prow.map(r => [r.mon, pc += (r.plan || 0) * share(r)]);
+    const runSince = (a, z) => dly.reduce((t, d) => d.date >= a && d.date <= z ? t + (+d.miles || 0) : t, 0);
+    const acum = prow.filter(r => r.actual != null).map(r => [r.mon, ac += r.mon >= cs ? r.actual : runSince(cs, addDays(r.mon, 6))]);
     const cmax = Math.max(500, Math.ceil(Math.max(pc, ac) / 500) * 500);
     const yw = m => Tp + ih - m / ymax * ih, yc = c => Tp + ih - c / cmax * ih;
     let g = '';
@@ -314,8 +343,9 @@
     rows.forEach(r => { if (r.star) g += `<rect x="${x(r.mon)}" y="${Tp}" width="${wk}" height="${ih}" fill="var(--ss-go)" opacity=".14"><title>${fmt(r.mon)}: green-light week</title></rect>`; });
     if (E.hist.length) { const hx = x(E.wkRows[0].mon); g += `<rect x="${L}" y="${Tp}" width="${hx - L}" height="${ih}" fill="var(--ss-card)" opacity=".7"/><line x1="${hx}" x2="${hx}" y1="${Tp}" y2="${Tp + ih}" stroke="var(--ss-mute)" stroke-dasharray="2 3"/><text x="${hx - 4}" y="${Tp + 12}" text-anchor="end" font-size="11" fill="var(--ss-mute)">before plan</text>`; }
     rows.forEach(r => { const cx = x(r.mon) + wk / 2; if (r.plan) g += `<rect x="${cx - bw}" y="${yw(r.plan)}" width="${bw}" height="${Tp + ih - yw(r.plan)}" fill="${r.star ? 'var(--ss-go)' : 'var(--ss-ink)'}" opacity="${r.star ? .55 : r.est ? .13 : .26}"><title>${fmt(r.mon)}: plan ${r.plan} mi${r.est ? ' (estimate)' : ''}${r.star ? ', green-light week' : ''}</title></rect>`; if (r.actual != null) g += `<rect x="${cx}" y="${yw(r.actual)}" width="${bw}" height="${Tp + ih - yw(r.actual)}" fill="var(--ss-act)"><title>${fmt(r.mon)}: ran ${r.actual.toFixed(1)} mi</title></rect>`; });
-    g += `<polyline points="${x(prow[0].mon)},${yc(0)} ${pcum.map(([d, c]) => `${x(d) + wk},${yc(c)}`).join(' ')}" fill="none" stroke="var(--ss-ink)" stroke-width="2" stroke-dasharray="5 4" stroke-linejoin="round"/>`;
-    if (acum.length) { g += `<polyline points="${x(prow[0].mon)},${yc(0)} ${acum.map(([d, c]) => `${x(d) + wk},${yc(c)}`).join(' ')}" fill="none" stroke="var(--ss-act)" stroke-width="2.5" stroke-linejoin="round"/>`; const l = acum[acum.length - 1]; g += `<circle cx="${x(l[0]) + wk}" cy="${yc(l[1])}" r="4" fill="var(--ss-act)"/><text x="${x(l[0]) + wk + 6}" y="${yc(l[1]) - 8}" font-size="12" font-weight="600" fill="var(--ss-act)">${Math.round(l[1]).toLocaleString('en-US')} mi</text>`; }
+    const x0 = x(cs) ; g += `<line x1="${x0}" x2="${x0}" y1="${Tp}" y2="${Tp + ih}" stroke="var(--ss-mute)" stroke-dasharray="1 3"/><text x="${x0 + 4}" y="${Tp + 12}" font-size="11" fill="var(--ss-mute)">total from ${fmt(cs)}</text>`;
+    g += `<polyline points="${x0},${yc(0)} ${pcum.map(([d, c]) => `${x(d) + wk},${yc(c)}`).join(' ')}" fill="none" stroke="var(--ss-ink)" stroke-width="2" stroke-dasharray="5 4" stroke-linejoin="round"/>`;
+    if (acum.length) { g += `<polyline points="${x0},${yc(0)} ${acum.map(([d, c]) => `${x(d) + wk},${yc(c)}`).join(' ')}" fill="none" stroke="var(--ss-act)" stroke-width="2.5" stroke-linejoin="round"/>`; const l = acum[acum.length - 1]; g += `<circle cx="${x(l[0]) + wk}" cy="${yc(l[1])}" r="4" fill="var(--ss-act)"/><text x="${x(l[0]) + wk + 6}" y="${yc(l[1]) - 8}" font-size="12" font-weight="600" fill="var(--ss-act)">${Math.round(l[1]).toLocaleString('en-US')} mi</text>`; }
     const lp = pcum[pcum.length - 1]; g += `<text x="${x(lp[0]) + wk - 6}" y="${yc(lp[1]) - 8}" text-anchor="end" font-size="12" font-weight="600" fill="var(--ss-ink)">~${(Math.round(lp[1] / 10) * 10).toLocaleString('en-US')} mi plan</text>`;
     ticks(t0, t1).forEach(d => { g += `<text x="${x(d)}" y="${Hh - 8}" text-anchor="middle" font-size="12" fill="var(--ss-mute)">${mon3(d)}${narrow ? '' : ' ' + d.slice(2, 4)}</text>`; });
     return { svg: `<svg viewBox="0 0 ${Wd} ${Hh}" width="100%" height="${Hh}" role="img" aria-label="Planned and actual weekly and cumulative miles">${g}</svg>`, plan: pc, actual: ac, peak: Math.max(...rows.map(r => r.plan || 0)) };
@@ -332,7 +362,9 @@
       legend(P), svgBox('ss-fig-v', box => vdotChart(E, box)),
       small('Solid line: planned ' + P.scale.name + ' VDOT. Teal: marathon-equivalent (' + P.scale.name + ' VDOT less a gap of ' + P.gap.start + ' narrowing to ' + P.gap.end + ' by race day). Dashed red: goal on the marathon scale. Dotted red: your current estimated VDOT (from races and HR). Diamonds: your races. Tap a band to open that block.'),
       h('h2', { class: 'ss-h2s', text: 'Weekly and cumulative miles' }),
-      (() => { let info = h('span'); const box = svgBox('ss-fig-m', b => { const r = milesChart(E, b); info.textContent = 'Plan ~' + (Math.round(r.plan / 10) * 10).toLocaleString('en-US') + ' mi, peak week ~' + r.peak + ' mi. Run so far ' + Math.round(r.actual).toLocaleString('en-US') + ' mi.'; return r; }); return h('div', null, box, h('p', { class: 'ss-small' }, 'Grey bars: planned miles (lighter = estimate); green: green-light weeks. Red bars: what you ran, including the 8 weeks before the plan. Dashed line: planned running total from the plan start; solid: yours. ', info)); })()));
+      (() => { let info = h('span'); const box = svgBox('ss-fig-m', b => { const r = milesChart(E, b); info.textContent = 'Plan ~' + (Math.round(r.plan / 10) * 10).toLocaleString('en-US') + ' mi, peak week ~' + r.peak + ' mi. Run so far ' + Math.round(r.actual).toLocaleString('en-US') + ' mi.'; return r; }); return h('div', null, box, h('p', { class: 'ss-small' }, 'Grey bars: planned miles (lighter = estimate); green: green-light weeks. Red bars: what you ran, including the 8 weeks before the plan. Dashed line: planned running total from 1 January; solid: yours. ', info)); })(),
+      h('h2', { class: 'ss-h2s', text: 'Your VDOT' }),
+      (() => { const info = h('span'); const box = svgBox('ss-fig-y', b => { const r = youChart(E, b); const m = r.diffs.length ? r.diffs.slice(-3).reduce((a, v) => a + v, 0) / Math.min(3, r.diffs.length) : null; info.textContent = !r.n ? 'Not enough heart-rate data yet: the estimate needs 6 weeks of runs with HR, including some quality work, and a max HR (Settings, or found from your activities).' : 'Training says ' + n1(r.last.v) + ' (week to ' + fmt(r.last.date) + ').' + (m != null ? (r.diffs.length > 1 ? ' Your last ' + Math.min(3, r.diffs.length) + ' races came in ' : ' Your last race came in ') + (m >= 0 ? '+' : '') + n1(m) + ' against it' + (Math.abs(m) < 0.5 ? ': racing matches training.' : m > 0 ? ': you race above what training shows.' : ': racing below what training shows.') : ''); return r; }); return h('div', null, box, h('p', { class: 'ss-small' }, 'Training estimate: each week, heart rate against pace over the last 6 weeks (easy runs and work reps of 3+ min), extrapolated to your max HR to give vVO2max and VDOT. It uses no races, so races can be checked against it. Paces still move only off a race or time trial. ', info)); })()));
     out.push(h('section', { class: 'ss-band ss-card-bg' }, h('div', { class: 'ss-wrap' }, h('h2', { text: 'Week by week' }), small('Each tile is a training week, labelled with its Monday and showing miles run / planned. Red outline: race week. Green square: green-light week. Ringed: this week.'), calendar(E))));
     out.push(sec('Green lights', glTable(E), small('Benchmark and target VDOT come from the plan. Your result is graded from your laps (run classifier bands) and races. Result VDOT is what that result implies: race VDOT for races, and for sessions the VDOT whose T, I or R pace matches yours (M runs on the marathon scale). Hand-typed or GPS-short laps can misread, so treat a borderline grade as a prompt to look, not a verdict.')));
     if (E.readies.length) out.push(sec('Ready before the taper', h('div', { class: 'ss-now' }, E.readies.map(r => h('div', { class: r.ok ? 'ok' : '' }, h('b', { text: (r.ok ? '✓ ' : '○ ') + r.label }), h('p', { text: r.ev }))))));
@@ -471,13 +503,14 @@
               h('tr', null, h('td', { class: 'k', text: 'Session' }), h('td', { text: b.gl.session || '—' })), h('tr', null, h('td', { class: 'k', text: 'Pass' }), h('td', { text: b.gl.pass })), b.gl.reset ? h('tr', null, h('td', { class: 'k', text: 'Reset' }), h('td', { text: b.gl.reset })) : null,
               g && g.res.some(r => r.ev) ? h('tr', null, h('td', { class: 'k', text: 'Your data' }), h('td', { text: g.res.map(r => r.ev).filter(Boolean).join(' · ') })) : null))),
             b.src ? h('div', { class: 'ss-src', text: 'Source: ' + b.src }) : null));
+        d.addEventListener('toggle', () => { if (!d.open) return; openId = b.id; d.parentNode && d.parentNode.querySelectorAll('.ss-blk[open]').forEach(o => { if (o !== d) o.open = false; }); });
         return d;
       })))];
   }
 
   let refBand = 'T';
   function paceChart(E) {
-    const V = E.inUse, mid = V ? Math.round(V) : 53, rows = []; for (let v = mid + 5; v >= mid - 5; v--) rows.push(v);
+    const V = E.inUse, mid = V ? Math.round(V) : 53, rows = []; for (let v = mid + 10; v >= mid - 10; v--) rows.push(v);
     const BANDS = { E: ['Easy', v => paceAt(v, 0.70)], M: ['Marathon', mPace], T: ['Threshold', v => paceAt(v, 0.88)], I: ['Interval', v => paceAt(v, 0.975)], R: ['Repetition', v => paceAt(v, 1.10)] };
     const SEG = [['200 m', 200], ['300 m', 300], ['400 m', 400], ['600 m', 600], ['800 m', 800], ['1K', 1000], ['1200 m', 1200], ['1 mi', MI_M]];
     const t = s => s < 60 ? String(Math.round(s)) : fp(s);
@@ -489,7 +522,7 @@
       h('tbody', null, rows.map(v => h('tr', { class: rowCls(v) }, h('td', { text: String(v) }), SEG.map(([, m]) => h('td', { class: 'n', text: t(f(v) * m / MI_M) }))))));
     const pills = h('div', { class: 'ss-pills', role: 'tablist' }, Object.entries(BANDS).filter(([k]) => k !== 'E').map(([k, [n]]) => h('button', { type: 'button', class: 'ss-pill' + (k === refBand ? ' on' : ''), 'aria-pressed': String(k === refBand), text: k + ' · ' + n, onclick: () => { refBand = k; draw(); } })));
     return h('div', null,
-      small((V ? 'VDOT in use: ' + n1(V) + ' (highlighted). ' : '') + 'VDOT ' + (mid - 5) + ' to ' + (mid + 5) + ', centered on the VDOT in use, so it moves when your paces do.'),
+      small((V ? 'VDOT in use: ' + n1(V) + ' (highlighted). ' : '') + 'VDOT ' + (mid - 10) + ' to ' + (mid + 10) + ', centered on the VDOT in use, so it moves when your paces do.'),
       h('h3', { text: 'Pace per mile' }), h('div', { class: 'ss-scroll' }, perMi),
       h('h3', { text: 'Time per rep' }), pills, h('div', { class: 'ss-scroll' }, seg),
       small('Daniels VO2 equations, same as Calendar > Paces: E 70%, T 88%, I 97.5%, R 110% of VO2max; M is marathon race pace at that VDOT. Half and Marathon are equivalent race times. Rep times under a minute are seconds.'));
