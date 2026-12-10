@@ -68,3 +68,11 @@ font:16px/1.55 Barlow,system-ui,sans-serif;color:var(--ss-ink);margin:0 calc(-1 
 .ss-ta{display:block;max-width:900px;resize:vertical;margin-top:8px}.ss input[type=file]{border:0;padding:0}
 .ss-err{color:var(--ss-red);font-size:14px;margin:8px 0}
 @media (prefers-reduced-motion:reduce){.ss *{transition:none!important}}
+.ss-blk h3{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ss-mark{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;font:700 14px/1 Barlow,sans-serif;color:#fff;flex:0 0 auto}
+.ss-mark.ss-done{background:var(--ss-go)}.ss-mark.ss-part{background:var(--ss-warn)}.ss-mark.ss-miss{background:var(--ss-red)}
+.ss-now-tag{font:600 12px/1 Barlow,sans-serif;padding:4px 8px;border-radius:999px;background:var(--ss-ink);color:var(--ss-bg)}
+.ss-prog{color:var(--ss-ink)!important;font-weight:500}
+.ss-blk.ss-done{opacity:.85}.ss-blk.ss-done[open]{opacity:1}
+.ss-blk.ss-now{box-shadow:0 0 0 2px var(--ss-ink)}
+@media (min-width:641px){.ss-tabs{top:var(--nav-h,46px)}}

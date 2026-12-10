@@ -34,7 +34,7 @@
     { g: 'Daniels points (rolling)', id: 'qpts_share', label: 'Workout quality share of points', kind: 'roll', f: 'pshare', agg: 'pshare', u: 'pct', win: 42 },
     { g: 'Races', id: 'vdot', label: 'Race VDOT (all-out races)', kind: 'races', f: 'vdot', u: 'vdot' }
   ];
-  const DEFAULT = ['t_pace', 'i_pace', 't_mpb', 'i_mpb', 'roll_qs', 'roll_t', 'roll_i', 'roll_r', 'roll_m'];
+  const DEFAULT = ['t_pace', 'i_pace', 'roll_wk', 'vdot'];
   const WINS = [7, 14, 28, 42, 90, 180, 365];
   const winOf = {}; SERIES.forEach(s => { if (s.win) winOf[s.id] = s.win; });
   const fmtU = { pace: fp, bpm: v => String(Math.round(v)), mpb: v => (+v).toFixed(2), mi: v => (+v).toFixed(1), c: v => (+v).toFixed(0) + '°C', sec: v => (+v).toFixed(1) + 's', vdot: v => (+v).toFixed(1), mi0: v => d3.format(',')(Math.round(v)), pct: v => Math.round(v * 100) + '%' };
@@ -59,6 +59,56 @@
   const snapshot = () => ({ sel: [...selected], win: { ...winOf }, c: Object.fromEntries(CTRLS.map(id => { const e = $(id); return [id, e.type === 'checkbox' ? e.checked : e.value]; })) });
   try { const v = JSON.parse(localStorage.getItem(KEY) || 'null'); if (v) { if (Array.isArray(v.sel)) { selected = new Set(v.sel.filter(id => SERIES.some(s => s.id === id))); SERIES.forEach(s => { $('tbs-' + s.id).checked = selected.has(s.id); }); } if (v.win) Object.entries(v.win).forEach(([id, n]) => { if (winOf[id] !== undefined) { winOf[id] = n; const e = $('tbw-' + id); if (e) e.value = n; } }); if (v.c) Object.entries(v.c).forEach(([id, val]) => { const e = $(id); if (!e) return; if (e.type === 'checkbox') e.checked = !!val; else e.value = val; }); if (v.c && v.c['tb-preset'] && v.c['tb-preset'] !== 'custom') setPreset(v.c['tb-preset']); } } catch (e) {}
   $('tb-save').addEventListener('click', () => { try { localStorage.setItem(KEY, JSON.stringify(snapshot())); $('tb-saved').hidden = false; setTimeout(() => { $('tb-saved').hidden = true; }, 3000); } catch (e) { $('tb-saved').textContent = 'This browser blocked saving.'; $('tb-saved').hidden = false; } });
+  // ---------- Builder bar (12-10-26): chips for the chosen metrics, a searchable "Add metric" menu, quick charts, and
+  // pill controls for range, layout and smoothing. It drives the original controls (kept, hidden) so saved views still work.
+  const RF_ = window.RF, h = RF_.h;
+  const layoutEl = document.querySelector('#trends .tb-layout'), sideEl = document.querySelector('#trends .tb-side');
+  const syncChecks = () => SERIES.forEach(s => { const c = $('tbs-' + s.id); if (c) c.checked = selected.has(s.id); });
+  const QUICK = [['Threshold', ['t_pace', 't_mpb']], ['Speed', ['i_pace', 'r_200']], ['Efficiency', ['e_mpb', 't_mpb', 'roll_bpm']], ['Volume', ['roll_wk', 'roll_q', 'roll_qs']], ['Race fitness', ['vdot', 't_pace', 'i_pace']], ['Easy runs', ['e_pace', 'e_hr']]];
+  const pills = (name, opts, get, set) => h('div', { class: 'tb2-pills', role: 'group', 'aria-label': name }, opts.map(([v, l]) => h('button', { type: 'button', 'aria-pressed': String(get() === v), text: l, onclick: () => { set(v); render(); draw(); } })));
+  let menuOpen = false, filtOpen = false, q = '';
+  const bar = h('div', { class: 'tb2' }); const chipsEl = h('div', { class: 'tb2-chips' }), ctrlEl = h('div', { class: 'tb2-ctrls' }), quickEl = h('div', { class: 'tb2-quick' }), filtEl = h('div', { class: 'tb2-pop tb2-filt', hidden: true }), menuEl = h('div', { class: 'tb2-pop tb2-menu', hidden: true });
+  bar.append(quickEl, chipsEl, menuEl, ctrlEl, filtEl);
+  if (layoutEl && sideEl) {
+    layoutEl.classList.add('tb2-on'); layoutEl.parentNode.insertBefore(bar, layoutEl);
+    // filters and display toggles move into the Filters popover; the date inputs into Custom
+    sideEl.querySelectorAll('.tb-group').forEach(g => { if (g.id !== 'tb-series' && !g.querySelector('#tb-preset')) filtEl.appendChild(g); });
+    const dr = $('tb-from').parentNode; dr.classList.add('tb2-dates'); ctrlEl.dataset.k = 'ctrls';
+    sideEl.hidden = true; bar._dates = dr;
+    const note = document.querySelector('#trends > .rf-note'); if (note) note.textContent = 'Build a chart: start from a quick chart or add metrics, then pick the range. Tap two points on the chart to compare a stretch.';
+  }
+  function render() {
+    if (!layoutEl) return;
+    const colors = C(); const sel = SERIES.filter(s => selected.has(s.id));
+    quickEl.replaceChildren(h('span', { class: 'tb2-lab', text: 'Quick charts' }), ...QUICK.map(([l, ids]) => h('button', { type: 'button', class: 'tb2-q', 'aria-pressed': String(ids.length === selected.size && ids.every(i => selected.has(i))), text: l, onclick: () => { selected = new Set(ids); syncChecks(); render(); draw(); } })));
+    chipsEl.replaceChildren(...sel.map((s, i) => h('span', { class: 'tb2-chip', style: '--sw:' + colors[i % colors.length] }, h('i'), s.label,
+      s.win ? h('select', { 'aria-label': s.label + ' window', onchange: e => { winOf[s.id] = +e.target.value; const o = $('tbw-' + s.id); if (o) o.value = e.target.value; draw(); } }, WINS.map(n => h('option', { value: n, text: n + 'd', selected: winOf[s.id] === n }))) : null,
+      h('button', { type: 'button', class: 'x', 'aria-label': 'Remove ' + s.label, text: '×', onclick: () => { selected.delete(s.id); syncChecks(); render(); draw(); } }))),
+      h('button', { type: 'button', class: 'tb2-add', 'aria-expanded': String(menuOpen), text: '+ Add metric', onclick: () => { menuOpen = !menuOpen; filtOpen = false; render(); if (menuOpen) { const i = menuEl.querySelector('input'); if (i) i.focus(); } } }),
+      sel.length ? h('button', { type: 'button', class: 'tb2-clear', text: 'Clear', onclick: () => { selected.clear(); syncChecks(); render(); draw(); } }) : null);
+    menuEl.hidden = !menuOpen;
+    if (menuOpen) {
+      const list = h('div', { class: 'tb2-list' });
+      const fill = () => { const t = q.trim().toLowerCase(); list.replaceChildren(...[...new Set(SERIES.map(s => s.g))].map(g => { const xs = SERIES.filter(s => s.g === g && (!t || t.split(/\s+/).every(w => (s.label + ' ' + g).toLowerCase().split(/[^a-z0-9]+/).some(x => x.startsWith(w))))); if (!xs.length) return null; return h('div', { class: 'tb2-grp' }, h('h5', { text: g }), xs.map(s => h('button', { type: 'button', 'aria-pressed': String(selected.has(s.id)), onclick: () => { if (selected.has(s.id)) selected.delete(s.id); else selected.add(s.id); syncChecks(); render(); draw(); } }, h('span', { class: 'ck', text: selected.has(s.id) ? '✓' : '+' }), s.label))); }).filter(Boolean)); };
+      const inp = h('input', { type: 'search', placeholder: 'Search metrics (pace, HR, miles, VDOT…)', value: q, oninput: e => { q = e.target.value; fill(); } });
+      fill(); menuEl.replaceChildren(h('div', { class: 'tb2-mh' }, inp, h('button', { type: 'button', class: 'tb-btn', text: 'Done', onclick: () => { menuOpen = false; render(); } })), list);
+    }
+    const pre = $('tb-preset');
+    const RANGES = [['6m', '6M'], ['12m', '12M'], ['24m', '2Y'], ['all', 'All'], ['custom', 'Custom']];
+    ctrlEl.replaceChildren(...[
+      h('div', { class: 'tb2-c' }, h('span', { class: 'tb2-lab', text: 'Range' }), pills('Range', RANGES, () => pre.value, v => { pre.value = v; pre.dispatchEvent(new Event('change')); })),
+      pre.value === 'custom' && bar._dates ? bar._dates : null,
+      h('div', { class: 'tb2-c' }, h('span', { class: 'tb2-lab', text: 'Layout' }), pills('Layout', [['grouped', 'Panels'], ['stack', 'Every series'], ['overlay', 'One chart']], () => $('tb-layout').value, v => { $('tb-layout').value = v; })),
+      h('div', { class: 'tb2-c' }, h('span', { class: 'tb2-lab', text: 'Smooth' }), pills('Smoothing', [['0', 'Off'], ['3', '3'], ['5', '5'], ['8', '8']], () => $('tb-smooth').value, v => { $('tb-smooth').value = v; })),
+      h('div', { class: 'tb2-c tb2-end' }, h('button', { type: 'button', class: 'tb-btn', 'aria-expanded': String(filtOpen), text: 'Filters', onclick: () => { filtOpen = !filtOpen; menuOpen = false; render(); } }), $('tb-save'), $('tb-reset'), $('tb-saved'))].filter(Boolean));
+    filtEl.hidden = !filtOpen;
+  }
+  if (layoutEl) {
+    $('tb-reset').addEventListener('click', () => setTimeout(render, 0));
+    document.addEventListener('click', e => { if (!e.target.isConnected) return; if ((menuOpen || filtOpen) && !bar.contains(e.target)) { menuOpen = false; filtOpen = false; render(); } });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && (menuOpen || filtOpen)) { menuOpen = false; filtOpen = false; render(); } });
+    render();
+  }
   const sessionSeries = (repsRows, s, opt) => {
     const minLen = s.band === 'T' ? opt.minLen : s.band === 'I' ? opt.minLenI : 0;
     const keep = r => { if (r.session === 'E') return false; if (opt.tread && r.tread) return false; if (s.band === 'T') { if (r.band === 'T') return opt.slow || !r.slow; if (opt.kast && r.band === 'I' && r.d >= 0.55) return true; return false; } return r.band === s.band; };
@@ -135,7 +185,7 @@
     const svg = d3.select(el).append('svg').attr('width', '100%').attr('viewBox', `0 0 ${W} ${H}`).attr('role', 'img').attr('aria-label', 'Trend chart of the selected series');
     const extOf = idxs => { const vs = idxs.flatMap(i => data[i].pts.map(p => p.sv ?? p.v)); if (!vs.length) return [0, 1]; let [lo, hi] = d3.extent(vs); if (lo === hi) { lo -= 1; hi += 1; } const pad = (hi - lo) * 0.08; return [lo - pad, hi + pad]; };
     const ys = new Array(data.length);
-    groups.forEach((gr, gi) => { if (shared(gi)) { const e = extOf(gr); const sc = d3.scaleLinear([Math.max(0, e[0]), e[1]], [panelH, 0]); gr.forEach(i => { ys[i] = sc; }); } else gr.forEach(i => { const e = extOf([i]); ys[i] = d3.scaleLinear(invert(data[i].s.u) ? [e[1], e[0]] : e, [panelH, 0]); }); });
+    groups.forEach((gr, gi) => { if (shared(gi)) { const e = extOf(gr); const sc = d3.scaleLinear([Math.max(0, e[0]), e[1]], [panelH, mode === 'overlay' ? 0 : 28]); gr.forEach(i => { ys[i] = sc; }); } else gr.forEach(i => { const e = extOf([i]); ys[i] = d3.scaleLinear(invert(data[i].s.u) ? [e[1], e[0]] : e, [panelH, mode === 'overlay' ? 0 : 28]); }); });
     const axisIdx = groups.map(gr => gr[0]); const tickSets = axisIdx.map(i => ys[i].ticks(nP === 1 ? 5 : 3));
     const lw = Math.max(...tickSets.map((t, gi) => measure(svg, t.map(fmtU[data[axisIdx[gi]].s.u])))) + 10;
     const rIdx = mode === 'overlay' && data[1] ? 1 : null; const rw = rIdx != null ? measure(svg, ys[1].ticks(5).map(fmtU[data[1].s.u])) + 10 : 12;
@@ -150,7 +200,11 @@
       g.selectAll('line.g').data(tickSets[gi]).join('line').attr('class', 'g').attr('x1', 0).attr('x2', w).attr('y1', v => ys[ai](v)).attr('y2', v => ys[ai](v)).attr('stroke', 'var(--cds-chart-grid)');
       g.append('g').call(d3.axisLeft(ys[ai]).tickValues(tickSets[gi]).tickFormat(fmtU[data[ai].s.u]).tickSize(0).tickPadding(6)).call(cleanAxis).call(ax => ax.select('.domain').remove());
       if (rIdx != null) g.append('g').attr('transform', `translate(${w},0)`).call(d3.axisRight(ys[1]).ticks(5).tickFormat(fmtU[data[1].s.u]).tickSize(0).tickPadding(6)).call(cleanAxis).call(ax => ax.select('.domain').remove()).call(ax => ax.selectAll('text').style('fill', data[1].color));
-      if (mode !== 'overlay') g.append('text').attr('x', 6).attr('y', 14).text(gr.length > 1 ? 'Rolling miles' : lab(data[ai].s)).attr('fill', 'var(--color-fg)').style('font-size', '12px').style('font-weight', '600');
+      if (mode !== 'overlay') {
+        g.append('text').attr('x', 6).attr('y', 16).text(gr.length > 1 ? 'Rolling miles' : lab(data[ai].s)).attr('fill', 'var(--color-fg)').style('font-size', '14px').style('font-weight', '600');
+        // headline: latest value and where the range started
+        const pts = data[ai].pts; if (gr.length === 1 && pts.length > 1) { const f = fmtTip[data[ai].s.u] || String, v = p => p.sv ?? p.v; const t = g.append('text').attr('x', w - 6).attr('y', 18).attr('text-anchor', 'end'); t.append('tspan').text(f(v(pts[pts.length - 1]))).attr('fill', data[ai].color).style('font-size', '18px').style('font-weight', '700').style('font-family', 'var(--font-cond, inherit)'); t.append('tspan').text('  from ' + f(v(pts[0]))).attr('fill', 'var(--color-fg-muted)').style('font-size', '12px'); }
+      }
       gr.forEach(i => {
         const d = data[i]; const y = ys[i];
         if (!d.pts.length) { if (gr.length === 1) g.append('text').attr('x', w / 2).attr('y', panelH / 2).attr('text-anchor', 'middle').text('No sessions match these filters in this range').attr('fill', 'var(--color-fg-muted)').style('font-size', '12px'); return; }
