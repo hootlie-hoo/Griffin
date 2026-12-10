@@ -35,6 +35,7 @@
 
   // Nav: tabs Calendar | Trends | Wellness, plus Nutrition when GriffinConfig.features.nutrition is on. Planning starts from a calendar day. Every other screen opens as a sheet over the current tab.
   const NUTRI = !!(window.GriffinConfig && GriffinConfig.features && GriffinConfig.features.nutrition);
+  { const sf = document.getElementById('sf-food'); if (sf) sf.hidden = !NUTRI; } // food-data credit only when Nutrition (which uses that data) is on
   if (!NUTRI) { const nb = document.querySelector('.rf-main [data-top="nutrition"]'), np = document.getElementById('nutrition'); if (nb) nb.remove(); if (np) np.remove(); }
   // Season (Premium planner) shows when GriffinConfig.features.season is on; js/season.js checks the entitlement.
   const SEASON = !!(window.GriffinConfig && GriffinConfig.features && GriffinConfig.features.season);
