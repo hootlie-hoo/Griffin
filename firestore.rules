@@ -5,6 +5,11 @@ service cloud.firestore {
     match /data/users/{uid}/{rest=**} {
       allow read, write: if request.auth != null && request.auth.uid == uid;
     }
+    // Premium entitlements: readable by their owner, written only by the server or the Firebase console.
+    match /entitlements/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow write: if false;
+    }
     match /{document=**} {
       allow read, write: if false;
     }

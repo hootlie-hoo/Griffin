@@ -36,13 +36,16 @@
   // Nav: tabs Calendar | Trends | Wellness, plus Nutrition when GriffinConfig.features.nutrition is on. Planning starts from a calendar day. Every other screen opens as a sheet over the current tab.
   const NUTRI = !!(window.GriffinConfig && GriffinConfig.features && GriffinConfig.features.nutrition);
   if (!NUTRI) { const nb = document.querySelector('.rf-main [data-top="nutrition"]'), np = document.getElementById('nutrition'); if (nb) nb.remove(); if (np) np.remove(); }
-  const TABS = ['calendar', 'trends-home', 'nutrition', 'wellness'];
-  const TAB_OF = { ...(NUTRI ? { nutrition: 'nutrition' } : {}), calendar: 'calendar', plan: 'calendar', 'plan-home': 'calendar', trends: 'trends-home', 'trends-home': 'trends-home', wellness: 'wellness', run: 'trends-home', lift: 'trends-home', 'run-home': 'trends-home', 'lift-home': 'trends-home' };
+  // Season (Premium planner) shows when GriffinConfig.features.season is on; js/season.js checks the entitlement.
+  const SEASON = !!(window.GriffinConfig && GriffinConfig.features && GriffinConfig.features.season);
+  if (!SEASON) { const sb = document.querySelector('.rf-main [data-top="season"]'), sp = document.getElementById('season'); if (sb) sb.remove(); if (sp) sp.remove(); }
+  const TABS = ['calendar', 'season', 'trends-home', 'nutrition', 'wellness'];
+  const TAB_OF = { ...(NUTRI ? { nutrition: 'nutrition' } : {}), ...(SEASON ? { season: 'season' } : {}), calendar: 'calendar', plan: 'calendar', 'plan-home': 'calendar', trends: 'trends-home', 'trends-home': 'trends-home', wellness: 'wellness', run: 'trends-home', lift: 'trends-home', 'run-home': 'trends-home', 'lift-home': 'trends-home' };
   const SPORT_OF = { run: 'run', 'run-home': 'run', 'run-plan': 'run', fitness: 'run', races: 'run', log: 'run', lift: 'lift', 'lift-home': 'lift', 'lift-plan': 'lift', 'lift-log': 'lift', 'lift-progress': 'lift', 'lift-muscles': 'lift', 'lift-sessions': 'lift' };
   const TITLE = { 'run-plan': 'Plan a run', 'lift-plan': 'Plan a lift', 'lift-log': 'Log a lift', fitness: 'Fitness and form', races: 'Races and blocks', recap: 'Annual Summary', log: 'Activity log', 'lift-progress': 'Progress by lift', 'lift-muscles': 'Muscles', 'lift-sessions': 'Sessions', session: 'Session', integrations: 'Integrations', avatar: 'Your avatar' };
   const SUBS = { run: ['fitness', 'races', 'recap', 'log'], lift: ['lift-progress', 'lift-muscles', 'lift-sessions', 'recap'] }; // the Overview views were dropped (12-08-26); their markup stays hidden
   const isSub = (id, sp) => id !== 'overview' && SUBS[sp].includes(id);
-  const HASH = { nutrition: 'nutrition', calendar: 'calendar', 'trends-home': 'trends', wellness: 'wellness' };
+  const HASH = { season: 'season', nutrition: 'nutrition', calendar: 'calendar', 'trends-home': 'trends', wellness: 'wellness' };
   const state = { tab: 'calendar', sport: 'run', stack: [], sub: { run: 'fitness', lift: 'lift-progress' } };
   const trView = document.getElementById('tr-view');
   const mainBtns = [...document.querySelectorAll('.rf-main button')];
