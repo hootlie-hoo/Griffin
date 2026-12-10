@@ -111,7 +111,7 @@
   }
   // Without the entitlement the tab stays out of the nav unless GriffinConfig.premium.showLocked is on (for an upsell later).
   const navBtn = document.querySelector('.rf-main [data-top="season"]');
-  const showNav = () => { if (navBtn) navBtn.hidden = !(ent || (CFG.premium || {}).showLocked); if (!ent && !(CFG.premium || {}).showLocked && window.RF.top && RF.top() === 'season') RF.show('calendar'); };
+  const showNav = () => { window.dispatchEvent(new Event('griffin-season')); if (navBtn) navBtn.hidden = !(ent || (CFG.premium || {}).showLocked); if (!ent && !(CFG.premium || {}).showLocked && window.RF.top && RF.top() === 'season') RF.show('calendar'); };
   const recheck = () => loadEnt().then(() => { showNav(); draw(); });
 
   // ---------- evaluation ----------
@@ -568,5 +568,5 @@
   loadEnt().then(() => { showNav(); lastV = -1; maybe(); });
   dash.onData(() => { lastV = -1; maybe(); });
   window.addEventListener('rf-tab', maybe);
-  window.GriffinSeason = { setEntitlementProvider: fn => { entFn = fn; recheck(); }, normalize, evaluate: () => { const P = plan(); return P ? evaluate(P) : null; } };
+  window.GriffinSeason = { setEntitlementProvider: fn => { entFn = fn; recheck(); }, normalize, plan: () => (ent ? plan() || null : null), evaluate: () => { const P = plan(); return P ? evaluate(P) : null; } };
 })();
