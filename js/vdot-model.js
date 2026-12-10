@@ -4,17 +4,18 @@
 // (Daniels' vo2()) scales up to a VO2max: the VDOT that effort says you have. A rep's average HR reads low because HR is still
 // climbing for the first minute or so; that shortfall is added back (45 s time constant from a jog-recovery HR).
 // A week's estimate is the time-weighted median over the chosen window (6 weeks by default). Then a personal correction:
-// the median gap between your earlier all-out races (under 20 mi, last 2 years, up to 5) and what the model said before each.
+// the gap between your earlier all-out races (under 20 mi, last 2 years) and what the model said before each, averaged with
+// recent races counting most (weight halves every 90 days).
 // Only races BEFORE a date move that date's value, so a race is always compared with a prediction made without it.
-// Checked on one runner's 3.5 years of data: quality-only is within about 1.8 VDOT of all-out races on average (2.7 with
-// easy runs in), and easy runs scatter twice as much, so quality-only is the default.
+// Checked on one runner's 3.5 years of data: quality-only is within about 1.4 VDOT of all-out races on average (2.7 with
+// easy runs in), and easy runs scatter twice as much, but easy runs are in by default (your choice, 12-10-26); Trends can switch to quality only.
 (function () {
   const MI = 1609.344, TAU = 45, D8 = 864e5;
   const vo2 = v => -4.60 + 0.182258 * v + 0.000104 * v * v;
   const iso = t => new Date(t).toISOString().slice(0, 10);
   const T = s => Date.parse(s + 'T00:00:00Z');
   const PREF = 'griffin-vdot-model';
-  const prefs = () => { let p = {}; try { p = JSON.parse(localStorage.getItem(PREF) || '{}') || {}; } catch (e) { } return { days: [14, 28, 42, 56, 84, 112].includes(+p.days) ? +p.days : 42, quality: p.quality !== false }; };
+  const prefs = () => { let p = {}; try { p = JSON.parse(localStorage.getItem(PREF) || '{}') || {}; } catch (e) { } return { days: [14, 28, 42, 56, 84, 112].includes(+p.days) ? +p.days : 42, quality: p.quality === true }; };
   const setPrefs = o => { const p = Object.assign(prefs(), o); try { localStorage.setItem(PREF, JSON.stringify(p)); } catch (e) { } memoKey = null; window.dispatchEvent(new Event('griffin-vdot-prefs')); return p; };
   // Your max HR setting, else the second-highest activity max HR in the year before your latest activity (skips one strap spike).
   function maxHr(acts, settings) {
@@ -74,7 +75,8 @@
     if (M && P.length) {
       // personal correction from races: residual of each race against the model the day before it
       resid = races.map(r => { const m = at(r.date); return m == null ? null : { date: r.date, r: +r.vdot - m }; }).filter(Boolean);
-      const off = date => { const lo = iso(T(date) - 730 * D8); const xs = resid.filter(x => x.date < date && x.date >= lo).slice(-5).map(x => x.r).sort((a, b) => a - b); const n = xs.length; return !n ? 0 : n % 2 ? xs[n >> 1] : (xs[n / 2 - 1] + xs[n / 2]) / 2; };
+      // recent races count most: each race's gap is weighted by half every 90 days (last 2 years)
+      const off = date => { let a = 0, w = 0; resid.forEach(x => { const age = T(date) - T(x.date); if (age <= 0 || age > 730 * D8) return; const k = Math.pow(0.5, age / (90 * D8)); a += k * x.r; w += k; }); return w ? a / w : 0; };
       const today = window.RF && RF.today ? RF.today() : iso(Date.now());
       let d = T(P[0].date) + Math.min(days, 28) * D8; d += ((7 - new Date(d).getUTCDay()) % 7) * D8;
       const end = T(today);
