@@ -18,7 +18,11 @@ window.GriffinConfig = {
   support: { url: '' },
   // features: switches for tabs that are still being built. nutrition: true brings back the Nutrition tab (code is kept in js/nutrition.js).
   // avatar: true turns on the avatar builder (Menu > Avatar) and the on-screen buddy (beta, code in js/avatar.js).
-  features: { nutrition: false, avatar: false },
+  // season: true shows the Season tab (year planner toward a goal race, js/season.js). It is a Premium feature: each account
+  //         needs entitlements/{uid} with { season: true } (or { premium: true }), written from the Firebase console or a payment webhook.
+  features: { nutrition: false, avatar: false, season: true },
+  // premium: { unlockAll: true } unlocks Premium features for everyone (testing only).
+  premium: { unlockAll: false },
   // COROS: self-service MCP + OAuth (no approval). clientId was registered for this address; other addresses register themselves.
   coros: { clientId: '8c93e895-f3d1-4935-96c8-bf7c8e943842', redirect: 'https://hootlie-hoo.github.io/Griffin/' }
 };
