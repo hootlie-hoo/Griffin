@@ -46,6 +46,7 @@
   // ---- read budget: synced collections carry _u (server time of the last change) and deletes leave a tombstone (_del),
   // so js/dash.js can ask Firestore only for what changed since this browser last looked (see syncColl there). ----
   const SYNCED = ['plan/workouts', 'plan/weeks', 'lift/templates', 'run/favorites', 'nutrition/days', 'nutrition/foods'];
+  let rawDeletes = false; // true only while deleting the account: real deletes, no tombstones
   const syncedColl = path => { const m = /^data\/users\/[^/]+\/(.+)\/[^/]+$/.exec(path || ''); return m && SYNCED.includes(m[1]) ? m[1] : null; };
   function stampWrites() {
     const F = firebase.firestore, FV = F.FieldValue;
@@ -63,7 +64,7 @@
         tell(ref, 'merge', a[i]); a[i] = { ...a[i], _u: FV.serverTimestamp() }; return oUpd.apply(this, a);
       };
       P.delete = function (...a) {
-        const { ref } = args(this, a); if (!syncedColl(ref.path)) return oDel.apply(this, a);
+        const { ref } = args(this, a); if (rawDeletes || !syncedColl(ref.path)) return oDel.apply(this, a);
         tell(ref, 'delete'); const t = { _del: true, _u: FV.serverTimestamp() }; return isB ? oSet.call(this, ref, t) : oSet.call(this, t);
       };
     });
@@ -130,6 +131,24 @@
     if (state.fs) { try { await state.fs.terminate(); await state.fs.clearPersistence(); } catch (e) { console.warn('clear cache', e); } }
     location.reload();
   }
+  // Delete the account: every document in data/users/{uid} (and the synced subcollections), then the Firebase Auth user,
+  // then this browser's copies. Google asks the person to sign in again first, because deleting a user needs a recent sign-in.
+  // entitlements/{uid} is server-owned and cannot be removed from here; the owner removes it in the Firebase console.
+  async function deleteAccount() {
+    const u = state.user; if (!u || !state.fs) throw new Error('Not signed in');
+    const p = new firebase.auth.GoogleAuthProvider(); p.setCustomParameters({ login_hint: u.email || '' });
+    await u.reauthenticateWithPopup(p);
+    const base = 'data/users/' + u.uid; const refs = [];
+    for (const c of SYNCED) (await state.fs.collection(base + '/' + c).get()).docs.forEach(d => refs.push(d.ref));
+    (await state.fs.collection(base).get()).docs.forEach(d => refs.push(d.ref));
+    rawDeletes = true;
+    try { for (let i = 0; i < refs.length; i += 400) { const b = state.fs.batch(); refs.slice(i, i + 400).forEach(r => b.delete(r)); await b.commit(); } }
+    finally { rawDeletes = false; }
+    await u.delete();
+    await wipeDevice(); Object.keys(localStorage).filter(k => k.startsWith('griffin')).forEach(k => localStorage.removeItem(k));
+    try { await state.fs.terminate(); await state.fs.clearPersistence(); } catch (e) { console.warn('clear cache', e); }
+    location.reload();
+  }
   function localOnly() { if (!DEV) return; localStorage.setItem(MODE, 'local'); location.reload(); }
   // Google Drive token for backups: asks once for the drive.file scope (files Griffin creates only).
   async function driveToken() {
@@ -138,10 +157,9 @@
     const r = await state.user.reauthenticateWithPopup(p); const c = r && (r.credential || firebase.auth.GoogleAuthProvider.credentialFromResult && firebase.auth.GoogleAuthProvider.credentialFromResult(r)); return c && c.accessToken;
   }
 
-  window.GriffinCloud = { ready, state, signIn, signOut, localOnly, putDs, driveToken, enabled: () => state.enabled };
+  window.GriffinCloud = { ready, state, signIn, signOut, deleteAccount, localOnly, putDs, driveToken, enabled: () => state.enabled };
 
   // ---- header + sign-in gate ----
-  document.addEventListener('DOMContentLoaded', () => {});
   ready.then(user => {
     const top = document.getElementById('hx-actions') || document.querySelector('.hx'); const { h } = window.RF || {}; if (!top || !h) return;
     if (!state.enabled) return;
