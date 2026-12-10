@@ -106,7 +106,7 @@ node test-pipeline.mjs path/to/export.zip path/to/races.csv   # sanity-check the
 - `js/setup.js` onboarding and settings
 - `js/core.js` shared helpers (element builder, dates, tooltips, notices)
 - `js/calendar.js`, `trends.js`, `recap.js`, `races.js`, `log.js`, `lift.js`, `liftplan.js`, `liftflow.js` (set-by-set logging), `wellness.js`, `coach.js` + `brain.js` (Coach) the views
-- `js/coros.js`, `js/garmin.js`, `js/backup.js` integrations and backups
+- `js/coros.js`, `js/backup.js` integrations and backups
 - `js/exlib.js` exercise library, generated from [free-exercise-db](https://github.com/yuhonas/free-exercise-db) (public domain, Unlicense) by `build/build_exlib.py`; stretching dropped, a few kettlebell / ring variations added
 
 ## COROS
@@ -115,7 +115,7 @@ Integrations > Connect COROS signs each person into their own COROS account (OAu
 
 ## Not in this version
 
-- **Garmin live sync.** Garmin's Personal API blocks browser calls, so it needs a small relay (`GriffinConfig.garmin.relay`), not built yet. Garmin exports already work through FIT import.
+- **Garmin live sync.** Garmin's Personal API blocks browser calls, so it needs a small relay, not built yet (the old key-saving stub was removed before launch). Garmin exports already work through FIT import.
 
 ## Notes
 

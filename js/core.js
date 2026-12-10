@@ -40,7 +40,6 @@
   // Season (Premium planner) shows when GriffinConfig.features.season is on; js/season.js checks the entitlement.
   const SEASON = !!(window.GriffinConfig && GriffinConfig.features && GriffinConfig.features.season);
   if (!SEASON) { const sb = document.querySelector('.rf-main [data-top="season"]'), sp = document.getElementById('season'); if (sb) sb.remove(); if (sp) sp.remove(); }
-  const TABS = ['calendar', 'season', 'trends-home', 'nutrition', 'wellness'];
   const TAB_OF = { ...(NUTRI ? { nutrition: 'nutrition' } : {}), ...(SEASON ? { season: 'season' } : {}), calendar: 'calendar', plan: 'calendar', 'plan-home': 'calendar', trends: 'trends-home', 'trends-home': 'trends-home', wellness: 'wellness', run: 'trends-home', lift: 'trends-home', 'run-home': 'trends-home', 'lift-home': 'trends-home' };
   const SPORT_OF = { run: 'run', 'run-home': 'run', 'run-plan': 'run', fitness: 'run', races: 'run', log: 'run', lift: 'lift', 'lift-home': 'lift', 'lift-plan': 'lift', 'lift-log': 'lift', 'lift-progress': 'lift', 'lift-muscles': 'lift', 'lift-sessions': 'lift' };
   const TITLE = { 'run-plan': 'Plan a run', 'lift-plan': 'Plan a lift', 'lift-log': 'Log a lift', fitness: 'Fitness and form', races: 'Races and blocks', recap: 'Annual Summary', log: 'Activity log', 'lift-progress': 'Progress by lift', 'lift-muscles': 'Muscles', 'lift-sessions': 'Sessions', session: 'Session', integrations: 'Integrations', avatar: 'Your avatar' };

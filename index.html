@@ -9,19 +9,19 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Griffin">
 <meta name="theme-color" content="#ffffff">
-<meta name="griffin-build" content="build?v=1797051000">
+<meta name="griffin-build" content="build?v=1797140000">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <title>Griffin</title>
-<link rel="stylesheet" href="tokens.css?v=1797051000">
-<link rel="stylesheet" href="app.css?v=1797051000">
-<link rel="stylesheet" href="calendar.css?v=1797051000">
-<link rel="stylesheet" href="liftplan.css?v=1797051000">
-<link rel="stylesheet" href="griffin.css?v=1797051000">
-<link rel="stylesheet" href="nutrition.css?v=1797051000">
-<link rel="stylesheet" href="avatar.css?v=1797051000">
-<link rel="stylesheet" href="season.css?v=1797051000">
-<link rel="stylesheet" href="theme.css?v=1797051000">
+<link rel="stylesheet" href="tokens.css?v=1797140000">
+<link rel="stylesheet" href="app.css?v=1797140000">
+<link rel="stylesheet" href="calendar.css?v=1797140000">
+<link rel="stylesheet" href="liftplan.css?v=1797140000">
+<link rel="stylesheet" href="griffin.css?v=1797140000">
+<link rel="stylesheet" href="nutrition.css?v=1797140000">
+<link rel="stylesheet" href="avatar.css?v=1797140000">
+<link rel="stylesheet" href="season.css?v=1797140000">
+<link rel="stylesheet" href="theme.css?v=1797140000">
 </head>
 <body>
 <div id="dash-root">
@@ -241,20 +241,8 @@
       <div class="int-act"></div>
     </div>
     <div class="rf-card int-card" id="int-garmin">
-      <div class="int-h"><div><p class="eyebrow">Watch</p><h3>Garmin</h3></div><span class="int-st" id="gm-st">Not connected</span></div>
-      <p class="rf-note" id="gm-soon">Garmin sync isn't available yet. Garmin watch files already work through Import (Settings).</p>
-      <details class="rf-how" id="gm-setup"><summary>Save a Garmin key now for later</summary>
-      <p class="rf-note">Garmin gives each person a personal key to their own data. You create it once in Garmin Connect, paste it here, and Griffin keeps it in your account.</p>
-      <ol class="int-steps">
-        <li>Open <a href="https://connect.garmin.com/app/settings/personalApiToken" target="_blank" rel="noopener">Garmin Connect, Personal API Token</a> and sign in. On the website it's under Settings, Account, Personal API Token.</li>
-        <li>Choose <b>Create Key</b>, accept the terms, and pick the longest expiry offered.</li>
-        <li>Copy the key. Garmin shows it only once.</li>
-        <li>Paste it below and choose <b>Save key</b>.</li>
-      </ol>
-      <div class="int-key"><input type="password" id="gm-key" autocomplete="off" spellcheck="false" placeholder="Paste your Garmin Personal API key"><button type="button" class="tb-btn primary" id="gm-save">Save key</button></div>
-      </details>
-      <div class="int-act" id="gm-act"></div>
-      <p class="rf-note" id="gm-msg"></p>
+      <div class="int-h"><div><p class="eyebrow">Watch</p><h3>Garmin</h3></div><span class="int-st">Coming later</span></div>
+      <p class="rf-note">Garmin live sync isn't available yet. Garmin watch files already work through Import (Settings).</p>
     </div>
   </section>
 
@@ -447,39 +435,38 @@
   <form class="co-f" id="co-form"><textarea id="co-in" rows="1" placeholder="Ask, plan a run, or paste a workout&hellip;" aria-label="Message"></textarea><button class="tb-btn primary" type="submit">Send</button></form>
 </div>
 
-<script src="js/d3.min.js?v=1797051000"></script>
-<script src="js/config.js?v=1797051000"></script>
-<script src="js/store.js?v=1797051000"></script>
-<script src="js/cloud.js?v=1797051000"></script>
-<script src="js/ai.js?v=1797051000"></script>
-<script src="js/dash.js?v=1797051000"></script>
-<script src="js/core.js?v=1797051000"></script>
-<script src="js/calcs.js?v=1797051000"></script>
-<script src="js/calendar.js?v=1797051000"></script>
-<script src="js/vdot-model.js?v=1797051000"></script>
-<script src="js/trends.js?v=1797051000"></script>
-<script src="js/recap.js?v=1797051000"></script>
-<script src="js/mileage.js?v=1797051000"></script>
-<script src="js/races.js?v=1797051000"></script>
-<script src="js/log.js?v=1797051000"></script>
-<script src="js/lift.js?v=1797051000"></script>
-<script src="js/exlib.js?v=1797051000"></script>
-<script src="js/liftplan.js?v=1797051000"></script><script src="js/lift-import.js?v=1797051000"></script><script src="js/lift-export.js?v=1797051000"></script><script src="js/liftflow.js?v=1797051000"></script><script src="js/wellness.js?v=1797051000"></script><script src="js/coros.js?v=1797051000"></script>
-<script src="js/runplan.js?v=1797051000"></script>
-<script src="js/backup.js?v=1797051000"></script>
-<script src="js/setup.js?v=1797051000"></script>
-<script src="js/tiles.js?v=1797051000"></script>
-<script src="js/home.js?v=1797051000"></script>
-<script src="js/garmin.js?v=1797051000"></script>
-<script src="js/brain.js?v=1797051000"></script>
-<script src="js/coach.js?v=1797051000"></script>
-<script src="js/session.js?v=1797051000"></script>
-<script src="js/nutri-calc.js?v=1797051000"></script>
-<script src="js/nutri-import.js?v=1797051000"></script>
-<script src="js/nutrition.js?v=1797051000"></script>
-<script src="js/avatar.js?v=1797051000"></script>
-<script src="js/season.js?v=1797051000"></script>
-<script src="js/season-import.js?v=1797051000"></script>
-<script src="js/footer.js?v=1797051000"></script>
+<script src="js/d3.min.js?v=1797140000"></script>
+<script src="js/config.js?v=1797140000"></script>
+<script src="js/store.js?v=1797140000"></script>
+<script src="js/cloud.js?v=1797140000"></script>
+<script src="js/ai.js?v=1797140000"></script>
+<script src="js/dash.js?v=1797140000"></script>
+<script src="js/core.js?v=1797140000"></script>
+<script src="js/calcs.js?v=1797140000"></script>
+<script src="js/calendar.js?v=1797140000"></script>
+<script src="js/vdot-model.js?v=1797140000"></script>
+<script src="js/trends.js?v=1797140000"></script>
+<script src="js/recap.js?v=1797140000"></script>
+<script src="js/mileage.js?v=1797140000"></script>
+<script src="js/races.js?v=1797140000"></script>
+<script src="js/log.js?v=1797140000"></script>
+<script src="js/lift.js?v=1797140000"></script>
+<script src="js/exlib.js?v=1797140000"></script>
+<script src="js/liftplan.js?v=1797140000"></script><script src="js/lift-import.js?v=1797140000"></script><script src="js/lift-export.js?v=1797140000"></script><script src="js/liftflow.js?v=1797140000"></script><script src="js/wellness.js?v=1797140000"></script><script src="js/coros.js?v=1797140000"></script>
+<script src="js/runplan.js?v=1797140000"></script>
+<script src="js/backup.js?v=1797140000"></script>
+<script src="js/setup.js?v=1797140000"></script>
+<script src="js/tiles.js?v=1797140000"></script>
+<script src="js/home.js?v=1797140000"></script>
+<script src="js/brain.js?v=1797140000"></script>
+<script src="js/coach.js?v=1797140000"></script>
+<script src="js/session.js?v=1797140000"></script>
+<script src="js/nutri-calc.js?v=1797140000"></script>
+<script src="js/nutri-import.js?v=1797140000"></script>
+<script src="js/nutrition.js?v=1797140000"></script>
+<script src="js/avatar.js?v=1797140000"></script>
+<script src="js/season.js?v=1797140000"></script>
+<script src="js/season-import.js?v=1797140000"></script>
+<script src="js/footer.js?v=1797140000"></script>
 </body>
 </html>
