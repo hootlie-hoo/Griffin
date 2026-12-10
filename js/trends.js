@@ -2,7 +2,7 @@
   const { fp, pd, cleanAxis, measure, fail, tipFor, showTip, esc, legend } = window.RF;
   const C = () => dash.colors;
   const SERIES = [
-    { g: 'VDOT', id: 'vdot_est', label: 'VDOT, training estimate (HR vs pace, 6 wks)', kind: 'model', f: 'vdot', u: 'vdot' },
+    { g: 'VDOT', id: 'vdot_est', label: 'VDOT, training estimate', kind: 'model', f: 'vdot', u: 'vdot' },
     { g: 'Threshold (T)', id: 't_pace', label: 'T pace', kind: 'reps', band: 'T', f: 'pace', u: 'pace' },
     { g: 'Threshold (T)', id: 't_hr', label: 'Avg HR on T reps', kind: 'reps', band: 'T', f: 'hr', u: 'bpm' },
     { g: 'Threshold (T)', id: 't_mpb', label: 'T efficiency (m per beat)', kind: 'reps', band: 'T', f: 'mpb', u: 'mpb' },
@@ -83,6 +83,9 @@
     const colors = C(); const sel = SERIES.filter(s => selected.has(s.id));
     quickEl.replaceChildren(h('span', { class: 'tb2-lab', text: 'Quick charts' }), ...QUICK.map(([l, ids]) => h('button', { type: 'button', class: 'tb2-q', 'aria-pressed': String(ids.length === selected.size && ids.every(i => selected.has(i))), text: l, onclick: () => { selected = new Set(ids); syncChecks(); render(); draw(); } })));
     chipsEl.replaceChildren(...sel.map((s, i) => h('span', { class: 'tb2-chip', style: '--sw:' + colors[i % colors.length] }, h('i'), s.label,
+      s.kind === 'model' && window.GriffinVdot ? (() => { const pf = GriffinVdot.prefs(); return [
+        h('select', { 'aria-label': 'Training estimate smoothing window', title: 'Smoothing window: how many weeks of efforts each point uses', onchange: e => GriffinVdot.setPrefs({ days: +e.target.value }) }, [14, 28, 42, 56, 84, 112].map(n => h('option', { value: n, text: (n / 7) + ' wk', selected: pf.days === n }))),
+        h('select', { 'aria-label': 'Training estimate efforts', title: 'Quality reps only (default) or easy runs too', onchange: e => GriffinVdot.setPrefs({ quality: e.target.value === 'q' }) }, [['q', 'Quality only'], ['all', 'Incl. easy']].map(([v, t]) => h('option', { value: v, text: t, selected: (v === 'q') === pf.quality })))]; })() : null,
       s.win ? h('select', { 'aria-label': s.label + ' window', onchange: e => { winOf[s.id] = +e.target.value; const o = $('tbw-' + s.id); if (o) o.value = e.target.value; draw(); } }, WINS.map(n => h('option', { value: n, text: n + 'd', selected: winOf[s.id] === n }))) : null,
       h('button', { type: 'button', class: 'x', 'aria-label': 'Remove ' + s.label, text: '×', onclick: () => { selected.delete(s.id); syncChecks(); render(); draw(); } }))),
       h('button', { type: 'button', class: 'tb2-add', 'aria-expanded': String(menuOpen), text: '+ Add metric', onclick: () => { menuOpen = !menuOpen; filtOpen = false; render(); if (menuOpen) { const i = menuEl.querySelector('input'); if (i) i.focus(); } } }),
@@ -170,13 +173,15 @@
     el.classList.remove('dash-skeleton'); if ($('fitness').hidden) return;
     const D = cache;
     const opt = { minLenI: 0, minLen: +$('tb-minlen').value, noFirst: $('tb-nofirst').checked, slow: $('tb-slow').checked, kast: $('tb-kast').checked, tread: $('tb-tread').checked };
-    const from = pd($('tb-from').value || '2000-01-01'), to = pd($('tb-to').value || new Date().toISOString().slice(0, 10));
+    let from = pd($('tb-from').value || '2000-01-01'); const to = pd($('tb-to').value || new Date().toISOString().slice(0, 10));
     const k = +$('tb-smooth').value; const sel = SERIES.filter(s => selected.has(s.id)); const colors = C();
-    const lab = s => s.win ? `${s.label}, rolling ${winOf[s.id]}d` : s.label;
+    const lab = s => s.win ? `${s.label}, rolling ${winOf[s.id]}d` : s.kind === 'model' && window.GriffinVdot ? (pf => `${s.label}, ${pf.days / 7} wk, ${pf.quality ? 'quality reps' : 'incl. easy runs'}`)(GriffinVdot.prefs()) : s.label;
     legend('tb-legend', sel.map((s, i) => [lab(s), colors[i % colors.length], 'line']));
     el.innerHTML = '';
     if (!sel.length) { const e = document.createElement('div'); e.className = 'tb-empty'; e.textContent = 'Pick at least one series on the left.'; el.appendChild(e); return; }
-    const data = sel.map((s, i) => { const all = seriesData(s, D, opt); const sm = smooth(all, s.kind === 'roll' || s.kind === 'model' ? 0 : k); return { s, color: colors[i % colors.length], pts: sm.filter(p => p.d >= from && p.d <= to) }; });
+    const full = sel.map(s => smooth(seriesData(s, D, opt), s.kind === 'roll' || s.kind === 'model' ? 0 : k));
+    if ($('tb-preset').value === 'all') { const f0 = d3.min(full.flat(), p => p.d); if (f0) from = f0; } // All = from the first point shown, not a fixed year
+    const data = sel.map((s, i) => ({ s, color: colors[i % colors.length], pts: full[i].filter(p => p.d >= from && p.d <= to) }));
     const mode = $('tb-layout').value;
     const isMiles = d => d.s.kind === 'roll' && d.s.agg === 'sum' && (d.s.u === 'mi' || d.s.u === 'mi0') && !['pts', 'q_pts'].includes(d.s.f);
     let groups;
@@ -213,7 +218,7 @@
         if (!d.pts.length) { if (gr.length === 1) g.append('text').attr('x', w / 2).attr('y', panelH / 2).attr('text-anchor', 'middle').text('No sessions match these filters in this range').attr('fill', 'var(--color-fg-muted)').style('font-size', '12px'); return; }
         const val = p => p.sv ?? p.v;
         if (d.s.kind === 'roll') { if (gr.length === 1 && mode !== 'overlay') g.append('path').datum(d.pts).style('fill', d.color).attr('opacity', 0.12).attr('d', d3.area().x(p => x(p.d)).y0(panelH).y1(p => y(val(p)))); g.append('path').datum(d.pts).attr('fill', 'none').style('stroke', d.color).attr('stroke-width', 2.25).attr('stroke-linejoin', 'round').attr('d', d3.line().x(p => x(p.d)).y(p => y(val(p)))); }
-        else if (d.s.id === 'vdot_est') { g.append('path').datum(d.pts).attr('fill', 'none').style('stroke', d.color).attr('stroke-width', 2.5).attr('stroke-linejoin', 'round').attr('d', d3.line().curve(d3.curveMonotoneX).x(p => x(p.d)).y(p => y(val(p)))); }
+        else if (d.s.id === 'vdot_est') { const segs = [[]]; d.pts.forEach((p, j) => { if (j && p.d - d.pts[j - 1].d > 22 * 864e5) segs.push([]); segs[segs.length - 1].push(p); }); /* break the line where there's no estimate (no quality work) */ g.append('g').selectAll('circle').data(segs.filter(sg => sg.length === 1).flat()).join('circle').attr('cx', p => x(p.d)).attr('cy', p => y(val(p))).attr('r', 2.5).style('fill', d.color); g.append('g').selectAll('path').data(segs.filter(sg => sg.length > 1)).join('path').attr('fill', 'none').style('stroke', d.color).attr('stroke-width', 2.5).attr('stroke-linejoin', 'round').attr('d', d3.line().curve(d3.curveMonotoneX).x(p => x(p.d)).y(p => y(val(p)))); }
         else { g.append('g').selectAll('circle').data(d.pts).join('circle').attr('cx', p => x(p.d)).attr('cy', p => y(p.v)).attr('r', d.s.kind === 'runs' ? 2 : 3).style('fill', d.color).attr('opacity', k && d.s.kind !== 'races' ? 0.35 : (d.s.kind === 'runs' ? 0.55 : 0.9)); if (d.s.kind !== 'races' && (d.s.kind === 'reps' || k)) g.append('path').datum(d.pts).attr('fill', 'none').style('stroke', d.color).attr('stroke-width', k ? 2.25 : 1).attr('opacity', k ? 1 : 0.45).attr('stroke-linejoin', 'round').attr('d', d3.line().x(p => x(p.d)).y(p => y(val(p)))); }
       });
     });
@@ -241,5 +246,6 @@
     }).on('pointerleave', () => { tip.hidden = true; cross.style('display', 'none'); if (rangeSel.a && !rangeSel.b) selBand.style('display', 'none'); });
   }
   dash.onData(draw);
+  window.addEventListener('griffin-vdot-prefs', () => draw());
   window.addEventListener('rf-tab', draw);
 })();
