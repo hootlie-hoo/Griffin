@@ -327,14 +327,8 @@
     const P = E.P, G = P.goal, out = [];
     const wksLeft = Math.max(0, Math.ceil((T(G.date) - T(E.td)) / (7 * D8)));
     const gp = G.time_s / G.dist_mi;
-    const nowTxt = (E.raced ? n1(+E.raced.vdot) + ' raced' : '—') + (E.est ? ' / ' + n1(+E.est.vdot) + ' est.' : '');
-    out.push(sec(null, h('h1', { text: P.title }), P.summary ? h('p', { class: 'ss-lede', text: P.summary }) : null,
-      h('div', { class: 'ss-kpis' },
-        h('div', { class: 'ss-kpi' }, h('b', { text: nowTxt }), h('span', { text: P.scale.name + ' VDOT today' + (E.raced ? ' (' + E.raced.race + ', ' + fmt(E.raced.date) + ')' : '') })),
-        h('div', { class: 'ss-kpi' }, h('b', { text: hms(E.needS) }), h('span', { text: P.scale.name + ' that says goal (VDOT ' + n1(E.needV) + ')' })),
-        h('div', { class: 'ss-kpi' }, h('b', { text: fp(gp) + '/mi' }), h('span', { text: 'goal race pace' + (E.inUse ? ' · M today ' + fp(mPace(E.inUse)) + '/mi at VDOT ' + n1(E.inUse) : '') })),
-        h('div', { class: 'ss-kpi' }, h('b', { text: wksLeft + ' wks' }), h('span', { text: 'to ' + G.name + ', ' + fmt(G.date) + (G.date_note ? ' (' + G.date_note + ')' : '') }))),
-      statusStrip(E), proposalCard(E), ...reevalCards(E),
+    out.push(sec(null, todayView(E), proposalCard(E), ...reevalCards(E)));
+    out.push(sec('Season', small(G.name + ', ' + fmt(G.date) + (G.date_note ? ' (' + G.date_note + ')' : '') + ', ' + wksLeft + ' wks out. Goal pace ' + fp(gp) + '/mi; the ' + P.scale.name + ' that says goal is ' + hms(E.needS) + ' (VDOT ' + n1(E.needV) + '). Today: ' + (E.raced ? n1(+E.raced.vdot) + ' raced' : '—') + (E.est ? ', ' + n1(+E.est.vdot) + ' estimated' : '') + '.'),
       legend(P), svgBox('ss-fig-v', box => vdotChart(E, box)),
       small('Solid line: planned ' + P.scale.name + ' VDOT. Teal: marathon-equivalent (' + P.scale.name + ' VDOT less a gap of ' + P.gap.start + ' narrowing to ' + P.gap.end + ' by race day). Dashed red: goal on the marathon scale. Dotted red: your current estimated VDOT (from races and HR). Diamonds: your races. Tap a band to open that block.'),
       h('h2', { class: 'ss-h2s', text: 'Weekly and cumulative miles' }),
@@ -343,20 +337,40 @@
     out.push(sec('Green lights', glTable(E), small('Benchmark and target VDOT come from the plan. Your result is graded from your laps (run classifier bands) and races. Result VDOT is what that result implies: race VDOT for races, and for sessions the VDOT whose T, I or R pace matches yours (M runs on the marathon scale). Hand-typed or GPS-short laps can misread, so treat a borderline grade as a prompt to look, not a verdict.')));
     if (E.readies.length) out.push(sec('Ready before the taper', h('div', { class: 'ss-now' }, E.readies.map(r => h('div', { class: r.ok ? 'ok' : '' }, h('b', { text: (r.ok ? '✓ ' : '○ ') + r.label }), h('p', { text: r.ev }))))));
     out.push(sec('Race checkpoints', raceTable(E), small('Results come from Settings > Races. Dates marked TBC need confirming before you register.')));
-    out.push(sec('Paces in use', paceTiles(E)));
     return out;
   }
 
-  function statusStrip(E) {
-    const pv = E.planV(E.td), cur = E.est ? +E.est.vdot : E.raced ? +E.raced.vdot : null;
-    const gl = E.gls.find(g => g.block === E.curB);
-    const items = [];
-    items.push(h('div', null, h('b', { text: 'Now: ' + E.curB.title }), h('p', { text: fmt(E.curB.start) + ' to ' + fmt(E.curB.end) + '. Plan VDOT ' + (E.curB.vdot_from || '—') + ' → ' + (E.curB.vdot_to || '—') + '.' })));
-    if (pv && cur) { const d = cur - pv; items.push(h('div', null, h('b', { text: Math.abs(d) < 0.3 ? 'On the curve' : d > 0 ? 'Ahead of the curve by ' + n1(d) : 'Behind the curve by ' + n1(-d) }), h('p', { text: 'Plan says ' + n1(pv) + ' today; your data says ' + n1(cur) + (E.est ? ' (runs, ' + fmt(E.est.date) + ')' : '') + '.' }))); }
-    if (E.lw && E.lw.plan) { const p = E.lw.actual / E.lw.plan; items.push(h('div', null, h('b', { text: 'Last week ' + E.lw.actual.toFixed(0) + ' of ' + E.lw.plan + ' mi' }), h('p', { text: p >= 0.9 ? 'On plan.' : p >= 0.75 ? 'A little light.' : 'Well short of plan. One week does not move fitness; two or three in a row do.' }))); }
-    if (gl) items.push(h('div', null, h('b', null, 'Green light: ', badge(gl.status)), h('p', { text: gl.block.gl.session + (gl.res.find(r => r.ev) ? ' · ' + gl.res.find(r => r.ev).ev : '') })));
-    return h('div', { class: 'ss-now' }, items);
+  // Day-to-day lead: paces to run now, this week's days, and what's next. The far goal sits lower down.
+  function todayView(E) {
+    const P = E.P, td = E.td, mon = monday(td), sun = addDays(mon, 6);
+    const get = id => { const x = dash.data(id); return x.status === 'ok' ? x.data : []; };
+    const runs = get('runs').filter(r => r.date >= mon && r.date <= sun), plans = get('plan').filter(p => p.date >= mon && p.date <= sun && !p._del && (p.kind || 'run') !== 'lift');
+    const wr = E.wkRows.find(w => w.mon === mon), sm = E.sums.get(E.curB.id);
+    let pw = null; for (const b of P.blocks) { const w = b.weeks.find(x => x.mon === mon); if (w) { pw = w; break; } }
+    const done = runs.reduce((a, r) => a + (+r.miles || 0), 0);
+    const ZC = { E: 'e', M: 'm', T: 't', I: 'i', R: 'r', Race: 'race' };
+    const days = [0, 1, 2, 3, 4, 5, 6].map(i => {
+      const d = addDays(mon, i), rs = runs.filter(r => r.date === d), ps = plans.filter(p => p.date === d);
+      const items = rs.length ? rs.map(r => h('span', { class: 'ss-dw done z-' + (ZC[r.type] || 'e'), text: (r.type || 'E') + ' ' + n1(+r.miles || 0) }))
+        : ps.map(p => h('span', { class: 'ss-dw plan', title: p.title || '', text: (p.title || (p.kind === 'race' ? 'Race' : 'Run')) + (+p.planned_mi ? ' · ' + n1(+p.planned_mi) : '') }));
+      return h('div', { class: 'ss-day' + (d === td ? ' today' : '') + (d < td ? ' past' : '') }, h('i', { text: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][i] + ' ' + new Date(T(d)).getUTCDate() }), items.length ? items : h('span', { class: 'ss-dw none', text: d < td ? 'Rest' : '—' }));
+    });
+    const noCal = !plans.some(p => p.date >= td);
+    const addBtn = noCal && pw && window.GriffinSeasonImport ? h('button', { type: 'button', class: 'ss-btn', text: 'Add this week to Calendar', onclick: () => { RF.show('calendar'); setTimeout(() => GriffinSeasonImport.open(), 50); } }) : null;
+    // what's next
+    const nextQ = get('plan').filter(p => p.date >= td && !p._del && (p.kind || 'run') === 'run' && /"zone":"[MTIR]"/.test(String(p.steps || ''))).sort((a, b) => a.date < b.date ? -1 : 1)[0];
+    const nextGl = E.gls.find(g => g.win[1] >= td && ['upcoming', 'due', 'manual'].includes(g.status));
+    const nextRace = (P.races || []).filter(r => r.date >= td).sort((a, b) => a.date < b.date ? -1 : 1)[0];
+    const dAway = d => { const n = Math.round((T(d) - T(td)) / D8); return n === 0 ? 'today' : n === 1 ? 'tomorrow' : 'in ' + n + ' days'; };
+    const card = (k, b, p) => h('div', null, h('span', { class: 'k', text: k }), h('b', { text: b }), p ? h('p', { text: p }) : null);
+    const next = h('div', { class: 'ss-next' },
+      card('This week', n1(done) + (wr && wr.plan ? ' of ' + wr.plan : '') + ' mi', E.curB.title + (sm && sm.wkNo ? ', week ' + sm.wkNo + ' of ' + sm.weeks : '') + (pw ? '. Plan: ' + [pw.q1, pw.q2, pw.long].filter(Boolean).map(t => t.replace(/★/g, '').trim()).join(' · ') : '')),
+      nextQ ? card('Next quality', nextQ.title || 'Workout', fmtDay(nextQ.date) + ', ' + dAway(nextQ.date) + (+nextQ.planned_mi ? ' · ' + n1(+nextQ.planned_mi) + ' mi' : '')) : pw && pw.q1 ? card('Next quality', pw.q1.replace(/★/g, '').trim(), 'This week, from the plan') : null,
+      nextGl ? card('Next green light', nextGl.block.gl.session || 'Benchmark', 'Week of ' + fmt(nextGl.win[0]) + ' (' + dAway(nextGl.win[0]) + '). Pass: ' + (nextGl.block.gl.pass || '—')) : null,
+      nextRace ? card('Next race', nextRace.name || nextRace.short, fmt(nextRace.date) + ', ' + dAway(nextRace.date) + (nextRace.target ? '. Target ' + nextRace.target : '')) : null);
+    return h('div', { class: 'ss-today' }, h('h2', { text: 'Paces in use' }), paceTiles(E), h('h2', { text: 'This week' }), h('div', { class: 'ss-week' }, days), addBtn, next);
   }
+  const fmtDay = d => new Date(T(d)).toLocaleString('en-US', { weekday: 'short', timeZone: 'UTC' }) + ' ' + fmt(d);
 
   function proposalCard(E) {
     const pr = E.proposal; if (!pr) return null;
@@ -429,9 +443,8 @@
     const P = E.P, T_ = paceAt(V, 0.88), I_ = paceAt(V, 0.975), R_ = paceAt(V, 1.10), H_ = raceMin(V, P.scale.dist_mi * MI_M) * 60 / P.scale.dist_mi;
     const tile = (k, v, s) => h('div', { class: 'ss-kpi' }, h('b', { text: v }), h('span', { text: k + (s ? ' · ' + s : '') }));
     return h('div', null, h('div', { class: 'ss-kpis' }, tile('VDOT in use', n1(V), P.vnow ? 'from ' + P.vnow.src + ', ' + fmt(P.vnow.date) : 'from the block plan'),
-      tile('T', fp(T_) + '/mi'), tile('I', fp(I_) + '/mi', Math.round(I_ / MI_M * 400) + ' s/400'), tile('R', Math.round(R_ / MI_M * 200) + ' s/200', Math.round(R_ / MI_M * 400) + ' s/400'),
-      tile(P.scale.name.replace(/^./, c => c.toUpperCase()) + ' pace', fp(H_) + '/mi'), tile('M', fp(mPace(V)) + '/mi', 'goal race pace ' + fp(P.goal.time_s / P.goal.dist_mi)), tile('E', fp(paceAt(V, 0.70)) + '/mi')),
-      small('From the Daniels VO2 equations at the VDOT in use, using the same fractions as Calendar > Paces (T 88%, I 97.5%, R 110%). M is Daniels marathon pace at the VDOT in use, so it moves with your fitness, not with the goal; it reaches goal pace only when your VDOT does. Each block\'s own pace chips are the plan\'s figures. Full chart: Reference.'));
+      tile('E', fp(paceAt(V, 0.70)) + '/mi'), tile('M', fp(mPace(V)) + '/mi', 'goal race pace ' + fp(P.goal.time_s / P.goal.dist_mi)), tile('T', fp(T_) + '/mi'), tile('I', fp(I_) + '/mi', Math.round(I_ / MI_M * 400) + ' s/400'), tile('R', Math.round(R_ / MI_M * 200) + ' s/200', Math.round(R_ / MI_M * 400) + ' s/400'),
+      tile(P.scale.name.replace(/^./, c => c.toUpperCase()) + ' pace', fp(H_) + '/mi')));
   }
 
   function blocksView(E) {
