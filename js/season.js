@@ -444,8 +444,7 @@
     const tile = (k, v, s) => h('div', { class: 'ss-kpi' }, h('b', { text: v }), h('span', { text: k + (s ? ' · ' + s : '') }));
     return h('div', null, h('div', { class: 'ss-kpis' }, tile('VDOT in use', n1(V), P.vnow ? 'from ' + P.vnow.src + ', ' + fmt(P.vnow.date) : 'from the block plan'),
       tile('E', fp(paceAt(V, 0.70)) + '/mi'), tile('M', fp(mPace(V)) + '/mi', 'goal race pace ' + fp(P.goal.time_s / P.goal.dist_mi)), tile('T', fp(T_) + '/mi'), tile('I', fp(I_) + '/mi', Math.round(I_ / MI_M * 400) + ' s/400'), tile('R', Math.round(R_ / MI_M * 200) + ' s/200', Math.round(R_ / MI_M * 400) + ' s/400'),
-      tile(P.scale.name.replace(/^./, c => c.toUpperCase()) + ' pace', fp(H_) + '/mi')),
-      small('From the Daniels VO2 equations at the VDOT in use, using the same fractions as Calendar > Paces (T 88%, I 97.5%, R 110%). M is Daniels marathon pace at the VDOT in use, so it moves with your fitness, not with the goal; it reaches goal pace only when your VDOT does. Each block\'s own pace chips are the plan\'s figures. Full chart: Reference.'));
+      tile(P.scale.name.replace(/^./, c => c.toUpperCase()) + ' pace', fp(H_) + '/mi')));
   }
 
   function blocksView(E) {
