@@ -18,7 +18,6 @@
   const prefs = () => { const p = (dash.data('nprefs').data || [])[0]; if (!p) return {}; const o = { ...p }; delete o.id; return o; };
   const foods = () => (dash.data('nfoods').data || []);
   async function put(path, val) { const c = await dash.ctx(); if (!c) throw new Error('signed out'); const base = 'data/users/' + c.uid + '/'; await c.db.doc(base + path).set(clone(val)); }
-  async function del(path) { const c = await dash.ctx(); if (!c) throw new Error('signed out'); await c.db.doc('data/users/' + c.uid + '/' + path).delete(); }
   const saveDay = (d, doc) => put('nutrition/days/' + d, { ...doc, date: d }).catch(e => { console.error(e); toast("That wasn't saved. Check that you're signed in and try again."); });
   const savePrefs = p => put('prefs_nutrition', p).catch(e => { console.error(e); toast("That wasn't saved. Check that you're signed in and try again."); });
   // many docs at once (import): Firestore batches of 400, or one write on this device

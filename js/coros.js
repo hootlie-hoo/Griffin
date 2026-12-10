@@ -1,6 +1,6 @@
 // COROS, straight from the browser: "Build on COROS MCP" (self-service, no approval).
 // OAuth 2.0 with PKCE as a public client against COROS's authorization server, then MCP tool calls over HTTPS.
-// Each person connects their own COROS account on each device; tokens stay on that device.
+// Each person connects their own COROS account; the sign-in is kept on the device and in their own locked account space (see cloudRef).
 (function () {
   const { h, fmtD } = window.RF;
   const CFG = (window.GriffinConfig || {}).coros || {};

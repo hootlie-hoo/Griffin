@@ -44,8 +44,15 @@
     set: async (k, v) => { await set(k, v); if (G.cloud && k.startsWith('ds:') && window.GriffinCloud) { try { await window.GriffinCloud.putDs(G.uid, k.slice(3), v); } catch (e) { console.error('cloud save', e); } } },
     saveSettings: patch => { const s = saveSettings(patch); if (G.cloud) { const c = { ...s }; delete c.ai; G.db.doc('data/users/' + G.uid + '/prefs_settings').set({ json: JSON.stringify(c) }).catch(e => console.error(e)); } return s; },
     useCloud: (fs, uid) => { G.db = fs; G.uid = uid; G.cloud = true; },
-    exportPlan: () => { const m = G.cloud ? G._cloudPlan || {} : all(); return Object.fromEntries(Object.entries(m).filter(([k]) => !/prefs_(garmin|coros)/.test(k))); },
-    importPlan: m => { m = Object.fromEntries(Object.entries(m || {}).filter(([k]) => !/prefs_(garmin|coros)/.test(k))); if (!G.cloud) return save({ ...all(), ...(m || {}) }); const b = G.db.batch(); Object.entries(m || {}).forEach(([k, v]) => b.set(G.db.doc(k.replace(/^data\/users\/[^/]+\//, 'data/users/' + G.uid + '/')), v)); return b.commit(); }
+    exportPlan: () => { const m = all(); return Object.fromEntries(Object.entries(m).filter(([k]) => !/prefs_(garmin|coros)/.test(k))); },
+    importPlan: async m => {
+      // Only this account's own documents (data/users/<any>/...) are restored, re-pointed at the signed-in uid.
+      // Firestore allows 500 writes per batch, so cloud restores go in batches of 400.
+      m = Object.fromEntries(Object.entries(m || {}).filter(([k, v]) => /^data\/users\/[^/]+\/./.test(k) && !/prefs_(garmin|coros|consent)/.test(k) && v && typeof v === 'object'));
+      if (!G.cloud) return save({ ...all(), ...m });
+      const E = Object.entries(m);
+      for (let i = 0; i < E.length; i += 400) { const b = G.db.batch(); E.slice(i, i + 400).forEach(([k, v]) => b.set(G.db.doc(k.replace(/^data\/users\/[^/]+\//, 'data/users/' + G.uid + '/')), v)); await b.commit(); }
+    }
   };
   G.ready = () => (window.GriffinCloud ? window.GriffinCloud.ready : Promise.resolve(null));
   window.GriffinStore = G;
