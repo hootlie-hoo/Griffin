@@ -25,6 +25,7 @@ font:16px/1.55 Barlow,system-ui,sans-serif;color:var(--ss-ink);margin:0 calc(-1 
 .ss-prop b{font:700 20px "Barlow Condensed",sans-serif}.ss-prop p{margin:4px 0 10px;font-size:14px;color:var(--ss-mute)}
 .ss-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
 .ss-btn{font:600 15px Barlow,sans-serif;min-height:40px;padding:8px 16px;border-radius:8px;border:1px solid var(--ss-line);background:var(--ss-bg);color:var(--ss-ink);cursor:pointer}
+.ss-more{min-height:32px;padding:4px 12px;font-size:13px;margin-top:6px}
 .ss-btn.primary{background:var(--ss-ink);color:var(--ss-bg);border-color:var(--ss-ink)}.ss-btn.danger{color:var(--color-bad)}.ss-btn[disabled]{opacity:.6;cursor:wait}
 .ss-link{all:unset;cursor:pointer;font-weight:600;text-decoration:underline;text-decoration-color:var(--ss-line);text-underline-offset:3px}
 .ss-badge{display:inline-block;font:600 12px/1 Barlow,sans-serif;padding:4px 8px;border-radius:999px;white-space:nowrap;background:var(--ss-card);color:var(--ss-mute);border:1px solid var(--ss-line)}
