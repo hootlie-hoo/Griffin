@@ -1,0 +1,68 @@
+/* Theme (12-10-26): "race bib meets season wall chart", matched to the Season planner.
+   White ground, ink, track-red accent for selection, races and today; muted panels; Barlow for text and
+   Barlow Condensed (bib lettering) for headings and big numbers. Loaded last so it overrides the older purple theme
+   without touching each screen's layout. Fonts are self-hosted (fonts/, SIL OFL 1.1, see fonts/OFL.txt). */
+@font-face{font-family:'Barlow';font-style:normal;font-weight:400;font-display:swap;src:url(fonts/barlow-400.woff2) format('woff2');unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
+@font-face{font-family:'Barlow';font-style:normal;font-weight:500;font-display:swap;src:url(fonts/barlow-500.woff2) format('woff2');unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
+@font-face{font-family:'Barlow';font-style:normal;font-weight:600;font-display:swap;src:url(fonts/barlow-600.woff2) format('woff2');unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
+@font-face{font-family:'Barlow Condensed';font-style:normal;font-weight:600;font-display:swap;src:url(fonts/barlow-condensed-600.woff2) format('woff2');unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
+@font-face{font-family:'Barlow Condensed';font-style:normal;font-weight:700;font-display:swap;src:url(fonts/barlow-condensed-700.woff2) format('woff2');unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
+
+:root{
+--color-bg:light-dark(#ffffff,#121417);--color-panel:light-dark(#f6f7f9,#1a1d22);--color-fg:light-dark(#16181d,#eceef2);--color-fg-muted:light-dark(#5d6470,#a2a9b5);
+--color-border-line:light-dark(#e3e6ea,#2a2e35);--cds-border:light-dark(#dcdfe4,#30343c);--cds-text-secondary:light-dark(#5d6470,#a2a9b5);--cds-surface-popover:light-dark(#ffffff,#1d2026);
+--cds-chart-grid:light-dark(#eceef1,#23262c);--cds-chart-axis:light-dark(#c8ccd2,#3a3e46);--cds-chart-reference:light-dark(#8a9099,#6f7580);--cds-chart-muted:light-dark(#d8dce1,#33373f);
+--color-ok:light-dark(#1f7a4d,#5cc28f);
+--c1:light-dark(#d9772b,#f4a259);--c4:light-dark(#d6452b,#ff7d5e);
+--gr:light-dark(#d6452b,#ff7a5c);--gr2:var(--gr);--gr-grad:linear-gradient(var(--color-fg),var(--color-fg));
+--font-anthropic-sans:Barlow,system-ui,-apple-system,'Segoe UI',sans-serif;--font-anthropic-serif:Barlow,system-ui,sans-serif;--font-cond:'Barlow Condensed',Barlow,system-ui,sans-serif}
+body{font-size:16px;font-feature-settings:normal}
+/* headings and big numbers in condensed bib lettering */
+.rf h1,.rf h2,.rf h3,.hx-word,.gs-head h2,.cal-nav h3,.gf-head h2,.gf-empty h2,.dt-head h2,.rx-head h2,.hm-t,.co-h b,.rf-card-h h3,
+.st .val,.rf-kpi .val,.rc .tm,.bc .tm,.lp-v span,.rx-num,.sd-kv{font-family:var(--font-cond);font-weight:700;letter-spacing:0}
+.hx-word{font-size:1.6rem}
+.gs-head h2{font-size:24px}
+.rf-card-h h3,.rf h3{font-size:22px}
+.eyebrow{letter-spacing:.06em}
+/* header: plain ground, no gradient or wave */
+.hx{background:var(--color-bg);border:0;border-bottom:1px solid var(--color-border-line);border-radius:0;padding-inline:0}
+.hx::after{display:none}
+.hx-logo{filter:none}
+.hx h1.hx-wk-t,.hx .hx-wk-t{color:var(--gr)}
+/* top nav: tab bar with a red underline (desktop); bottom bar keeps icons (phone) */
+@media (min-width:641px){
+  .rf-nav{align-self:stretch;box-shadow:none;border:0;border-bottom:1px solid var(--color-border-line);border-radius:0;padding:0;background:var(--color-bg);-webkit-backdrop-filter:none;backdrop-filter:none;top:0}
+  .rf-main{background:none!important;padding:0;gap:4px;border-radius:0}
+  .rf-main button{font:600 16px/1 var(--font-anthropic-sans);color:var(--color-fg-muted);padding:14px 12px 11px;border-radius:0;border-bottom:3px solid transparent;background:none}
+  .rf-main button:hover{color:var(--color-fg)}
+  .rf-main button[aria-selected=true]{background:none;color:var(--color-fg);border-bottom-color:var(--gr)}
+  .rf-main button:focus-visible{outline:2px solid var(--gr);outline-offset:-2px}
+  .tr-bar{top:52px}
+}
+@media (max-width:640px){
+  .rf-main{background:color-mix(in srgb,var(--color-bg) 94%,transparent)}
+  .rf-main button[aria-selected=true]{color:var(--color-fg)}
+  .rf-main button[aria-selected=true] .rf-ico{stroke:var(--gr)}
+}
+/* buttons and selections: ink fills, red only as an accent */
+.tb-btn.primary,.hx-pop .tb-btn.primary{background:var(--color-fg);border-color:var(--color-fg);color:var(--color-bg)}
+.wk-q:first-child,.wk-q{background:var(--color-fg);color:var(--color-bg);box-shadow:none}
+.wk-q:nth-child(n+2){background:transparent;color:var(--color-fg)}
+.wk-q:nth-child(n+2):hover{box-shadow:inset 0 0 0 1px var(--color-fg)}
+.chip[aria-pressed=true],.seg button[aria-pressed=true],.tr-sub button[aria-selected=true]{background:var(--color-fg);border-color:var(--color-fg);color:var(--color-bg)}
+.tr-seg button[aria-pressed=true]{background:var(--color-bg);border-color:transparent;color:var(--color-fg);box-shadow:inset 0 -3px 0 var(--gr),0 1px 4px rgba(0,0,0,.08)}
+.rf-tabs button[aria-selected=true],.rf-stats button[aria-selected=true]{color:var(--color-fg);box-shadow:inset 0 -3px 0 var(--gr)}
+.tr-sub button:focus-visible,.tr-row:focus-visible{outline-color:var(--gr)}
+.tr-row:hover b{color:var(--gr)}
+.co-fab{background:var(--color-fg);color:var(--color-bg);box-shadow:0 10px 28px -10px rgba(0,0,0,.45)}
+.sync-btn{border-color:var(--color-border-line)}
+/* panels: flat fields instead of glows */
+.rf-card{border-radius:10px}
+.gf-empty,.rx-big{background:var(--color-panel)}
+.dt-panel{background:var(--color-panel)}
+.gs-scrim{background:rgba(18,20,23,.45)}
+.gs-panel{box-shadow:-24px 0 60px rgba(0,0,0,.18)}
+.gs-x,.gs-prev{background:var(--color-panel)}
+.gs-x:hover,.gs-prev:hover{background:var(--color-border-line)}
+@media (max-width:640px){.gs-panel{box-shadow:0 -18px 50px rgba(0,0,0,.22)}}
+.lg h1,.lg h2{font-family:var(--font-cond);letter-spacing:0}.lg h1{font-size:34px}.lg h2{font-size:24px}
