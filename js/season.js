@@ -30,6 +30,7 @@
   const vdotOf = (m, min) => vo2(m / min) / pctT(min);
   const raceMin = (V, m) => { let lo = 3, hi = 900; for (let i = 0; i < 80; i++) { const x = (lo + hi) / 2; if (vdotOf(m, x) > V) lo = x; else hi = x; } return lo; };
   const velFor = x => { const a = 0.000104, b = 0.182258, c = -4.60 - x; return (-b + Math.sqrt(b * b - 4 * a * c)) / (2 * a); };
+  const mPace = V => raceMin(V, 42195) * 60 / (42195 / MI_M); // Daniels M: marathon race pace at this VDOT (same as Calendar > Paces)
   const paceAt = (V, p) => MI_M / velFor(V * p) * 60; // s per mile at a fraction of VO2max (same fractions as Calendar > Paces)
   const n1 = v => (Math.round(v * 10) / 10).toFixed(1);
 
@@ -331,7 +332,7 @@
       h('div', { class: 'ss-kpis' },
         h('div', { class: 'ss-kpi' }, h('b', { text: nowTxt }), h('span', { text: P.scale.name + ' VDOT today' + (E.raced ? ' (' + E.raced.race + ', ' + fmt(E.raced.date) + ')' : '') })),
         h('div', { class: 'ss-kpi' }, h('b', { text: hms(E.needS) }), h('span', { text: P.scale.name + ' that says goal (VDOT ' + n1(E.needV) + ')' })),
-        h('div', { class: 'ss-kpi' }, h('b', { text: fp(gp) + '/mi' }), h('span', { text: 'goal pace' + (P.train_m ? ' (train ' + P.train_m + ')' : '') })),
+        h('div', { class: 'ss-kpi' }, h('b', { text: fp(gp) + '/mi' }), h('span', { text: 'goal race pace' + (E.inUse ? ' · M today ' + fp(mPace(E.inUse)) + '/mi at VDOT ' + n1(E.inUse) : '') })),
         h('div', { class: 'ss-kpi' }, h('b', { text: wksLeft + ' wks' }), h('span', { text: 'to ' + G.name + ', ' + fmt(G.date) + (G.date_note ? ' (' + G.date_note + ')' : '') }))),
       statusStrip(E), proposalCard(E), ...reevalCards(E),
       legend(P), svgBox('ss-fig-v', box => vdotChart(E, box)),
@@ -429,8 +430,8 @@
     const tile = (k, v, s) => h('div', { class: 'ss-kpi' }, h('b', { text: v }), h('span', { text: k + (s ? ' · ' + s : '') }));
     return h('div', null, h('div', { class: 'ss-kpis' }, tile('VDOT in use', n1(V), P.vnow ? 'from ' + P.vnow.src + ', ' + fmt(P.vnow.date) : 'from the block plan'),
       tile('T', fp(T_) + '/mi'), tile('I', fp(I_) + '/mi', Math.round(I_ / MI_M * 400) + ' s/400'), tile('R', Math.round(R_ / MI_M * 200) + ' s/200', Math.round(R_ / MI_M * 400) + ' s/400'),
-      tile(P.scale.name.replace(/^./, c => c.toUpperCase()) + ' pace', fp(H_) + '/mi'), tile('M (goal)', fp(P.goal.time_s / P.goal.dist_mi) + '/mi', P.train_m ? 'train ' + P.train_m : '')),
-      small('From the Daniels VO2 equations at the VDOT in use, using the same fractions as Calendar > Paces (T 88%, I 97.5%, R 110%). Each block\'s own pace chips are the plan\'s figures. M stays at goal pace all year.'));
+      tile(P.scale.name.replace(/^./, c => c.toUpperCase()) + ' pace', fp(H_) + '/mi'), tile('M', fp(mPace(V)) + '/mi', 'goal race pace ' + fp(P.goal.time_s / P.goal.dist_mi)), tile('E', fp(paceAt(V, 0.70)) + '/mi')),
+      small('From the Daniels VO2 equations at the VDOT in use, using the same fractions as Calendar > Paces (T 88%, I 97.5%, R 110%). M is Daniels marathon pace at the VDOT in use, so it moves with your fitness, not with the goal; it reaches goal pace only when your VDOT does. Each block\'s own pace chips are the plan\'s figures. Full chart: Reference.'));
   }
 
   function blocksView(E) {
@@ -461,8 +462,29 @@
       })))];
   }
 
+  let refBand = 'T';
+  function paceChart(E) {
+    const V = E.inUse, mid = V ? Math.round(V) : 53, rows = []; for (let v = mid + 5; v >= mid - 5; v--) rows.push(v);
+    const BANDS = { E: ['Easy', v => paceAt(v, 0.70)], M: ['Marathon', mPace], T: ['Threshold', v => paceAt(v, 0.88)], I: ['Interval', v => paceAt(v, 0.975)], R: ['Repetition', v => paceAt(v, 1.10)] };
+    const SEG = [['200 m', 200], ['300 m', 300], ['400 m', 400], ['600 m', 600], ['800 m', 800], ['1K', 1000], ['1200 m', 1200], ['1 mi', MI_M]];
+    const t = s => s < 60 ? String(Math.round(s)) : fp(s);
+    const rowCls = v => 'ss-pcr' + (V && Math.round(V) === v ? ' cur' : '');
+    const perMi = h('table', { class: 'ss-table ss-pct' }, h('thead', null, h('tr', null, h('th', { text: 'VDOT' }), Object.entries(BANDS).map(([k, [n]]) => h('th', { class: 'n', title: n, text: k + ' /mi' })), h('th', { class: 'n', text: 'Half' }), h('th', { class: 'n', text: 'Marathon' }))),
+      h('tbody', null, rows.map(v => h('tr', { class: rowCls(v) }, h('td', { text: String(v) }), Object.values(BANDS).map(([, f]) => h('td', { class: 'n', text: fp(f(v)) })), h('td', { class: 'n', text: hms(raceMin(v, 21097.5) * 60) }), h('td', { class: 'n', text: hms(raceMin(v, 42195) * 60) })))));
+    const f = BANDS[refBand][1];
+    const seg = h('table', { class: 'ss-table ss-pct' }, h('thead', null, h('tr', null, h('th', { text: 'VDOT' }), SEG.map(([n]) => h('th', { class: 'n', text: n })))),
+      h('tbody', null, rows.map(v => h('tr', { class: rowCls(v) }, h('td', { text: String(v) }), SEG.map(([, m]) => h('td', { class: 'n', text: t(f(v) * m / MI_M) }))))));
+    const pills = h('div', { class: 'ss-pills', role: 'tablist' }, Object.entries(BANDS).filter(([k]) => k !== 'E').map(([k, [n]]) => h('button', { type: 'button', class: 'ss-pill' + (k === refBand ? ' on' : ''), 'aria-pressed': String(k === refBand), text: k + ' · ' + n, onclick: () => { refBand = k; draw(); } })));
+    return h('div', null,
+      small((V ? 'VDOT in use: ' + n1(V) + ' (highlighted). ' : '') + 'VDOT ' + (mid - 5) + ' to ' + (mid + 5) + ', centered on the VDOT in use, so it moves when your paces do.'),
+      h('h3', { text: 'Pace per mile' }), h('div', { class: 'ss-scroll' }, perMi),
+      h('h3', { text: 'Time per rep' }), pills, h('div', { class: 'ss-scroll' }, seg),
+      small('Daniels VO2 equations, same as Calendar > Paces: E 70%, T 88%, I 97.5%, R 110% of VO2max; M is marathon race pace at that VDOT. Half and Marathon are equivalent race times. Rep times under a minute are seconds.'));
+  }
+
   function referenceView(P) {
-    return [sec('Reference', P.rules.length ? h('div', null, h('h3', { text: 'Rules and caps' }), h('ul', { class: 'ss-rules' }, P.rules.map(r => h('li', { text: r })))) : null,
+    const E = evaluate(P);
+    return [sec('VDOT pace chart', paceChart(E)), sec('Reference', P.rules.length ? h('div', null, h('h3', { text: 'Rules and caps' }), h('ul', { class: 'ss-rules' }, P.rules.map(r => h('li', { text: r })))) : null,
       P.ref.map(t => h('div', null, h('h3', { text: t.title }), h('div', { class: 'ss-scroll' }, h('table', { class: 'ss-table ss-ref' }, h('thead', null, h('tr', null, t.head.map(c => h('th', { text: c })))), h('tbody', null, t.rows.map(r => h('tr', null, r.map(c => h('td', { text: c }))))))), t.note ? small(t.note) : null)),
       small('Reference tables are part of your plan file and are stored in your account only.'))];
   }
