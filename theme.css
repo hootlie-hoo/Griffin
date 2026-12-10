@@ -26,6 +26,7 @@ body{font-size:16px;font-feature-settings:normal}
 .eyebrow{letter-spacing:.06em}
 /* header: plain ground, no gradient or wave */
 .hx{background:var(--color-bg);border:0;border-bottom:1px solid var(--color-border-line);border-radius:0;padding-inline:0}
+.hx{position:relative;z-index:50} /* the header holds the Account menu: keep it above the sticky nav and sub-tabs */
 .hx::after{display:none}
 .hx-logo{filter:none}
 .hx h1.hx-wk-t,.hx .hx-wk-t{color:var(--gr)}
