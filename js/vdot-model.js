@@ -8,14 +8,14 @@
 // recent races counting most (weight halves every 90 days).
 // Only races BEFORE a date move that date's value, so a race is always compared with a prediction made without it.
 // Checked on one runner's 3.5 years of data: quality-only is within about 1.4 VDOT of all-out races on average (2.7 with
-// easy runs in), and easy runs scatter twice as much, so quality-only is the default.
+// easy runs in), and easy runs scatter twice as much, but easy runs are in by default (your choice, 12-10-26); Trends can switch to quality only.
 (function () {
   const MI = 1609.344, TAU = 45, D8 = 864e5;
   const vo2 = v => -4.60 + 0.182258 * v + 0.000104 * v * v;
   const iso = t => new Date(t).toISOString().slice(0, 10);
   const T = s => Date.parse(s + 'T00:00:00Z');
   const PREF = 'griffin-vdot-model';
-  const prefs = () => { let p = {}; try { p = JSON.parse(localStorage.getItem(PREF) || '{}') || {}; } catch (e) { } return { days: [14, 28, 42, 56, 84, 112].includes(+p.days) ? +p.days : 42, quality: p.quality !== false }; };
+  const prefs = () => { let p = {}; try { p = JSON.parse(localStorage.getItem(PREF) || '{}') || {}; } catch (e) { } return { days: [14, 28, 42, 56, 84, 112].includes(+p.days) ? +p.days : 42, quality: p.quality === true }; };
   const setPrefs = o => { const p = Object.assign(prefs(), o); try { localStorage.setItem(PREF, JSON.stringify(p)); } catch (e) { } memoKey = null; window.dispatchEvent(new Event('griffin-vdot-prefs')); return p; };
   // Your max HR setting, else the second-highest activity max HR in the year before your latest activity (skips one strap spike).
   function maxHr(acts, settings) {
