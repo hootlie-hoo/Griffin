@@ -274,20 +274,24 @@
     E.gls.forEach(gl => { const sw = gl.block.weeks.find(w => w.star); if (!sw) return; const cx = x(sw.mon) + iw / nw / 2; g += `<line x1="${cx}" x2="${cx}" y1="${Tp}" y2="${Tp + ih}" stroke="var(--ss-go)" stroke-width="1.6" stroke-dasharray="3 4" pointer-events="none"/>`; });
     const step = (hi - lo) > 12 ? 2 : 1;
     for (let v = Math.ceil(lo); v <= hi; v += (narrow ? 2 : step)) g += `<line x1="${L}" x2="${L + iw}" y1="${y(v)}" y2="${y(v)}" stroke="var(--ss-line)" pointer-events="none"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" font-size="12" fill="var(--ss-mute)">${v}</text>`;
-    g += `<line x1="${L}" x2="${L + iw}" y1="${y(E.goalV)}" y2="${y(E.goalV)}" stroke="var(--ss-red)" stroke-dasharray="4 4" pointer-events="none"/><text x="${L + 6}" y="${y(E.goalV) + 15}" font-size="12" fill="var(--ss-red)">goal (marathon scale) ${n1(E.goalV)}</text>`;
+    const goalLab = `<text x="${L + 6}" y="${y(E.goalV) + 15}" font-size="12" fill="var(--ss-red)" stroke="var(--ss-bg,#fff)" stroke-width="3" paint-order="stroke">goal (marathon scale) ${n1(E.goalV)}</text>`;
+    g += `<line x1="${L}" x2="${L + iw}" y1="${y(E.goalV)}" y2="${y(E.goalV)}" stroke="var(--ss-red)" stroke-dasharray="4 4" pointer-events="none"/>`;
     if (P.curve.length) {
       g += `<polyline points="${P.curve.map(([d, v]) => `${x(d)},${y(v - E.gapAt(d))}`).join(' ')}" fill="none" stroke="var(--ss-mara)" stroke-width="2.5" stroke-linejoin="round" pointer-events="none"/>`;
       g += `<polyline points="${P.curve.map(([d, v]) => `${x(d)},${y(v)}`).join(' ')}" fill="none" stroke="var(--ss-ink)" stroke-width="2.5" stroke-linejoin="round" pointer-events="none"/>`;
     }
     // Current estimate, point in time (trended VDOT lives in Trends): classifier estimate from races + HR, else latest race.
     const nowV = E.est ? +E.est.vdot : E.raced ? +E.raced.vdot : null;
-    if (nowV) g += `<line x1="${L}" x2="${L + iw}" y1="${y(nowV)}" y2="${y(nowV)}" stroke="var(--ss-act)" stroke-width="1.6" stroke-dasharray="2 4" pointer-events="none"/><text x="${L + iw - 4}" y="${y(nowV) - 6}" text-anchor="end" font-size="12" font-weight="600" fill="var(--ss-act)">you now ${n1(nowV)} (${E.est ? 'races + HR' : 'latest race'})</text>`;
+    const labsTop = [goalLab];
+    if (nowV) g += `<line x1="${L}" x2="${L + iw}" y1="${y(nowV)}" y2="${y(nowV)}" stroke="var(--ss-act)" stroke-width="1.6" stroke-dasharray="2 4" pointer-events="none"/>`;
+    if (nowV) labsTop.push(`<text x="${L + iw - 4}" y="${y(nowV) - 6}" text-anchor="end" font-size="12" font-weight="600" fill="var(--ss-act)" stroke="var(--ss-bg,#fff)" stroke-width="3" paint-order="stroke">you now ${n1(nowV)} (${E.est ? 'races + HR' : 'latest race'})</text>`);
     E.raceDots.filter(r => r.date >= P.start).forEach(r => { g += `<rect x="${x(r.date) - 5}" y="${y(r.v) - 5}" width="10" height="10" transform="rotate(45 ${x(r.date)} ${y(r.v)})" fill="var(--ss-act)" stroke="var(--ss-bg)" stroke-width="1.5"><title>${esc(r.name)} ${esc(r.time || '')}: VDOT ${n1(r.v)}</title></rect>`; });
     if (E.td >= P.start && E.td <= P.goal.date) { const cx = x(E.td); g += `<line x1="${cx}" x2="${cx}" y1="${Tp}" y2="${Tp + ih}" stroke="var(--ss-ink)" stroke-width="1" opacity=".5" pointer-events="none"/><text x="${cx + 4}" y="${Tp + ih - 6}" font-size="11" fill="var(--ss-mute)">today</text>`; }
     if (!narrow && P.curve.length > 2) { const mid = P.curve[Math.floor(P.curve.length * 0.55)]; g += `<text x="${x(mid[0])}" y="${y(mid[1]) - 8}" font-size="12" fill="var(--ss-ink)" text-anchor="middle">${esc(P.scale.name)} VDOT</text><text x="${x(mid[0])}" y="${y(mid[1] - E.gapAt(mid[0])) + 16}" font-size="12" fill="var(--ss-mara)" text-anchor="middle">marathon-equivalent</text>`; }
     let lastLab = -1e9; const labs = P.races.filter(r => r.date >= P.start && r.date <= P.goal.date).sort((a, b) => a.goal ? 1 : b.goal ? -1 : 0);
     const gx = labs.find(r => r.goal); const minGap = narrow ? 30 : 44;
     labs.forEach(r => { const cx = x(r.date); const showLab = r.goal || (Math.abs(cx - lastLab) >= minGap && (!gx || x(gx.date) - cx >= minGap)); if (showLab && !r.goal) lastLab = cx; const v = r.goal ? E.planV(r.date) - E.gapAt(r.date) : E.planV(r.date); g += `<line x1="${cx}" x2="${cx}" y1="${Tp - 4}" y2="${Tp + ih}" stroke="var(--ss-red)" stroke-width="1" pointer-events="none"/>` + (v ? `<circle cx="${cx}" cy="${y(v)}" r="5" fill="var(--ss-red)" pointer-events="none"/>` : '') + (showLab ? `<text x="${cx}" y="${Tp - 10}" text-anchor="${r.goal ? 'end' : 'middle'}" font-size="12" font-weight="600" fill="var(--ss-red)">${esc(narrow ? r.short : r.label)}</text>` : ''); });
+    g += labsTop.join('');
     ticks(t0, t1).forEach(d => { g += `<text x="${x(d)}" y="${Hh - 8}" text-anchor="middle" font-size="12" fill="var(--ss-mute)">${mon3(d)}${narrow ? '' : ' ' + d.slice(2, 4)}</text>`; });
     return `<svg viewBox="0 0 ${Wd} ${Hh}" width="100%" height="${Hh}" role="img" aria-label="Planned VDOT curve with your race and run VDOT">${g}</svg>`;
   }
