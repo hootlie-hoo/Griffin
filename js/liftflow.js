@@ -234,7 +234,7 @@
     const dt = h('input', { type: 'date', value: gDate, 'aria-label': 'Date', onchange: e => { gDate = e.target.value || I.today(); renderGuided(); } });
     const nav = d => h('button', { class: 'tb-btn', type: 'button', text: d < 0 ? '‹' : '›', 'aria-label': d < 0 ? 'Previous day' : 'Next day', onclick: () => { gDate = I.addDays(gDate, d); renderGuided(); } });
     el.replaceChildren(...[h('div', { class: 'lg-top' }, nav(-1), dt, nav(1)),
-      all.some(p => I.hasLog(p) || +p.lift_done) && all.some(p => !I.hasLog(p) && !+p.lift_done) ? mergeBar(all) : null,
+      all.length > 1 ? mergeBar(all) : null,
       empty.length && !S.length ? h('div', { class: 'lg-list' }, empty.map(p => h('button', { type: 'button', class: 'lg-sess', onclick: () => editIn(p) },
         h('span', { class: 'eyebrow', text: 'Planned · no exercises yet' }), h('b', { text: p.title || 'Lift' }), h('small', { text: 'Tap to pick the exercises, then log it here.' })))) : null,
       S.length ? h('div', { class: 'lg-list' }, S.map(p => {
@@ -248,7 +248,7 @@
   // Two sessions on one day (a log that didn't land in the planned lift): fold them into one.
   function mergeBar(list) {
     const T = I.mergeTarget(list); const others = list.filter(p => p !== T);
-    const note = h('span', { class: 'rf-note', text: list.length + ' lift sessions on this day. Merge them into "' + (T.title || 'Lift') + '"? Logged sets fill the matching planned exercises; the rest are added as extra blocks.' });
+    const note = h('span', { class: 'rf-note', text: list.length + ' lift sessions on this day. Two by mistake? Merge them into "' + (T.title || 'Lift') + '": logged sets fill the matching exercises (an exercise logged twice keeps the fuller log); the rest are added as extra blocks.' });
     const b = h('button', { class: 'tb-btn', type: 'button', text: 'Merge into one', onclick: async e => { const bt = e.currentTarget; if (!bt.dataset.armed) { bt.dataset.armed = 1; bt.textContent = 'Tap again to merge'; return; } bt.disabled = true; const ok = await I.mergeSessions(T, others); note.textContent = ok ? 'Merged.' : 'Not merged. Try again.'; bt.disabled = false; delete bt.dataset.armed; bt.textContent = 'Merge into one'; } });
     return h('div', { class: 'lg-merge' }, note, b);
   }
