@@ -747,7 +747,7 @@
   }
   // An empty "Lift" placeholder (the coach's weekly plan puts these on lift days): a new session that day fills it in instead of adding a second one.
   const placeholder = date => sessions().find(p => p.date === date && !p.L.blocks.length && !+p.lift_done) || null;
-  // Fold other sessions on a day into one: logged sets fill the matching planned exercise; anything unplanned is added as its own block.
+  // Fold other sessions on a day into one: logged sets fill the matching planned exercise (an exercise logged in both keeps the fuller log); anything unplanned is added as its own block.
   function mergedLift(target, others) {
     const T = target.L || parseLift(target) || { blocks: [] }; let blocks = JSON.parse(JSON.stringify(T.blocks)); let title = target.title || '';
     others.forEach(o => {
@@ -756,8 +756,10 @@
       const items = blocks.flatMap(b => b.items); const used = new Set();
       L.forEach(b => { const nb = { label: b.label || '', items: [] };
         b.items.forEach(it => { const log = Array.isArray(it.log) ? it.log.filter(z => +z.r > 0) : [];
-          const m = items.find(x => x.ex === it.ex && !used.has(x) && !(Array.isArray(x.log) && x.log.length));
-          if (m && log.length) { used.add(m); m.log = log; if ((+m.sets || 0) < log.length) { m.sets = log.length; delete m.on; } if (it.form) m.form = it.form; if (!m.load) m.load = it.load || ''; }
+          const m = items.find(x => x.ex === it.ex && !used.has(x) && !(Array.isArray(x.log) && x.log.length)) || items.find(x => x.ex === it.ex && !used.has(x));
+          const mlog = m && Array.isArray(m.log) ? m.log.filter(z => +z.r > 0) : [];
+          if (m && log.length && mlog.length) { used.add(m); if (log.length > mlog.length) { m.log = log; if ((+m.sets || 0) < log.length) { m.sets = log.length; delete m.on; } } if (it.form && !m.form) m.form = it.form; } // the same exercise logged in both: one log, the fuller one
+          else if (m && log.length) { used.add(m); m.log = log; if ((+m.sets || 0) < log.length) { m.sets = log.length; delete m.on; } if (it.form) m.form = it.form; if (!m.load) m.load = it.load || ''; }
           else if (log.length || !items.some(x => x.ex === it.ex)) nb.items.push(it); });
         if (nb.items.length) blocks.push(nb); });
     });
