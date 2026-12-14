@@ -321,3 +321,6 @@
 .li-apps{margin:6px 0 0;padding-left:18px;font-size:12.5px;color:var(--color-fg-muted)}
 .li-apps li{margin:2px 0}
 .cal-sheet .li-row{flex-direction:row;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px;color:var(--color-fg)}
+.lg-merge{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;padding:10px 12px;margin-bottom:10px;border-radius:12px;border:1px dashed var(--lift-c,#7c5cff);background:color-mix(in srgb,var(--lift-c,#7c5cff) 6%,var(--color-bg))}
+.lg-merge .rf-note{flex:1 1 220px;margin:0}
+.lg-scope{margin:4px 0 2px}
