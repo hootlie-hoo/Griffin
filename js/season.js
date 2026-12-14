@@ -443,6 +443,21 @@
       tile(P.scale.name.replace(/^./, c => c.toUpperCase()) + ' pace', fp(H_) + '/mi')));
   }
 
+  // Edit one week's sessions (your own change, saved to your plan; nothing else in the plan moves). Leave a box empty to drop
+  // that session, e.g. Q2 empty and the MT run as the long run.
+  let editWk = null;
+  function editRow(P, b, w, cols) {
+    const inp = (v, l) => h('input', { type: 'text', class: 'ss-win', value: v || '', 'aria-label': l });
+    const q1 = inp(w.q1, cols[0]), q2 = inp(w.q2, cols[1]), lg = inp(w.long, cols[2]);
+    const mi = h('input', { type: 'number', class: 'ss-win n', min: '0', step: '1', value: w.mi != null ? w.mi : '', 'aria-label': 'Miles' });
+    const saveWk = async () => {
+      const m = +mi.value > 0 ? +mi.value : null;
+      const blocks = P.blocks.map(x => x.id !== b.id ? x : { ...x, weeks: x.weeks.map(y => y.mon !== w.mon ? y : { ...y, q1: q1.value.trim(), q2: q2.value.trim(), long: lg.value.trim(), mi: m, mi_label: m != null ? String(m) : '', est: m != null && m === y.mi ? y.est : false }) });
+      if (await save({ ...P, blocks })) { editWk = null; RF.toast('Week of ' + fmt(w.mon) + ' saved.'); }
+    };
+    return h('tr', { class: 'ss-wedit-row' }, h('td', { 'data-l': 'Week of', text: fmt(w.mon) }), h('td', { 'data-l': cols[0] }, q1), h('td', { 'data-l': cols[1] }, q2), h('td', { 'data-l': cols[2] }, lg), h('td', { 'data-l': 'Miles', class: 'n' }, mi),
+      h('td', { 'data-l': '' }, h('button', { type: 'button', class: 'ss-btn primary ss-more', text: 'Save', onclick: saveWk }), ' ', h('button', { type: 'button', class: 'ss-btn ss-more', text: 'Cancel', onclick: () => { editWk = null; draw(); } })));
+  }
   function blocksView(E) {
     const P = E.P;
     const pz = (b) => { if (!b.paces) return null; const se = (p, u) => !p ? '' : p[0] === p[1] || !p[1] ? p[0] + u : p[0] + ' → ' + p[1] + u; return h('div', null, h('div', { class: 'd', style: 'color:var(--ss-ink);margin-top:4px', text: 'Target paces, start → end' }), h('div', { class: 'd ss-pz' }, ['T', 'I', 'R', 'M'].filter(z => b.paces[z]).flatMap(z => [h('span', { text: z }), h('span', { text: se(b.paces[z], z === 'R' ? ' s/200' : '/mi') })]))); };
@@ -462,7 +477,7 @@
           h('summary', null, h('div', null, h('h3', null, mark, b.title, sm.state === 'now' ? h('span', { class: 'ss-now-tag', text: 'Now' }) : null, E.reevals.some(x => x.next === b && !x.decided) ? h('span', { class: 'ss-re-tag', text: 'Re-evaluate' }) : null), h('div', { class: 'd ss-prog', text: line }), h('div', { class: 'd', text: fmt(b.start) + ' to ' + fmt(b.end) + ' · ' + b.weeks.length + ' wks · ' + P.kinds[b.kind] }), h('div', { class: 'd', style: 'color:var(--ss-ink);font-weight:600', text: P.scale.name + ' VDOT: start ' + (b.vdot_from || '—') + ' → end ' + (b.vdot_to || '—') }), sm.state === 'done' ? null : pz(b)), h('span', { class: 'ss-gls' }, g ? badge(g.status) : null, h('span', { class: 'chev', 'aria-hidden': 'true', text: '›' }))),
           h('div', { class: 'ss-bb' }, ...reevalCards(E, b), reevalNote(E, b), sm.state === 'done' && b.paces ? h('details', { class: 'ss-pzc' }, h('summary', { text: 'Target paces' }), pz(b)) : null, b.note ? h('p', { text: b.note }) : null, b.chips.length ? h('div', { class: 'ss-chips' }, b.chips.map(c => h('span', { text: c }))) : null,
             h('table', { class: 'ss-table ss-stack' }, h('thead', null, h('tr', null, h('th', { text: 'Week of' }), cols.map(c => h('th', { text: c })), h('th', { class: 'n', text: 'Miles' }), h('th', { class: 'n', text: 'Actual' }))),
-              h('tbody', null, b.weeks.map(w => { const r = E.wkRows.find(x => x.mon === w.mon); return h('tr', { class: w.star ? 'star' : '' }, h('td', { 'data-l': 'Week of', text: fmt(w.mon) }), h('td', { 'data-l': cols[0], text: w.q1 }), h('td', { 'data-l': cols[1], text: w.q2 }), h('td', { 'data-l': cols[2], text: w.long }), h('td', { 'data-l': 'Miles', class: 'n', text: w.mi_label || (w.mi ? w.mi + (w.est ? ' (est.)' : '') : '') }), h('td', { 'data-l': 'Actual', class: 'n', text: r && r.actual != null ? r.actual.toFixed(1) : '' })); }))),
+              h('tbody', null, b.weeks.map(w => { const r = E.wkRows.find(x => x.mon === w.mon); if (editWk === b.id + '|' + w.mon) return editRow(P, b, w, cols); return h('tr', { class: w.star ? 'star' : '' }, h('td', { 'data-l': 'Week of' }, fmt(w.mon), addDays(w.mon, 6) >= E.td ? h('button', { type: 'button', class: 'ss-wedit', title: 'Edit this week', 'aria-label': 'Edit week of ' + fmt(w.mon), text: 'Edit', onclick: () => { editWk = b.id + '|' + w.mon; openId = b.id; draw(); } }) : null), h('td', { 'data-l': cols[0], text: w.q1 }), h('td', { 'data-l': cols[1], text: w.q2 }), h('td', { 'data-l': cols[2], text: w.long }), h('td', { 'data-l': 'Miles', class: 'n', text: w.mi_label || (w.mi ? w.mi + (w.est ? ' (est.)' : '') : '') }), h('td', { 'data-l': 'Actual', class: 'n', text: r && r.actual != null ? r.actual.toFixed(1) : '' })); }))),
             h('div', { class: 'ss-gl' }, h('h4', null, 'Green light ', g ? badge(g.status) : null), h('table', null, h('tbody', null,
               h('tr', null, h('td', { class: 'k', text: 'Session' }), h('td', { text: b.gl.session || '—' })), h('tr', null, h('td', { class: 'k', text: 'Pass' }), h('td', { text: b.gl.pass })), b.gl.reset ? h('tr', null, h('td', { class: 'k', text: 'Reset' }), h('td', { text: b.gl.reset })) : null,
               g && g.res.some(r => r.ev) ? h('tr', null, h('td', { class: 'k', text: 'Your data' }), h('td', { text: g.res.map(r => r.ev).filter(Boolean).join(' · ') })) : null))),

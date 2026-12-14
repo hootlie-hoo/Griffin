@@ -100,3 +100,6 @@ font:16px/1.55 Barlow,system-ui,sans-serif;color:var(--ss-ink);margin:0 calc(-1 
 .ss-next>div{background:var(--ss-card);border-radius:8px;padding:10px 12px}.ss-next .k{display:block;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--ss-mute)}
 .ss-next b{display:block;font:700 19px/1.2 "Barlow Condensed",sans-serif;margin:2px 0}.ss-next p{margin:0;font-size:13px;color:var(--ss-mute)}
 @media(max-width:640px){.ss-week{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.ss-wedit{all:unset;cursor:pointer;margin-left:8px;font-size:12px;font-weight:600;color:var(--ss-act);text-decoration:underline}
+.ss-win{font:inherit;font-size:14px;width:100%;min-width:9em;box-sizing:border-box;padding:6px 8px;border-radius:6px;border:1px solid var(--ss-line);background:var(--ss-bg);color:var(--ss-ink)}
+.ss-win.n{min-width:4.5em;width:5em;text-align:right}
