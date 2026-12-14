@@ -368,8 +368,10 @@
     const msg = h('p', { class: 'rf-note' });
     let armed = false;
     const del = deletable(row) ? h('button', { class: 'tb-btn danger', type: 'button', text: 'Delete', onclick: async () => { closeModal(); await removePlans([row], row.title || 'Lift'); } }) : null;
+    const I = LP._; const same = I && I.mergeSessions ? I.sessions().filter(p => p.date === row.date) : [];
+    const merge = same.length > 1 ? h('div', { class: 'lg-merge' }, h('span', { class: 'rf-note', text: same.length + ' lift sessions on this day. Two by mistake? Merge them into one.' }), h('button', { class: 'tb-btn', type: 'button', text: 'Merge into one', onclick: async e => { const bt = e.currentTarget; if (!bt.dataset.armed) { bt.dataset.armed = 1; bt.textContent = 'Tap again to merge'; return; } bt.disabled = true; const T = I.mergeTarget(same); if (await I.mergeSessions(T, same.filter(p => p !== T))) closeModal(); else { bt.disabled = false; msg.textContent = 'Not merged. Try again.'; } } })) : null;
     sh.append(h('div', { class: 'cal-sh-head' }, h('div', null, h('span', { class: 'cal-ltag', style: '--z:var(--lift-c)', text: 'Lift' }), h('h3', { text: row.title || 'Lift' })), h('span', { class: 'rf-note', text: fmtD(row.date, '%a %-d %b') + (done ? ' · logged' : '') })),
-      L.blocks.length ? list : h('p', { class: 'rf-note', text: row.notes || 'No exercises yet.' }),
+      merge, L.blocks.length ? list : h('p', { class: 'rf-note', text: row.notes || 'No exercises yet.' }),
       h('div', { class: 'cal-acts left' },
         L.blocks.length ? h('button', { class: 'tb-btn primary', type: 'button', text: done ? 'Edit log' : 'Log it', onclick: () => { closeModal(); LP.log(row); } }) : null,
         h('button', { class: 'tb-btn', type: 'button', text: 'Edit in planner', onclick: () => { closeModal(); LP.edit(row); } })),
