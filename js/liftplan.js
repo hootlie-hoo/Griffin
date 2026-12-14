@@ -189,7 +189,7 @@
         const log = Array.isArray(it.log) ? it.log.filter(s => +s.r > 0) : [];
         const x = ex(it.ex);
         if (!log.length) { if (+it.assumed && +it.sets) out.push({ date: p.date, ex: it.ex, name: x.name, variant: it.variant || '', sets: +it.sets, reps: 0, per: '', load: it.load || '', top_lb: loadNum(it.load), warmup: 0, assumed: 1, src: 'logged', session: p.id }); return; }
-        out.push({ form: it.form || '', date: p.date, ex: it.ex, name: x.name, variant: it.variant || '', sets: log.length, reps: log.reduce((a, s) => a + +s.r, 0), per: log.map(s => +s.r).join(','), loads: log.map(s => loadNum(s.l || it.load) || 0).join(','), load: log.map(s => s.l || it.load || '').find(Boolean) || '', top_lb: Math.max(0, ...log.map(s => loadNum(s.l || it.load))), warmup: b.label === 'Warm-up' ? 1 : 0, assumed: 0, src: 'logged', session: p.id });
+        out.push({ form: it.form || '', date: p.date, ex: it.ex, name: x.name, variant: it.variant || '', sets: log.length, reps: log.reduce((a, s) => a + +s.r, 0), per: log.map(s => +s.r).join(','), loads: log.map(s => loadNum(s.l || it.load) || 0).join(','), lds: log.map(s => String(s.l || it.load || '')).join('|'), load: log.map(s => s.l || it.load || '').find(Boolean) || '', top_lb: Math.max(0, ...log.map(s => loadNum(s.l || it.load))), warmup: b.label === 'Warm-up' ? 1 : 0, assumed: 0, src: 'logged', session: p.id });
       }));
     });
     const loggedDates = new Set(out.map(f => f.date));
@@ -276,7 +276,7 @@
     acts.append(ed.tpl ? null : h('button', { class: 'tb-btn', type: 'button', text: 'Save as template', onclick: saveTemplate }), h('button', { class: 'tb-btn', type: 'button', text: 'Copy as text', onclick: () => copy(asText({ ...rowData(), L: { blocks: ed.blocks } }), msg) }), h('button', { class: 'tb-btn', type: 'button', text: 'Cancel', onclick: close }), h('button', { class: 'tb-btn primary', type: 'button', text: ed.tpl ? 'Save template' : 'Save', onclick: save }));
     sh.append(acts); updPrev();
   }
-  const clean = blocks => blocks.map(b => ({ label: b.label || '', items: b.items.filter(i => i.ex).map(i => ({ ex: i.ex, sets: +i.sets || 0, reps: String(i.reps || ''), load: String(i.load || ''), note: String(i.note || ''), ...(Array.isArray(i.log) ? { log: i.log } : {}), ...(i.variant ? { variant: i.variant } : {}), ...(i.form ? { form: String(i.form) } : {}), ...(i.assumed ? { assumed: 1 } : {}) })) })).filter(b => b.items.length);
+  const clean = blocks => blocks.map(b => ({ label: b.label || '', items: b.items.filter(i => i.ex).map(i => ({ ex: i.ex, sets: +i.sets || 0, reps: String(i.reps || ''), load: String(i.load || ''), note: String(i.note || ''), ...(Array.isArray(i.log) ? { log: i.log } : {}), ...(i.variant ? { variant: i.variant } : {}), ...(i.form ? { form: String(i.form) } : {}), ...(i.assumed ? { assumed: 1 } : {}), ...(Array.isArray(i.on) && i.on.length && i.on.length === (+i.sets || 0) ? { on: i.on.map(Number) } : {}) })) })).filter(b => b.items.length);
   function rowData() {
     const L = { v: 1, blocks: clean(ed.blocks) };
     const d = { date: ed.date, kind: 'lift', title: (ed.title || '').trim() || autoName(), notes: ed.notes || '', steps: '[]', planned_mi: 0, planned_min: estMin(L), planned_pts: 0, order: ed.order || 0, lift: JSON.stringify(L), lift_done: ed.done ? 1 : 0 };
@@ -641,7 +641,16 @@
     for (let i = F.length - 1; i >= 0; i--) { const f = F[i]; if (f.ex === id && f.date < before && !f.assumed) return f; }
     return null;
   }
-  const lastTxt = f => f ? 'last ' + fmtD(f.date, '%-d %b') + ': ' + (f.per ? f.per.split(',').join(' / ') : f.reps + ' reps') + (f.load ? ' @ ' + f.load : '') : 'first time';
+  // Last time's sets. When the load changed between sets (2 x 8 @ 53, then 6 @ 72), each load is shown with its own sets.
+  function lastSets(f) {
+    const per = f && f.per ? f.per.split(',') : []; const L = f && f.lds != null ? String(f.lds).split('|') : [];
+    if (!per.length || L.length !== per.length || new Set(L.map(l => loadNum(l) + (/^\+/.test(l) ? '+' : ''))).size < 2) return null;
+    const g = []; per.forEach((r, k) => { const last = g[g.length - 1]; if (last && loadNum(last.l) === loadNum(L[k])) last.r.push(r); else g.push({ l: L[k], r: [r] }); });
+    return g;
+  }
+  const lastTxt = f => { if (!f) return 'first time'; const g = lastSets(f); const head = 'last ' + fmtD(f.date, '%-d %b') + ': ';
+    if (g) return head + g.map(x => x.r.join(' / ') + (x.l ? ' @ ' + x.l : '')).join(' · ');
+    return head + (f.per ? f.per.split(',').join(' / ') : f.reps + ' reps') + (f.load ? ' @ ' + f.load : ''); };
   function planToText(p) {
     const L = parseLift(p); if (!L) return '';
     return L.blocks.map(b => b.items.map(it => ex(it.ex).name + (it.load && it.load !== 'BW' ? ' ' + (/^[+@]/.test(it.load) ? it.load.replace(/\s*lb$/, '') : '@' + it.load.replace(/\s*lb$/, '')) : '') + ': ').join('\n')).join('\n\n');
@@ -711,7 +720,7 @@
     sh.append(h('div', { class: 'cal-sh-head' }, h('h3', { text: 'Review before saving' }), h('span', { class: 'rf-note', text: S.length + (S.length > 1 ? ' days' : ' day') })),
       h('p', { class: 'rf-note', text: 'Check each exercise matched the right lift. Nothing is written until you approve.' }));
     S.forEach(s => {
-      const target = (s.date === st.date && st.sid) ? all.find(p => p.id === st.sid) : all.find(p => p.date === s.date && !+p.lift_done);
+      const target = (s.date === st.date && st.sid) ? all.find(p => p.id === st.sid) : planFor(s.date, s.blocks.flatMap(b => b.items.map(i => i.ex)), all);
       const where = target ? 'Fills in "' + (target.title || 'Lift') + '" planned that day' : 'New logged session' + (legacy.has(s.date) ? ' (replaces the older log entry for that date)' : '');
       const rows = []; s.blocks.forEach(b => b.items.forEach(it => rows.push(h('tr', { class: it.ex ? '' : 'bad' },
         h('td', null, b.label === 'Warm-up' ? h('span', { class: 'lr-wu', text: 'Warm-up' }) : (b.items.length > 1 ? h('span', { class: 'lr-ss', text: 'Superset' }) : '')),
@@ -728,13 +737,50 @@
       h('button', { class: 'tb-btn primary', type: 'button', text: 'Approve and save', disabled: unk, onclick: async e => { e.currentTarget.disabled = true; msg.textContent = 'Saving…'; const ok = await commitRunning(S, st); if (ok) close(); else { msg.textContent = 'Not saved. Your list is kept; try again.'; e.currentTarget.disabled = false; } } })));
     modal().hidden = false;
   }
+  // ---------- one session per day: match a log to what was planned, merge duplicates ----------
+  const hasLog = p => (p.L || parseLift(p) || { blocks: [] }).blocks.some(b => b.items.some(i => Array.isArray(i.log) && i.log.some(s => +s.r > 0)));
+  // The planned session a log for this date belongs in: not yet logged, most exercises in common, then the first one that day.
+  function planFor(date, exIds, all) {
+    const C = (all || sessions()).filter(p => p.date === date && !+p.lift_done && !hasLog(p)); if (!C.length) return null;
+    const want = new Set(exIds || []); const score = p => flat(p.L || parseLift(p) || { blocks: [] }).filter(i => want.has(i.ex)).length;
+    return C.slice().sort((a, b) => score(b) - score(a) || (a.order || 0) - (b.order || 0))[0];
+  }
+  // An empty "Lift" placeholder (the coach's weekly plan puts these on lift days): a new session that day fills it in instead of adding a second one.
+  const placeholder = date => sessions().find(p => p.date === date && !p.L.blocks.length && !+p.lift_done) || null;
+  // Fold other sessions on a day into one: logged sets fill the matching planned exercise; anything unplanned is added as its own block.
+  function mergedLift(target, others) {
+    const T = target.L || parseLift(target) || { blocks: [] }; let blocks = JSON.parse(JSON.stringify(T.blocks)); let title = target.title || '';
+    others.forEach(o => {
+      const L = JSON.parse(JSON.stringify((o.L || parseLift(o) || { blocks: [] }).blocks));
+      if (!blocks.length) { blocks = L; if (!title || /^lift$/i.test(title)) title = o.title || title; return; }
+      const items = blocks.flatMap(b => b.items); const used = new Set();
+      L.forEach(b => { const nb = { label: b.label || '', items: [] };
+        b.items.forEach(it => { const log = Array.isArray(it.log) ? it.log.filter(z => +z.r > 0) : [];
+          const m = items.find(x => x.ex === it.ex && !used.has(x) && !(Array.isArray(x.log) && x.log.length));
+          if (m && log.length) { used.add(m); m.log = log; if ((+m.sets || 0) < log.length) { m.sets = log.length; delete m.on; } if (it.form) m.form = it.form; if (!m.load) m.load = it.load || ''; }
+          else if (log.length || !items.some(x => x.ex === it.ex)) nb.items.push(it); });
+        if (nb.items.length) blocks.push(nb); });
+    });
+    return { blocks, title };
+  }
+  async function mergeSessions(target, others) {
+    if (!target || !others.length) return false;
+    const { blocks, title } = mergedLift(target, others); const L = { v: 1, blocks: clean(blocks) };
+    const logged = L.blocks.some(b => b.items.some(i => Array.isArray(i.log) && i.log.length));
+    const upd = { lift: JSON.stringify(L), title: title || target.title || 'Lift', planned_min: estMin(L), lift_done: logged || others.some(o => +o.lift_done) ? 1 : +target.lift_done || 0 };
+    const c = others.find(o => o.coros_id); if (c && !target.coros_id) { upd.coros_id = c.coros_id; upd.coros_date = c.coros_date || null; }
+    return write(async (db, uid) => { if (db.batch) { const bt = db.batch(); bt.update(db.doc(wPath(uid, target.id)), upd); others.forEach(o => bt.delete(db.doc(wPath(uid, o.id)))); await bt.commit(); return; } await db.doc(wPath(uid, target.id)).update(upd); for (const o of others) await db.doc(wPath(uid, o.id)).delete(); });
+  }
+  // Which session on a day the others merge into: the planned one (no sets logged) if there is one, else the first.
+  const mergeTarget = list => list.find(p => !hasLog(p) && p.L.blocks.length) || list.find(p => !hasLog(p)) || list[0];
+
   async function commitRunning(S, st) {
     const btn = $('ll-save'); if (btn) btn.disabled = true;
     const all = sessions(); let ok = true;
     for (const s of S) {
       const blocks = s.blocks.map(b => ({ label: b.label || '', items: b.items.filter(i => i.ex && i.sets.length).map(i => ({ ex: i.ex, sets: i.sets.length, reps: i.sets.length ? String(i.sets[0].r) : '', load: i.load || (i.sets[0] && i.sets[0].l) || '', note: i.note, log: i.sets.map(z => ({ r: z.r, l: z.l || i.load || '' })) })) })).filter(b => b.items.length);
       if (!blocks.length) continue;
-      const target = (s.date === st.date && st.sid) ? all.find(p => p.id === st.sid) : all.find(p => p.date === s.date && !+p.lift_done);
+      const target = (s.date === st.date && st.sid) ? all.find(p => p.id === st.sid) : planFor(s.date, s.blocks.flatMap(b => b.items.map(i => i.ex)), all);
       if (target) {
         const L = parseLift(target) || { blocks: [] }; const items = flat(L); const used = new Set(); const extra = [];
         blocks.forEach(b => { const nb = { label: b.label || '', items: [] }; b.items.forEach(it => { const m = items.find(x => x.ex === it.ex && !used.has(x)); if (m) { used.add(m); m.log = it.log; if (!m.reps) m.reps = it.reps; if (!m.load) m.load = it.load; if (it.note) m.note = it.note; } else nb.items.push(it); }); if (nb.items.length) extra.push(nb); });
@@ -787,5 +833,5 @@
   // Calendar hooks: lift plans open here; day summaries for the activity popup.
   function daySummary(date) { return sessions().filter(p => p.date === date && p.L.blocks.length).map(p => ({ title: p.title, lines: p.L.blocks.map((b, bi) => (b.label || L_(bi, p.L.blocks)) + ': ' + b.items.map(it => { const x = ex(it.ex); const lg = +p.lift_done && it.log && it.log.length ? it.log.map(s => s.r).join('/') : (it.sets + '×' + (it.reps || '?')); return x.name + ' ' + lg + (it.load ? ' @ ' + it.load : ''); }).join(' + ')), done: !!+p.lift_done })); }
   window.RFLiftPlan = { isBW, lbOf, toLoad, numIn, parseLogLine, parseRunning, dateLine, edit, log: logSession, parse, search, ex, daySummary, asText, muscleSets, MNAME, flat, parseLift,
-    _: { parseRunning, matchName, picker, reviewLog: (text, date) => { logState = { date: date || today(), sid: '', text: String(text || '') }; saveRunning(); }, ex, MNAME, legacyId, legItems, best, EX, GROUPS, EQN, MUS, today, addDays, n1, newId, wPath, write, sessions, templates, clean, estMin, repNum, loadNum, lastFor, lastTxt, chipsFor, syncUserLib, letter, L_, ownForm, modal, sheet, open, close, renderPlan, renderLog: () => renderLog(), uses: () => useCount, setUses: m => { useCount = m; }, facts: () => { const D = dash.data('lift_sets'); return D && D.status === 'ok' ? D.data : []; }, commitRunning: (S, st) => commitRunning(S, st) } };
+    _: { parseRunning, matchName, picker, reviewLog: (text, date) => { logState = { date: date || today(), sid: '', text: String(text || '') }; saveRunning(); }, ex, MNAME, legacyId, legItems, best, EX, GROUPS, EQN, MUS, today, addDays, n1, newId, wPath, write, sessions, templates, clean, estMin, repNum, loadNum, lastFor, lastTxt, lastSets, planFor, placeholder, hasLog, mergeSessions, mergeTarget, chipsFor, syncUserLib, letter, L_, ownForm, modal, sheet, open, close, renderPlan, renderLog: () => renderLog(), uses: () => useCount, setUses: m => { useCount = m; }, facts: () => { const D = dash.data('lift_sets'); return D && D.status === 'ok' ? D.data : []; }, commitRunning: (S, st) => commitRunning(S, st) } };
 })();

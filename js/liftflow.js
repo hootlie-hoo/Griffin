@@ -182,6 +182,7 @@
     if (B.tpl) return saveTpl();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(B.date || '')) { msg('Pick a date.'); return; }
     if (B.order == null) { const P = dash.data('plan'); B.order = ((P && P.data) || []).filter(p => p.date === B.date).length; }
+    if (!B.id) { const ph = I.placeholder(B.date); if (ph) { B.id = ph.id; B.order = ph.order || 0; if (ph.coros_id) B.extra = { coros_id: ph.coros_id, coros_date: ph.coros_date }; } }
     const id = B.id || I.newId(); const data = rowData();
     if (await I.write((db, uid) => db.doc(I.wPath(uid, id)).set(data))) { msg('Saved to ' + fmtD(B.date, '%a %-d %b') + '.'); B.id = id; renderCanvas(); } else msg('That wasn\'t saved. Try again.');
   }
@@ -229,63 +230,104 @@
     const tg = $('lg-mode'); if (tg) { tg.textContent = textMode ? 'Log set by set' : 'Type it instead'; }
     if (textMode) { I.renderLog(); return; }
     if (G) return drawRound();
-    const S = sessionsOn(gDate).filter(p => p.L.blocks.length);
+    const all = sessionsOn(gDate); const S = all.filter(p => p.L.blocks.length); const empty = all.filter(p => !p.L.blocks.length && !+p.lift_done);
     const dt = h('input', { type: 'date', value: gDate, 'aria-label': 'Date', onchange: e => { gDate = e.target.value || I.today(); renderGuided(); } });
     const nav = d => h('button', { class: 'tb-btn', type: 'button', text: d < 0 ? '‹' : '›', 'aria-label': d < 0 ? 'Previous day' : 'Next day', onclick: () => { gDate = I.addDays(gDate, d); renderGuided(); } });
-    el.replaceChildren(h('div', { class: 'lg-top' }, nav(-1), dt, nav(1)),
+    el.replaceChildren(...[h('div', { class: 'lg-top' }, nav(-1), dt, nav(1)),
+      all.some(p => I.hasLog(p) || +p.lift_done) && all.some(p => !I.hasLog(p) && !+p.lift_done) ? mergeBar(all) : null,
+      empty.length && !S.length ? h('div', { class: 'lg-list' }, empty.map(p => h('button', { type: 'button', class: 'lg-sess', onclick: () => editIn(p) },
+        h('span', { class: 'eyebrow', text: 'Planned · no exercises yet' }), h('b', { text: p.title || 'Lift' }), h('small', { text: 'Tap to pick the exercises, then log it here.' })))) : null,
       S.length ? h('div', { class: 'lg-list' }, S.map(p => {
         const items = LP.flat(p.L); const done = +p.lift_done; const started = items.some(i => Array.isArray(i.log) && i.log.length);
         return h('button', { type: 'button', class: 'lg-sess' + (done ? ' done' : ''), onclick: () => start(p) },
           h('span', { class: 'eyebrow', text: done ? 'Logged · tap to edit' : started ? 'In progress · tap to resume' : 'Tap to start' }), h('b', { text: p.title || 'Lift' }),
           h('small', { text: p.L.blocks.map((b, bi) => (b.label === WU ? 'W' : I.L_(bi, p.L.blocks)) + ' ' + b.items.map(i => ex(i.ex).name).join(' + ')).join('  ·  ') }));
-      })) : h('div', { class: 'lg-none' }, h('p', { class: 'rf-note', text: 'Nothing planned on ' + fmtD(gDate, '%a %-d %b') + '.' }),
-        h('div', { class: 'cal-acts left' }, h('button', { class: 'tb-btn primary', type: 'button', text: 'Plan one', onclick: () => editIn(null, gDate) }), h('button', { class: 'tb-btn', type: 'button', text: 'Type what you did', onclick: () => { textMode = true; renderGuided(); } }))));
+      })) : empty.length ? null : h('div', { class: 'lg-none' }, h('p', { class: 'rf-note', text: 'Nothing planned on ' + fmtD(gDate, '%a %-d %b') + '.' }),
+        h('div', { class: 'cal-acts left' }, h('button', { class: 'tb-btn primary', type: 'button', text: 'Plan one', onclick: () => editIn(null, gDate) }), h('button', { class: 'tb-btn', type: 'button', text: 'Type what you did', onclick: () => { textMode = true; renderGuided(); } })))].filter(Boolean));
   }
+  // Two sessions on one day (a log that didn't land in the planned lift): fold them into one.
+  function mergeBar(list) {
+    const T = I.mergeTarget(list); const others = list.filter(p => p !== T);
+    const note = h('span', { class: 'rf-note', text: list.length + ' lift sessions on this day. Merge them into "' + (T.title || 'Lift') + '"? Logged sets fill the matching planned exercises; the rest are added as extra blocks.' });
+    const b = h('button', { class: 'tb-btn', type: 'button', text: 'Merge into one', onclick: async e => { const bt = e.currentTarget; if (!bt.dataset.armed) { bt.dataset.armed = 1; bt.textContent = 'Tap again to merge'; return; } bt.disabled = true; const ok = await I.mergeSessions(T, others); note.textContent = ok ? 'Merged.' : 'Not merged. Try again.'; bt.disabled = false; delete bt.dataset.armed; bt.textContent = 'Merge into one'; } });
+    return h('div', { class: 'lg-merge' }, note, b);
+  }
+  // Rounds an exercise takes part in. Normally rounds 1..sets; after a one-round swap it lists them (it.on), and the sets logged line up with that list.
+  const act = it => Array.isArray(it.on) && it.on.length && it.on.length === (+it.sets || 0) ? it.on : null;
+  const slot = (it, r) => { const o = act(it); return o ? o.indexOf(r) : r; };
+  const inRound = (it, r) => { const o = act(it); return o ? o.includes(r) : r < (+it.sets || 0) || it.log.length > r; };
+  const openRound = b => { const R = rounds(b); for (let r = 0; r < R; r++) if (b.items.some(it => { const o = act(it); const k = slot(it, r); return (o ? k >= 0 : r < (+it.sets || 0)) && !it.log[k]; })) return r; return R - 1; };
   function start(p) {
     const L = LP.parseLift(p) || { blocks: [] };
     let saved = null; try { saved = JSON.parse(localStorage.getItem(GKEY) || 'null'); } catch (e) {}
     const blocks = saved && saved.id === p.id ? saved.blocks : clone(L.blocks).map(b => ({ ...b, items: b.items.map(i => ({ ...i, log: Array.isArray(i.log) ? i.log : [] })) }));
     G = { id: p.id, row: p, blocks, bi: 0, round: 0 };
-    if (saved && saved.id === p.id) { G.bi = saved.bi; G.round = saved.round; } else { const k = blocks.findIndex(b => b.items.some(i => (i.log || []).length < (+i.sets || 0))); G.bi = k < 0 ? 0 : k; G.round = k < 0 ? 0 : Math.min(...blocks[G.bi].items.map(i => (i.log || []).length)); }
+    if (saved && saved.id === p.id) { G.bi = saved.bi; G.round = saved.round; } else { const k = blocks.findIndex(b => b.items.some(i => (i.log || []).length < (+i.sets || 0))); G.bi = k < 0 ? 0 : k; G.round = k < 0 ? 0 : openRound(blocks[G.bi]); }
     drawRound();
   }
-  const rounds = b => Math.max(1, ...b.items.map(i => +i.sets || 0));
+  const rounds = b => Math.max(1, ...b.items.map(i => { const o = act(i); return o ? Math.max(...o) + 1 : +i.sets || 0; }));
   function guess(it, r) { // reps / load to prefill for this round
-    const prev = it.log[r - 1] || it.log[it.log.length - 1];
+    const k = Math.max(0, slot(it, r)); const prev = it.log[k - 1] || it.log[it.log.length - 1];
     const last = I.lastFor(it.ex, G.row.date); const lp = last && last.per ? last.per.split(',').map(Number) : [];
-    const reps = it.log[r] ? it.log[r].r : prev ? prev.r : (I.repNum(it.reps) || lp[r] || lp[lp.length - 1] || '');
-    const load = it.log[r] ? it.log[r].l : prev ? prev.l : (it.load || (last ? cleanLoad(last.load) : ''));
+    const ll = last && last.lds != null ? String(last.lds).split('|') : []; const hasLl = ll.length === lp.length && ll.length > 0;
+    // Last time's load for each set (2 x 53 then 72): while today's sets track last time's, the next set starts from last time's same set.
+    const follow = prev && hasLl && k > 0 && k < ll.length && LP.lbOf(prev.l) === LP.lbOf(ll[k - 1]);
+    const reps = it.log[k] ? it.log[k].r : prev ? (follow && lp[k] ? lp[k] : prev.r) : (I.repNum(it.reps) || lp[k] || lp[lp.length - 1] || '');
+    const load = it.log[k] ? it.log[k].l : prev ? (follow ? cleanLoad(ll[k]) : prev.l) : (it.load || (hasLl ? cleanLoad(ll[Math.min(k, ll.length - 1)]) : last ? cleanLoad(last.load) : ''));
     return { r: reps, l: load };
   }
   // ---- mid-workout changes: swap, add or drop an exercise; form notes ----
-  let pick = null, pickQ = ''; // pick = { mode: 'add' } or { mode: 'swap', ii }
+  let pick = null, pickQ = ''; // pick = { mode: 'add' } or { mode: 'swap', ii, scope: 'one' | 'rest' }
   async function changed(note) { gsave(); await persist(false); const m = $('lg-msg'); if (m && note) m.textContent = note; }
-  function swapIn(ii, id) {
-    const b = G.blocks[G.bi]; const it = b.items[ii];
-    if (!it.log.length) { b.items[ii] = { ...it, ex: id, load: '', log: [] }; }
-    else { const left = Math.max(1, (+it.sets || 0) - it.log.length); it.sets = it.log.length; b.items.splice(ii + 1, 0, { ex: id, sets: left, reps: it.reps || '', load: '', note: '', log: [] }); }
+  // scope 'one': only this round changes; the exercise stays in every other round. 'rest': this round and the ones after it.
+  function swapIn(ii, id, scope) {
+    const b = G.blocks[G.bi]; const it = b.items[ii]; const r = G.round;
+    const o = act(it) || Array.from({ length: Math.max(+it.sets || 0, it.log.length) }, (_, i) => i);
+    let mv = scope === 'one' ? o.filter(x => x === r) : o.filter(x => x >= r); if (!mv.length) mv = [r];
+    const keep = o.filter(x => !mv.includes(x));
+    const logAt = x => { const k = o.indexOf(x); return k >= 0 ? it.log[k] : null; };
+    const mvLog = mv.map(logAt); const moved = mvLog.every(Boolean) ? mvLog : mvLog.slice(0, mvLog.findIndex(z => !z)); // logged sets of the swapped rounds go with the new exercise
+    if (!keep.length) { b.items[ii] = { ...it, ex: id, sets: mv.length, on: mv, load: moved.length ? it.load : '', log: moved }; }
+    else {
+      it.log = keep.map(logAt).filter(Boolean); it.on = keep; it.sets = keep.length;
+      b.items.splice(ii + 1, 0, { ex: id, sets: mv.length, on: mv, reps: it.reps || '', load: '', note: '', log: moved });
+    }
     G.round = Math.min(G.round, rounds(b) - 1);
+  }
+  // Take a round out of this block (an extra round added by mistake), sets logged in it included.
+  function dropRound(b, r) {
+    b.items.forEach(it => {
+      const o = act(it); const k = slot(it, r);
+      if (o) { if (k >= 0 && it.log[k]) it.log.splice(k, 1); it.on = o.filter(x => x !== r).map(x => x > r ? x - 1 : x); it.sets = it.on.length; return; }
+      if (!inRound(it, r)) return; if (it.log[r]) it.log.splice(r, 1); it.sets = Math.max(0, (+it.sets || 0) - 1);
+    });
+    b.items = b.items.filter(it => (+it.sets || 0) > 0 || it.log.length);
+    if (!b.items.length) { G.blocks.splice(G.bi, 1); G.round = 0; return; }
+    G.round = Math.min(r, rounds(b) - 1);
   }
   function addIn(id) { G.blocks.splice(G.bi + 1, 0, { label: '', items: [{ ex: id, sets: 3, reps: '', load: '', note: '', log: [] }] }); }
   function dropEx(ii) {
     const b = G.blocks[G.bi]; const it = b.items[ii];
-    if (it.log.length) it.sets = it.log.length; else b.items.splice(ii, 1);
+    if (it.log.length) { const o = act(it); it.sets = it.log.length; if (o) it.on = o.slice(0, it.log.length); } else b.items.splice(ii, 1);
     if (!b.items.length) { G.blocks.splice(G.bi, 1); G.round = 0; }
     else G.round = Math.min(G.round, rounds(b) - 1);
   }
   function pickerView() {
     const head = h('div', { class: 'lg-ch' }, h('b', { text: pick.mode === 'add' ? 'Add an exercise' : 'Swap ' + ex(G.blocks[G.bi].items[pick.ii].ex).name }), h('button', { class: 'tb-btn', type: 'button', text: 'Cancel', onclick: () => { pick = null; drawRound(); } }));
+    const R = rounds(G.blocks[G.bi]); const n = G.round + 1;
+    const scope = pick.mode === 'swap' && R > 1 ? h('div', { class: 'chips lg-scope', role: 'group', 'aria-label': 'Which rounds' }, [['one', 'Round ' + n + ' only'], ['rest', G.round === 0 ? 'All rounds' : 'Round ' + n + ' onward']].map(([k, t]) =>
+      h('button', { type: 'button', class: 'chip', 'aria-pressed': String(pick.scope === k), text: t, onclick: e => { pick.scope = k; e.currentTarget.parentNode.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', String(c === e.currentTarget))); } }))) : null;
     const q = h('input', { type: 'search', class: 'lg-pq', placeholder: 'Search, e.g. db curl, goblet, ring row', value: pickQ, 'aria-label': 'Search exercises' });
     const list = h('div', { class: 'lg-plist' });
     const fill = () => {
       const u = I.uses(); const t = pickQ.trim();
       const R = t ? LP.search(t).slice(0, 10) : [...I.EX.values()].filter(x => u.get && u.get(x.id)).sort((a, b) => (u.get(b.id) || 0) - (u.get(a.id) || 0)).slice(0, 10);
-      list.replaceChildren(...(R.length ? R.map(x => h('button', { type: 'button', class: 'lg-pi', onclick: async () => { if (pick.mode === 'add') addIn(x.id); else swapIn(pick.ii, x.id); const nm = x.name; const mode = pick.mode; pick = null; pickQ = ''; drawRound(); await changed(mode === 'add' ? nm + ' added after this block.' : 'Swapped in ' + nm + '.'); } }, h('b', { text: x.name }), h('small', { text: x.eq || '' })))
+      list.replaceChildren(...(R.length ? R.map(x => h('button', { type: 'button', class: 'lg-pi', onclick: async () => { const one = pick.scope === 'one' && rounds(G.blocks[G.bi]) > 1; if (pick.mode === 'add') addIn(x.id); else swapIn(pick.ii, x.id, one ? 'one' : 'rest'); const nm = x.name; const mode = pick.mode; pick = null; pickQ = ''; drawRound(); await changed(mode === 'add' ? nm + ' added after this block.' : 'Swapped in ' + nm + (one ? ' for round ' + (G.round + 1) + ' only.' : '.')); } }, h('b', { text: x.name }), h('small', { text: x.eq || '' })))
         : [h('p', { class: 'rf-note', text: t ? 'No match.' : 'Type to search.' })]));
     };
     q.addEventListener('input', () => { pickQ = q.value; fill(); }); fill();
     requestAnimationFrame(() => q.focus());
-    return h('div', { class: 'lg-card lg-pick' }, head, q, list);
+    return h('div', { class: 'lg-card lg-pick' }, head, scope, q, list);
   }
   function noteEl(it) {
     const ta = h('textarea', { rows: 2, placeholder: 'e.g. full ROM, slow negatives, elbow tucked; grip slipped on set 3', 'aria-label': 'Form note' }); ta.value = it.form || '';
@@ -297,14 +339,15 @@
     const total = G.blocks.reduce((a, x) => a + x.items.reduce((y, i) => y + (+i.sets || 0), 0), 0), got = G.blocks.reduce((a, x) => a + x.items.reduce((y, i) => y + Math.min(+i.sets || 0, i.log.length), 0), 0);
     const head = h('div', { class: 'lg-head' }, h('button', { class: 'tb-btn', type: 'button', text: '‹ Sessions', onclick: () => { G = null; pick = null; renderGuided(); } }), h('b', { text: G.row.title || 'Lift' }), h('span', { class: 'rf-note', text: got + ' / ' + total + ' sets' }));
     const bar = h('div', { class: 'lg-bar' }, h('i', { style: 'width:' + (total ? got / total * 100 : 0) + '%' }));
-    const tabs = h('div', { class: 'chips lg-blocks' }, G.blocks.map((x, i) => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(i === G.bi), text: (x.label === WU ? 'W' : I.L_(i, G.blocks)) + (x.items.every(it => it.log.length >= (+it.sets || 0)) ? ' ✓' : ''), onclick: () => { G.bi = i; G.round = Math.min(rounds(x) - 1, Math.min(...x.items.map(it => it.log.length))); gsave(); drawRound(); } })));
+    const tabs = h('div', { class: 'chips lg-blocks' }, G.blocks.map((x, i) => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(i === G.bi), text: (x.label === WU ? 'W' : I.L_(i, G.blocks)) + (x.items.every(it => it.log.length >= (+it.sets || 0)) ? ' ✓' : ''), onclick: () => { G.bi = i; G.round = openRound(x); gsave(); drawRound(); } })));
     if (finished || !b) return el.replaceChildren(head, bar, tabs, finishView());
     if (pick) return el.replaceChildren(head, bar, tabs, pickerView());
     const inputs = [];
     const card = h('div', { class: 'lg-card' + (b.items.length > 1 ? ' ss' : '') },
       h('div', { class: 'lg-ch' }, h('b', { text: (b.label === WU ? 'Warm-up' : (b.items.length > 1 ? 'Superset ' : 'Block ') + I.L_(G.bi, G.blocks)) }), h('span', { class: 'lg-round', text: 'Round ' + (G.round + 1) + ' of ' + R })),
       b.items.map((it, ii) => {
-        const x = ex(it.ex); const g = guess(it, G.round); const skip = G.round >= (+it.sets || 0) && it.log.length <= G.round;
+        if (act(it) && slot(it, G.round) < 0) return null; // swapped out for this round only
+        const x = ex(it.ex); const g = guess(it, G.round); const kk = slot(it, G.round); const skip = !act(it) && G.round >= (+it.sets || 0) && it.log.length <= G.round;
         const rv = LP.numIn({ cls: 'lg-reps', value: g.r ? Math.round(+g.r) : '', label: 'Reps for ' + x.name });
         const lv = LP.numIn({ dec: true, cls: 'lg-load', value: LP.lbOf(g.l), ph: LP.isBW(it.ex) ? 'BW' : 'lb', label: (LP.isBW(it.ex) ? 'Added lb for ' : 'Lb for ') + x.name });
         const sk = h('input', { type: 'checkbox', 'aria-label': 'Skip ' + x.name + ' this round' }); sk.checked = skip;
@@ -315,17 +358,20 @@
           h('div', { class: 'lg-in' },
             h('span', { class: 'lbx-step big' }, h('button', { type: 'button', class: 'tb-btn', text: '−', 'aria-label': 'One fewer rep', onclick: () => { rv.value = Math.max(0, (+rv.value || 0) - 1); } }), rv, h('button', { type: 'button', class: 'tb-btn', text: '+', 'aria-label': 'One more rep', onclick: () => { rv.value = (+rv.value || 0) + 1; } })),
             h('label', { class: 'lg-l' }, LP.isBW(it.ex) ? 'Added lb' : 'Lb', lv), h('label', { class: 'lg-sk' }, sk, 'Skip')),
-          it.log.length ? h('div', { class: 'lg-done', text: it.log.map((s, k) => (k === G.round ? '▸' : '') + s.r + (s.l ? '@' + String(s.l).replace(/ lb$/, '') : '')).join('  ') }) : null,
+          it.log.length ? h('div', { class: 'lg-done', text: it.log.map((s, k) => (k === kk ? '▸' : '') + s.r + (s.l ? '@' + String(s.l).replace(/ lb$/, '') : '')).join('  ') }) : null,
           noteEl(it),
           h('div', { class: 'lg-tools' },
             h('button', { type: 'button', class: 'lg-t', text: it.form ? 'Edit note' : '+ Form note', onclick: e => { const n = e.currentTarget.closest('.lg-ex').querySelector('.lg-note'); n.hidden = false; n.querySelector('textarea').focus(); } }),
-            h('button', { type: 'button', class: 'lg-t', text: 'Swap', onclick: () => { pick = { mode: 'swap', ii }; pickQ = ''; drawRound(); } }),
+            h('button', { type: 'button', class: 'lg-t', text: 'Swap', onclick: () => { pick = { mode: 'swap', ii, scope: G.round > 0 ? 'one' : 'rest' }; pickQ = ''; drawRound(); } }),
             h('button', { type: 'button', class: 'lg-t', text: it.log.length ? 'Done with it' : 'Remove', title: it.log.length ? 'Keep the sets logged so far and stop this exercise' : 'Take it out of today', onclick: async () => { dropEx(ii); drawRound(); await changed(it.log.length ? 'Kept ' + it.log.length + ' set' + (it.log.length === 1 ? '' : 's') + ' of ' + x.name + '.' : x.name + ' removed.'); } })));
       }));
     const msgEl = h('p', { class: 'rf-note', id: 'lg-msg' });
     const saveBtn = h('button', { class: 'tb-btn primary lg-go', type: 'button', text: G.round + 1 < R ? 'Save round, next →' : (G.bi + 1 < G.blocks.length ? 'Save, next block →' : 'Save last round'), onclick: async () => {
       el.querySelectorAll('.lg-ex').forEach((row, k) => { const ta = row.querySelector('.lg-note textarea'); if (ta && inputs[k]) inputs[k].it.form = ta.value.trim(); });
-      inputs.forEach(({ it, rv, lv, sk }) => { if (sk.checked || rv.value === '' || !(+rv.value > 0)) { if (it.log[G.round]) it.log.splice(G.round, 1); return; } const s = { r: Math.round(+rv.value), l: LP.toLoad(it.ex, lv.value) }; if (it.log[G.round]) it.log[G.round] = s; else { while (it.log.length < G.round) it.log.push({ r: 0, l: '' }); it.log.push(s); } it.log = it.log.filter(z => +z.r > 0); });
+      inputs.forEach(({ it, rv, lv, sk }) => { const o = act(it); const k = slot(it, G.round);
+        if (sk.checked || rv.value === '' || !(+rv.value > 0)) { if (it.log[k]) it.log.splice(k, 1); if (o) { it.on = o.filter(x => x !== G.round); it.sets = it.on.length; } return; }
+        const s = { r: Math.round(+rv.value), l: LP.toLoad(it.ex, lv.value) }; if (it.log[k]) it.log[k] = s; else { while (it.log.length < k) it.log.push({ r: 0, l: '' }); it.log.push(s); } it.log = it.log.filter(z => +z.r > 0); });
+      b.items = b.items.filter(it => (+it.sets || 0) > 0 || it.log.length); if (!b.items.length) { G.blocks.splice(G.bi, 1); G.bi--; G.round = R; }
       saveBtn.disabled = true; const ok = await persist(false); saveBtn.disabled = false;
       if (!ok) { msgEl.textContent = 'Not saved to your account. It\'s kept on this phone; try again.'; }
       if (G.round + 1 < R) G.round++; else { G.bi++; G.round = 0; while (G.bi < G.blocks.length && G.blocks[G.bi].items.every(it => it.log.length >= (+it.sets || 0))) G.bi++; }
@@ -333,7 +379,8 @@
     } });
     const nav = h('div', { class: 'cal-acts lg-acts' },
       h('button', { class: 'tb-btn', type: 'button', text: '‹ Back', disabled: G.bi === 0 && G.round === 0, onclick: () => { if (G.round > 0) G.round--; else if (G.bi > 0) { G.bi--; G.round = rounds(G.blocks[G.bi]) - 1; } gsave(); drawRound(); } }),
-      h('button', { class: 'tb-btn', type: 'button', text: '+ Extra round', title: 'Add one more round to this block', onclick: () => { b.items.forEach(it => { it.sets = (+it.sets || 0) + 1; }); G.round = rounds(b) - 1; gsave(); drawRound(); } }),
+      h('button', { class: 'tb-btn', type: 'button', text: '+ Extra round', title: 'Add one more round to this block', onclick: () => { const R0 = rounds(b); const on = b.items.filter(it => inRound(it, R0 - 1)); (on.length ? on : b.items).forEach(it => { const o = act(it); if (o) it.on = [...o, R0]; it.sets = (+it.sets || 0) + 1; }); G.round = rounds(b) - 1; gsave(); drawRound(); } }),
+      R > 1 ? h('button', { class: 'tb-btn', type: 'button', text: '− Remove round', title: 'Delete round ' + (G.round + 1) + ' from this block, with any sets logged in it', onclick: async e => { const bt = e.currentTarget; const logged = b.items.some(it => { const k = slot(it, G.round); return k >= 0 && it.log[k]; }); if (logged && !bt.dataset.armed) { bt.dataset.armed = 1; bt.textContent = 'Tap again: delete round ' + (G.round + 1); return; } const n = G.round + 1; dropRound(b, G.round); drawRound(); await changed('Round ' + n + ' removed.'); } }) : null,
       h('button', { class: 'tb-btn', type: 'button', text: '+ Exercise', title: 'Add an exercise after this block', onclick: () => { pick = { mode: 'add' }; pickQ = ''; drawRound(); } }),
       h('button', { class: 'tb-btn', type: 'button', text: 'Skip block', onclick: () => { G.bi++; G.round = 0; gsave(); drawRound(); } }), saveBtn);
     el.replaceChildren(...[head, bar, tabs, restEl(), card, msgEl, nav].filter(Boolean));
