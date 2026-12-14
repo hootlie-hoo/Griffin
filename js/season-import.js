@@ -18,11 +18,19 @@
 
   // ---------- session text -> calendar steps ----------
   const NUM = '(\\d+(?:\\.\\d+)?)(?:-\\d+(?:\\.\\d+)?)?'; // a range like 30-40 uses its low end
+  // One item of a written-out set: "200R", "400 R", "200jg", "200 jog".
+  function setItem(t) { const m = String(t).trim().match(/^(\d+(?:\.\d+)?)\s*(m|mi)?\s*(jg|jog|[EMTIHR])$/i); if (!m) return null; const z = /^j/i.test(m[3]) ? 'E' : ZMAP[m[3].toUpperCase()]; const d = +m[1]; return { reps: 1, dist: d, unit: (m[2] || '').toLowerCase() === 'mi' || (!m[2] && d < 100) ? 'mi' : 'm', zone: z }; }
   function tok(p, lastZone) {
     p = p.trim(); let rec = null;
     const w = p.match(/\s*(?:w\/\s*|on\s+)(\d+(?:\.\d+)?)\s*(min|m)?\s*(?:jg|jog)?\s*$/i);
     if (w) { const n = +w[1]; rec = /min/i.test(w[2] || '') || n < 30 ? { rdist: n, runit: 'min', rzone: 'E' } : { rdist: n, runit: 'm', rzone: 'E' }; p = p.slice(0, w.index).trim(); }
     let m;
+    // "Ladder 1200-1000-800 at I": each rung at that zone, 400 m jog between (the plan's usual I recovery)
+    if ((m = p.match(/^ladder\s+((?:\d+(?:\.\d+)?-)+\d+(?:\.\d+)?)\s*(mi|m|k|km)?\s*(?:at|@)?\s*([EMTIHR])$/i))) { const u = (m[2] || '').toLowerCase(), z = ZMAP[m[3].toUpperCase()], out = []; m[1].split('-').forEach((d, i, a) => { let dist = +d, unit = u === 'mi' ? 'mi' : 'm'; if (u === 'k' || u === 'km') dist *= 1000; else if (!u && dist < 100) unit = 'mi'; out.push({ reps: 1, dist, unit, zone: z }); if (i < a.length - 1) out.push({ reps: 1, dist: 400, unit: 'm', zone: 'E' }); }); return out; }
+    // "4 sets[200R/200jg/400R/200jg]": the set written out, repeated
+    if ((m = p.match(/^(\d+)\s*(?:R\s+)?sets\s*\[([^\]]+)\]$/i))) { const one = []; for (const it of m[2].split('/')) { const x = setItem(it); if (!x) return null; one.push(x); } const out = []; for (let i = 0; i < +m[1]; i++) out.push(...one.map(x => ({ ...x }))); return out; }
+    // "2 sets 8x200R w/200jg BETWEEN800": a rep set repeated, with a jog between sets
+    if ((m = p.match(/^(\d+)\s*sets\s+(.+?)(?:\s+BETWEEN(\d+))?$/i))) { const one = tok(m[2], lastZone); if (!one) return null; const out = []; for (let i = 0; i < +m[1]; i++) { if (i && m[3]) out.push({ reps: 1, dist: +m[3], unit: 'm', zone: 'E' }); out.push(...one.map(x => ({ ...x }))); } return out; }
     if ((m = p.match(/^(\d+)\s*ST$/i))) return [{ reps: +m[1], dist: 100, unit: 'm', zone: 'R', rdist: 100, runit: 'm', rzone: 'E' }];
     if ((m = p.match(/^([EMTIR])\s+((?:\d+(?:\.\d+)?-)+\d+(?:\.\d+)?)\s*(mi|m)$/i))) return m[2].split('-').map(d => ({ reps: 1, dist: +d, unit: m[3].toLowerCase(), zone: m[1].toUpperCase() }));
     let zonePre = null; if ((m = p.match(/^([EMTIR])\s+(\d+\s*x.*)$/i))) { zonePre = m[1].toUpperCase(); p = m[2]; }
@@ -34,8 +42,12 @@
     if (u === 'k' || u === 'km') { u = 'm'; d *= 1000; } else if (!u) u = d >= 100 ? 'm' : 'mi';
     return [{ reps, dist: d, unit: u, zone, ...(reps > 1 && rec ? rec : {}) }];
   }
-  function parseSession(txt) {
+  function parseSession(txt, block) {
     let s = String(txt || '').replace(/★/g, '').trim();
+    // Sets: keep a written-out set "(200R / 200jg / ...)" through the bracket strip, and the ", 800jg between" through the comma cut.
+    s = s.replace(/sets\s*\(([^)]*\/[^)]*)\)/gi, (_, x) => 'sets[' + x.replace(/\s+/g, '') + ']').replace(/,\s*(\d+)\s*(?:m\s*)?(?:jg|jog) between/gi, ' BETWEEN$1');
+    // "4 R sets (as wk 1)" or "4 R sets": the set is written out elsewhere in the same block
+    if (block && /\bsets\b(?!\s*\[)/i.test(s) && !/sets\s+\d/i.test(s)) { const def = (block.weeks || []).map(w => [w.q1, w.q2, w.long]).flat().map(x => String(x || '').match(/sets\s*\(([^)]*\/[^)]*)\)/i)).find(Boolean); if (def) s = s.replace(/\b(\d+)\s*(?:R\s+)?sets\b(\s*\([^)]*\))?/i, (_, n) => n + ' sets[' + def[1].replace(/\s+/g, '') + ']'); }
     const hint = (s.match(/\((?:[^)]*?\b)?(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b[^)]*\)/) || [])[1]; // only a day written in brackets, e.g. "(Tue 16-Mar)"
     let tot = null; const tm = s.match(/\((\d+(?:\.\d+)?)\)\s*$/); if (tm) { tot = +tm[1]; s = s.slice(0, tm.index).trim(); }
     s = s.replace(/\([^)]*\)/g, '').split(/[,;]/)[0].trim().replace(/^(Mr|MT|Steady)\s+/i, '');
@@ -76,7 +88,7 @@
     const raceTxt = /\b(half|5k|10k|cim|marathon|race|tt)\b/i;
     ['q1', 'q2', 'long'].forEach(k => {
       const txt = W.w[k]; if (!txt) return;
-      const ps = parseSession(txt);
+      const ps = parseSession(txt, W.block);
       if (races.length && raceTxt.test(txt) && !ps.steps) return; // the race itself is placed on its own date
       if (!ps.steps && ps.easy) { notes.push(k.toUpperCase() + ' "' + ps.txt + '" is easy running; covered by the easy days.'); return; }
       const di = W.slots[k]; const date = addDays(mon, di);
