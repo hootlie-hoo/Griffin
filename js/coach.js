@@ -51,7 +51,7 @@
       if (mode === 'local') {
         const A = L();
         const run = async () => {
-          const text = await A.chat(A.messages(q, prior), { onProgress: p => { t.textContent = 'Loading the on-device model: ' + Math.round((p.progress || 0) * 100) + '%. The first time downloads it; after that it loads from this device.'; scroll(); }, onText: x => { t.textContent = x || '…'; scroll(); } });
+          const text = await A.ask(q, prior, { onProgress: p => { t.textContent = 'Loading the on-device model: ' + Math.round((p.progress || 0) * 100) + '%. The first time downloads it; after that it loads from this device.'; scroll(); }, onText: x => { t.textContent = x || '…'; scroll(); } });
           fin(text || 'No answer came back. Try asking again in different words.');
         };
         if (!A.loaded() && !(await A.cached())) {
