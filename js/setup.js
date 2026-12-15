@@ -164,6 +164,7 @@
       const s = await A.support(); if (!s.ok) { stat.textContent = s.why; dl.disabled = true; on.disabled = true; return; }
       const has = A.loaded() || await A.cached(); stat.textContent = has ? A.model().label.replace(/ \(.*/, '') + ' is on this device' + (A.loaded() ? ' and loaded.' : '. It loads the first time you ask the Coach.') : 'Not downloaded yet: ' + A.model().size + ', once per device. Needs about ' + A.model().vram + ' GB of graphics memory.';
       dl.hidden = has; rm.hidden = !has;
+      if (A.crashed()) stat.textContent += ' The last try ran out of memory and the page reloaded, so "Use in the Coach" was turned off.' + (A.PHONE ? ' Close other apps and tabs, then try again.' : ' Try the smaller model.');
     };
     on.addEventListener('change', () => { A.setPrefs({ on: on.checked }); msg.textContent = on.checked ? 'The Coach will send open questions to the on-device model.' : 'The Coach is back to its built-in answers' + (window.GriffinAI && GriffinAI.ready() ? ' and your key.' : '.'); });
     sel.addEventListener('change', () => { A.setPrefs({ model: sel.value }); msg.textContent = ''; refresh(); });
