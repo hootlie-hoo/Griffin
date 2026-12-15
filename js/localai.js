@@ -46,7 +46,11 @@
       const worker = new Worker(new URL(WORKER, document.baseURI), { type: 'module' });
       try {
         engine = await L.CreateWebWorkerMLCEngine(worker, id, { initProgressCallback: p => onProgress && onProgress(p) }, { context_window_size: CTX });
-      } catch (e) { worker.terminate(); throw e; }
+      } catch (e) {
+        worker.terminate();
+        if (/failed to fetch|networkerror|load failed/i.test(String(e && e.message || e))) throw new Error('Couldn\'t reach Hugging Face, where the model downloads from. A VPN, work network or ad blocker may be blocking huggingface.co. Try another network once; after that the model loads from this device.');
+        throw e;
+      }
       engineId = id; setPrefs({ ready: true }); return engine;
     })();
     try { return await loading; } finally { loading = null; }
