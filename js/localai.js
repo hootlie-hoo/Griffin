@@ -10,11 +10,20 @@
     { key: 'qwen3-4b', base: 'Qwen3-4B', label: 'Qwen3 4B (better answers, computers with a good GPU)', size: 'about 2.3 GB', vram: 3.5 },
     { key: 'qwen3-0.6b', base: 'Qwen3-0.6B', label: 'Qwen3 0.6B (phones and low memory, basic answers)', size: 'about 0.4 GB', vram: 1.4 }
   ];
-  const CTX = 8192; // tokens: data summary + chat history + answer
+  // Phones (iOS especially) kill a tab that uses too much memory, which looks like the page reloading. The KV cache grows with the
+  // context window (~110 KB a token for these models), so phones get a much smaller window, a shorter data summary and less history.
+  const PHONE = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || !!(navigator.userAgentData && navigator.userAgentData.mobile) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  const LIM = PHONE ? { ctx: 3072, chars: 5500, turns: 2, out: 380 } : { ctx: 8192, chars: 14000, turns: 6, out: 700 };
+  const CTX = LIM.ctx; // tokens: data summary + chat history + answer
   const PK = 'griffin-localai';
   const prefs = () => { try { return JSON.parse(localStorage.getItem(PK) || '{}'); } catch (e) { return {}; } };
   const setPrefs = p => { try { localStorage.setItem(PK, JSON.stringify({ ...prefs(), ...p })); } catch (e) {} };
-  const model = () => MODELS.find(m => m.key === prefs().model) || MODELS[0];
+  const MODELS_HERE = PHONE ? MODELS.filter(m => m.key === 'qwen3-0.6b') : MODELS;
+  const model = () => MODELS_HERE.find(m => m.key === prefs().model) || MODELS_HERE[0];
+  // Crash guard: mark work in progress; if the page comes back with the mark still set, the tab was killed (out of memory).
+  const BUSY_K = 'griffin-localai-busy';
+  const mark = on => { try { on ? localStorage.setItem(BUSY_K, String(Date.now())) : localStorage.removeItem(BUSY_K); } catch (e) {} };
+  (() => { try { const t = +localStorage.getItem(BUSY_K); if (t && Date.now() - t < 15 * 60e3) setPrefs({ on: false, crashed: Date.now() }); localStorage.removeItem(BUSY_K); } catch (e) {} })();
 
   // ---------- device support ----------
   let sup = null;
@@ -44,9 +53,14 @@
       const L = await lib();
       if (engine) { try { await engine.unload(); } catch (e) {} engine = null; engineId = null; }
       const worker = new Worker(new URL(WORKER, document.baseURI), { type: 'module' });
+      mark(true);
       try {
         engine = await L.CreateWebWorkerMLCEngine(worker, id, { initProgressCallback: p => onProgress && onProgress(p) }, { context_window_size: CTX });
-      } catch (e) { worker.terminate(); throw e; }
+        mark(false); setPrefs({ crashed: 0 });
+      } catch (e) {
+        mark(false); worker.terminate();
+        throw e;
+      }
       engineId = id; setPrefs({ ready: true }); return engine;
     })();
     try { return await loading; } finally { loading = null; }
@@ -59,9 +73,9 @@
   const stripThink = t => String(t || '').replace(/<think>[\s\S]*?(<\/think>|$)/g, '').trim();
   async function chat(messages, o = {}) {
     if (busy) throw new Error('Still answering the last question.');
-    const e = await load(o.onProgress); busy = true;
+    const e = await load(o.onProgress); busy = true; mark(true);
     try {
-      const stream = await e.chat.completions.create({ messages, stream: true, temperature: 0.3, top_p: 0.9, max_tokens: 700, extra_body: { enable_thinking: false } });
+      const stream = await e.chat.completions.create({ messages, stream: true, temperature: 0.3, top_p: 0.9, max_tokens: LIM.out, extra_body: { enable_thinking: false } });
       let out = '';
       for await (const ch of stream) {
         if (o.signal && o.signal.aborted) { try { e.interruptGenerate(); } catch (x) {} break; }
@@ -69,7 +83,7 @@
         if (o.onText) o.onText(stripThink(out));
       }
       return stripThink(out);
-    } finally { busy = false; }
+    } finally { busy = false; mark(false); }
   }
 
   // ---------- the athlete's data, summarized for the prompt ----------
@@ -118,7 +132,7 @@
     const coachNotes = (() => { try { const s = window.GriffinStore && GriffinStore.settings(); return s ? [s.coach_notes, s.lift_notes].filter(Boolean).join('\n') : ''; } catch (e) { return ''; } })();
     if (coachNotes) parts.push('## Athlete notes\n' + String(coachNotes).slice(0, 800));
     let txt = parts.filter(Boolean).join('\n\n');
-    if (txt.length > 14000) txt = txt.slice(0, 14000) + '\n…'; // ~3.5k tokens: leaves room for history and the answer
+    if (txt.length > LIM.chars) txt = txt.slice(0, LIM.chars) + '\n…'; // ~3.5k tokens on computers, ~1.4k on phones
     return txt;
   }
   const SYSTEM = 'You are Griffin Coach, an experienced running and strength coach inside the Griffin training app. ' +
@@ -127,12 +141,12 @@
     'Running types: E easy, M marathon pace, T threshold, I interval, R repetition. Paces are per mile. ' +
     'You are not a doctor; for pain or illness, advise seeing one.';
   function messages(question, history) {
-    const h = (history || []).slice(-6).map(m => ({ role: m.role === 'u' ? 'user' : 'assistant', content: String(m.text || '').slice(0, 1200) })).filter(m => m.content);
+    const h = (history || []).slice(-LIM.turns).map(m => ({ role: m.role === 'u' ? 'user' : 'assistant', content: String(m.text || '').slice(0, 1200) })).filter(m => m.content);
     return [{ role: 'system', content: SYSTEM + '\n\n# Athlete data\n' + context() }, ...h, { role: 'user', content: question }];
   }
 
   window.GriffinLocalAI = {
-    MODELS, model, prefs, setPrefs, support, cached, load, remove, chat, context, messages,
+    MODELS: MODELS_HERE, PHONE, model, crashed: () => +prefs().crashed || 0, prefs, setPrefs, support, cached, load, remove, chat, context, messages,
     on: () => !!prefs().on, loaded: () => !!engine, busy: () => busy || !!loading
   };
 })();
