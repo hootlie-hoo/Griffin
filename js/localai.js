@@ -13,7 +13,8 @@
   // Phones (iOS especially) kill a tab that uses too much memory, which looks like the page reloading. The KV cache grows with the
   // context window (~110 KB a token for these models), so phones get a much smaller window, a shorter data summary and less history.
   const PHONE = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || !!(navigator.userAgentData && navigator.userAgentData.mobile) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-  const LIM = PHONE ? { ctx: 3072, chars: 5500, turns: 2, out: 380 } : { ctx: 8192, chars: 14000, turns: 6, out: 700 };
+  // Numbers tokenize densely: about 1.8 characters a token for the data summary, so budgets are set in characters with room to spare.
+  const LIM = PHONE ? { ctx: 4096, chars: 3200, turns: 2, out: 350 } : { ctx: 8192, chars: 8000, turns: 6, out: 700 };
   const CTX = LIM.ctx; // tokens: data summary + chat history + answer
   const PK = 'griffin-localai';
   const prefs = () => { try { return JSON.parse(localStorage.getItem(PK) || '{}'); } catch (e) { return {}; } };
@@ -95,7 +96,7 @@
   const n1 = v => (Math.round(+v * 10) / 10).toString();
   const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
   const safe = (name, fn) => { try { const r = fn(); return r && r.length ? '## ' + name + '\n' + r.join('\n') : ''; } catch (e) { return ''; } };
-  function context() {
+  function context(maxChars) {
     const T = window.RF ? RF.today() : iso(Date.now());
     const parts = ['Today: ' + T + ' (' + new Date(T + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' }) + ')'];
     parts.push(safe('Goal', () => { const S = window.GriffinSeason && GriffinSeason.plan(); const g = S && S.goal; if (!g) return []; return [(g.name || 'Goal race') + ' on ' + g.date + ', ' + n1(g.dist_mi) + ' mi, goal ' + (window.RF ? RF.hms(g.time_s) : g.time_s + ' s')]; }));
@@ -132,7 +133,7 @@
     const coachNotes = (() => { try { const s = window.GriffinStore && GriffinStore.settings(); return s ? [s.coach_notes, s.lift_notes].filter(Boolean).join('\n') : ''; } catch (e) { return ''; } })();
     if (coachNotes) parts.push('## Athlete notes\n' + String(coachNotes).slice(0, 800));
     let txt = parts.filter(Boolean).join('\n\n');
-    if (txt.length > LIM.chars) txt = txt.slice(0, LIM.chars) + '\n…'; // ~3.5k tokens on computers, ~1.4k on phones
+    const cap = maxChars || LIM.chars; if (txt.length > cap) txt = txt.slice(0, cap) + '\n…'; // ~4.4k tokens on computers, ~1.8k on phones
     return txt;
   }
   const SYSTEM = 'You are Griffin Coach, an experienced running and strength coach inside the Griffin training app. ' +
@@ -140,13 +141,21 @@
     'Be direct and practical: lead with the answer, then at most 3 short bullet points of reasons or next steps. Keep it under 160 words. ' +
     'Running types: E easy, M marathon pace, T threshold, I interval, R repetition. Paces are per mile. ' +
     'You are not a doctor; for pain or illness, advise seeing one.';
-  function messages(question, history) {
-    const h = (history || []).slice(-LIM.turns).map(m => ({ role: m.role === 'u' ? 'user' : 'assistant', content: String(m.text || '').slice(0, 1200) })).filter(m => m.content);
-    return [{ role: 'system', content: SYSTEM + '\n\n# Athlete data\n' + context() }, ...h, { role: 'user', content: question }];
+  function messages(question, history, scale) {
+    const k = scale || 1;
+    const h = k < 1 ? [] : (history || []).slice(-LIM.turns).map(m => ({ role: m.role === 'u' ? 'user' : 'assistant', content: String(m.text || '').slice(0, 600) })).filter(m => m.content);
+    return [{ role: 'system', content: SYSTEM + '\n\n# Athlete data\n' + context(Math.round(LIM.chars * k)) }, ...h, { role: 'user', content: String(question).slice(0, 1500) }];
+  }
+  // Ask with the data; if the prompt still overflows the context window, retry with less data and no history.
+  async function ask(question, history, o) {
+    for (const k of [1, 0.5, 0.25]) {
+      try { return await chat(messages(question, history, k), o); }
+      catch (e) { if (k === 0.25 || !/ContextWindowSize|exceed context window/i.test(String(e && (e.name + ' ' + e.message) || e))) throw e; }
+    }
   }
 
   window.GriffinLocalAI = {
-    MODELS: MODELS_HERE, PHONE, model, crashed: () => +prefs().crashed || 0, prefs, setPrefs, support, cached, load, remove, chat, context, messages,
+    MODELS: MODELS_HERE, PHONE, model, crashed: () => +prefs().crashed || 0, prefs, setPrefs, support, cached, load, remove, chat, ask, context, messages,
     on: () => !!prefs().on, loaded: () => !!engine, busy: () => busy || !!loading
   };
 })();
