@@ -2,26 +2,26 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com https://apis.google.com https://accounts.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://*.googleapis.com https://*.coros.com https://world.openfoodfacts.org https://api.anthropic.com https://api.openai.com https://openrouter.ai; frame-src https://griffin-c9695.firebaseapp.com https://accounts.google.com; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://www.gstatic.com https://apis.google.com https://accounts.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://*.googleapis.com https://*.coros.com https://world.openfoodfacts.org https://api.anthropic.com https://api.openai.com https://openrouter.ai https://huggingface.co https://*.huggingface.co https://*.hf.co https://raw.githubusercontent.com; frame-src https://griffin-c9695.firebaseapp.com https://accounts.google.com; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Griffin">
 <meta name="theme-color" content="#ffffff">
-<meta name="griffin-build" content="build?v=1797451000">
+<meta name="griffin-build" content="build?v=1797620000">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <title>Griffin</title>
-<link rel="stylesheet" href="tokens.css?v=1797451000">
-<link rel="stylesheet" href="app.css?v=1797451000">
-<link rel="stylesheet" href="calendar.css?v=1797451000">
-<link rel="stylesheet" href="liftplan.css?v=1797451000">
-<link rel="stylesheet" href="griffin.css?v=1797451000">
-<link rel="stylesheet" href="nutrition.css?v=1797451000">
-<link rel="stylesheet" href="avatar.css?v=1797451000">
-<link rel="stylesheet" href="season.css?v=1797451000">
-<link rel="stylesheet" href="theme.css?v=1797451000">
+<link rel="stylesheet" href="tokens.css?v=1797620000">
+<link rel="stylesheet" href="app.css?v=1797620000">
+<link rel="stylesheet" href="calendar.css?v=1797620000">
+<link rel="stylesheet" href="liftplan.css?v=1797620000">
+<link rel="stylesheet" href="griffin.css?v=1797620000">
+<link rel="stylesheet" href="nutrition.css?v=1797620000">
+<link rel="stylesheet" href="avatar.css?v=1797620000">
+<link rel="stylesheet" href="season.css?v=1797620000">
+<link rel="stylesheet" href="theme.css?v=1797620000">
 </head>
 <body>
 <div id="dash-root">
@@ -429,44 +429,45 @@
 <button class="co-fab" id="co-fab" type="button" aria-label="Open the coach">Coach</button>
 <div class="co" id="co" hidden role="dialog" aria-label="Coach">
   <div class="co-h"><div><b class="co-title">Coach</b></div><div style="display:flex;gap:6px"><button class="tb-btn" id="co-clear" type="button">Clear</button><button class="tb-btn" id="co-x" type="button" aria-label="Close">Close</button></div></div>
-  <p class="co-sub" id="co-sub">Runs on your device from your own data. Plans, logs and answers.</p>
+  <p class="co-sub" id="co-sub">Runs on your device from your own data. Plans, logs and answers. Turn on free on-device AI in Settings &gt; AI coach for open questions.</p>
   <div class="co-log" id="co-log" aria-live="polite"></div>
   <div class="co-sugg"><button class="chip" type="button" data-co="Log strength workout">Log a lift</button><button class="chip" type="button" data-go-co="What should I push?">What should I push?</button><button class="chip" type="button" data-go-co="Am I ready today?">Ready today?</button><button class="chip" type="button" data-go-co="Plan next week">Plan next week</button><button class="chip" type="button" data-go-co="How's my week?">My week</button><button class="chip" type="button" data-go-co="My paces">Paces</button></div>
   <form class="co-f" id="co-form"><textarea id="co-in" rows="1" placeholder="Ask, plan a run, or paste a workout&hellip;" aria-label="Message"></textarea><button class="tb-btn primary" type="submit">Send</button></form>
 </div>
 
-<script src="js/d3.min.js?v=1797451000"></script>
-<script src="js/config.js?v=1797451000"></script>
-<script src="js/store.js?v=1797451000"></script>
-<script src="js/cloud.js?v=1797451000"></script>
-<script src="js/ai.js?v=1797451000"></script>
-<script src="js/dash.js?v=1797451000"></script>
-<script src="js/core.js?v=1797451000"></script>
-<script src="js/calcs.js?v=1797451000"></script>
-<script src="js/calendar.js?v=1797451000"></script>
-<script src="js/vdot-model.js?v=1797451000"></script>
-<script src="js/trends.js?v=1797451000"></script>
-<script src="js/recap.js?v=1797451000"></script>
-<script src="js/mileage.js?v=1797451000"></script>
-<script src="js/races.js?v=1797451000"></script>
-<script src="js/log.js?v=1797451000"></script>
-<script src="js/lift.js?v=1797451000"></script>
-<script src="js/exlib.js?v=1797451000"></script>
-<script src="js/liftplan.js?v=1797451000"></script><script src="js/lift-import.js?v=1797451000"></script><script src="js/lift-export.js?v=1797451000"></script><script src="js/liftflow.js?v=1797451000"></script><script src="js/wellness.js?v=1797451000"></script><script src="js/coros.js?v=1797451000"></script>
-<script src="js/runplan.js?v=1797451000"></script>
-<script src="js/backup.js?v=1797451000"></script>
-<script src="js/setup.js?v=1797451000"></script>
-<script src="js/tiles.js?v=1797451000"></script>
-<script src="js/home.js?v=1797451000"></script>
-<script src="js/brain.js?v=1797451000"></script>
-<script src="js/coach.js?v=1797451000"></script>
-<script src="js/session.js?v=1797451000"></script>
-<script src="js/nutri-calc.js?v=1797451000"></script>
-<script src="js/nutri-import.js?v=1797451000"></script>
-<script src="js/nutrition.js?v=1797451000"></script>
-<script src="js/avatar.js?v=1797451000"></script>
-<script src="js/season.js?v=1797451000"></script>
-<script src="js/season-import.js?v=1797451000"></script>
-<script src="js/footer.js?v=1797451000"></script>
+<script src="js/d3.min.js?v=1797620000"></script>
+<script src="js/config.js?v=1797620000"></script>
+<script src="js/store.js?v=1797620000"></script>
+<script src="js/cloud.js?v=1797620000"></script>
+<script src="js/ai.js?v=1797620000"></script>
+<script src="js/dash.js?v=1797620000"></script>
+<script src="js/core.js?v=1797620000"></script>
+<script src="js/calcs.js?v=1797620000"></script>
+<script src="js/calendar.js?v=1797620000"></script>
+<script src="js/vdot-model.js?v=1797620000"></script>
+<script src="js/trends.js?v=1797620000"></script>
+<script src="js/recap.js?v=1797620000"></script>
+<script src="js/mileage.js?v=1797620000"></script>
+<script src="js/races.js?v=1797620000"></script>
+<script src="js/log.js?v=1797620000"></script>
+<script src="js/lift.js?v=1797620000"></script>
+<script src="js/exlib.js?v=1797620000"></script>
+<script src="js/liftplan.js?v=1797620000"></script><script src="js/lift-import.js?v=1797620000"></script><script src="js/lift-export.js?v=1797620000"></script><script src="js/liftflow.js?v=1797620000"></script><script src="js/wellness.js?v=1797620000"></script><script src="js/coros.js?v=1797620000"></script>
+<script src="js/runplan.js?v=1797620000"></script>
+<script src="js/backup.js?v=1797620000"></script>
+<script src="js/setup.js?v=1797620000"></script>
+<script src="js/tiles.js?v=1797620000"></script>
+<script src="js/home.js?v=1797620000"></script>
+<script src="js/localai.js?v=1797620000"></script>
+<script src="js/brain.js?v=1797620000"></script>
+<script src="js/coach.js?v=1797620000"></script>
+<script src="js/session.js?v=1797620000"></script>
+<script src="js/nutri-calc.js?v=1797620000"></script>
+<script src="js/nutri-import.js?v=1797620000"></script>
+<script src="js/nutrition.js?v=1797620000"></script>
+<script src="js/avatar.js?v=1797620000"></script>
+<script src="js/season.js?v=1797620000"></script>
+<script src="js/season-import.js?v=1797620000"></script>
+<script src="js/footer.js?v=1797620000"></script>
 </body>
 </html>

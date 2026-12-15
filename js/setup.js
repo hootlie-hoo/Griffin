@@ -139,7 +139,8 @@
     const ph = () => { const d = (P[prov.value] || {}).models || {}; mq.placeholder = d.quick || 'model id'; md.placeholder = d.default || 'model id'; mc.placeholder = d.complex || 'model id'; };
     prov.addEventListener('change', ph); ph();
     const msg = note('');
-    return h('div', { class: 'gf-pane' },
+    return h('div', { class: 'gf-pane' }, localPane(),
+      h('h4', { text: 'Your own AI key (optional)' }),
       note('The week planner and coach run on your own AI account. Your key is stored only in this browser and sent only to the provider you pick. Usage is billed to you by that provider.'),
       h('div', { class: 'gf-grid' }, field('Provider', prov), field('API key', key)),
       h('div', { class: 'gf-grid' }, field('Planner model (fast)', mq), field('Default model', md), field('Coach model (strongest)', mc)),
@@ -149,6 +150,36 @@
         h('button', { class: 'tb-btn danger', type: 'button', text: 'Remove key', onclick: () => { GriffinStore.saveSettings({ ai: {} }); render(); } }),
         h('button', { class: 'tb-btn primary', type: 'button', text: 'Save', onclick: () => { save(); msg.textContent = 'Saved.'; } })), msg);
     function save() { GriffinStore.saveSettings({ ai: { provider: prov.value, key: key.value.trim(), models: { quick: mq.value.trim(), default: md.value.trim(), complex: mc.value.trim() } } }); }
+  }
+
+  // On-device AI (js/localai.js): a free open-weight model in this browser. Settings are per device (localStorage), not synced.
+  function localPane() {
+    const A = window.GriffinLocalAI; if (!A) return null;
+    const p = A.prefs(); const msg = note(''); const stat = note('Checking this device…');
+    const on = h('input', { type: 'checkbox', checked: !!p.on });
+    const sel = h('select', null, ...A.MODELS.map(m => h('option', { value: m.key, text: m.label + ', ' + m.size, selected: m.key === A.model().key })));
+    const dl = h('button', { class: 'tb-btn primary', type: 'button', text: 'Download model' });
+    const rm = h('button', { class: 'tb-btn danger', type: 'button', text: 'Remove from this device' });
+    const refresh = async () => {
+      const s = await A.support(); if (!s.ok) { stat.textContent = s.why; dl.disabled = true; on.disabled = true; return; }
+      const has = A.loaded() || await A.cached(); stat.textContent = has ? A.model().label.replace(/ \(.*/, '') + ' is on this device' + (A.loaded() ? ' and loaded.' : '. It loads the first time you ask the Coach.') : 'Not downloaded yet: ' + A.model().size + ', once per device. Needs about ' + A.model().vram + ' GB of graphics memory.';
+      dl.hidden = has; rm.hidden = !has;
+    };
+    on.addEventListener('change', () => { A.setPrefs({ on: on.checked }); msg.textContent = on.checked ? 'The Coach will send open questions to the on-device model.' : 'The Coach is back to its built-in answers' + (window.GriffinAI && GriffinAI.ready() ? ' and your key.' : '.'); });
+    sel.addEventListener('change', () => { A.setPrefs({ model: sel.value }); msg.textContent = ''; refresh(); });
+    dl.addEventListener('click', async () => {
+      dl.disabled = true; sel.disabled = true;
+      try { await A.load(r => { msg.textContent = 'Downloading: ' + Math.round((r.progress || 0) * 100) + '%. Keep this tab open.'; }); A.setPrefs({ on: true }); on.checked = true; msg.textContent = 'Done. Open the Coach and ask anything about your training.'; }
+      catch (e) { msg.textContent = 'Download failed: ' + (e.message || e); }
+      dl.disabled = false; sel.disabled = false; refresh();
+    });
+    rm.addEventListener('click', async () => { rm.disabled = true; try { await A.remove(); msg.textContent = 'Removed. Storage is freed.'; } catch (e) { msg.textContent = 'Could not remove: ' + (e.message || e); } rm.disabled = false; refresh(); });
+    refresh();
+    return h('div', null,
+      h('h4', { text: 'On-device AI (free, no key)' }),
+      note('A small open model (Qwen3, Apache-2.0) runs in this browser on your graphics card. Your data stays on this device and nothing is billed. It downloads once from Hugging Face. Answers are basic next to large cloud models, and phones are slow. Needs WebGPU: recent Chrome or Edge on a computer, or Safari 26 or later.'),
+      h('div', { class: 'gf-grid' }, field('Model', sel), h('label', { class: 'gf-f' }, h('span', { text: 'Use in the Coach' }), on)),
+      stat, h('div', { class: 'cal-acts' }, dl, rm), msg);
   }
 
   // ---------- backup ----------
