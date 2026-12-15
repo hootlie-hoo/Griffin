@@ -1,0 +1,138 @@
+// On-device AI for the Coach. A small open-weight model (Qwen3, Apache-2.0) runs in this browser through WebLLM on WebGPU,
+// inside a Web Worker so the page stays responsive. No key, no server: the weights download once from Hugging Face
+// and stay in the browser's cache. The athlete's data never leaves the device; it is summarized into the prompt here.
+// GriffinLocalAI.chat(messages, { onText, signal }) -> text · .context() -> data summary · .load(onProgress) · .status()
+(function () {
+  const VENDOR = 'js/vendor/web-llm.js?v=0.2.89';
+  const WORKER = 'js/localai-worker.js?v=0.2.89';
+  const MODELS = [
+    { key: 'qwen3-1.7b', base: 'Qwen3-1.7B', label: 'Qwen3 1.7B (recommended)', size: 'about 1 GB', vram: 2 },
+    { key: 'qwen3-4b', base: 'Qwen3-4B', label: 'Qwen3 4B (better answers, computers with a good GPU)', size: 'about 2.3 GB', vram: 3.5 },
+    { key: 'qwen3-0.6b', base: 'Qwen3-0.6B', label: 'Qwen3 0.6B (phones and low memory, basic answers)', size: 'about 0.4 GB', vram: 1.4 }
+  ];
+  const CTX = 8192; // tokens: data summary + chat history + answer
+  const PK = 'griffin-localai';
+  const prefs = () => { try { return JSON.parse(localStorage.getItem(PK) || '{}'); } catch (e) { return {}; } };
+  const setPrefs = p => { try { localStorage.setItem(PK, JSON.stringify({ ...prefs(), ...p })); } catch (e) {} };
+  const model = () => MODELS.find(m => m.key === prefs().model) || MODELS[0];
+
+  // ---------- device support ----------
+  let sup = null;
+  function support() {
+    if (sup) return sup;
+    sup = (async () => {
+      if (!('gpu' in navigator)) return { ok: false, why: 'This browser has no WebGPU. Use a recent Chrome or Edge on a computer, or Safari 26 or later.' };
+      try {
+        const a = await navigator.gpu.requestAdapter(); if (!a) return { ok: false, why: 'WebGPU is present but no graphics adapter is available on this device.' };
+        return { ok: true, f16: a.features.has('shader-f16') };
+      } catch (e) { return { ok: false, why: 'WebGPU failed to start: ' + (e.message || e) }; }
+    })();
+    return sup;
+  }
+  const idFor = async m => { const s = await support(); return m.base + (s.f16 ? '-q4f16_1-MLC' : '-q4f32_1-MLC'); };
+
+  // ---------- engine ----------
+  let W = null, engine = null, engineId = null, loading = null, busy = false;
+  const lib = async () => W || (W = await import(new URL(VENDOR, document.baseURI).href));
+  async function cached(m) { const s = await support(); if (!s.ok) return false; try { const L = await lib(); return await L.hasModelInCache(await idFor(m || model()), L.prebuiltAppConfig); } catch (e) { return false; } }
+  async function load(onProgress) {
+    const s = await support(); if (!s.ok) throw new Error(s.why);
+    const m = model(), id = await idFor(m);
+    if (engine && engineId === id) return engine;
+    if (loading) return loading;
+    loading = (async () => {
+      const L = await lib();
+      if (engine) { try { await engine.unload(); } catch (e) {} engine = null; engineId = null; }
+      const worker = new Worker(new URL(WORKER, document.baseURI), { type: 'module' });
+      try {
+        engine = await L.CreateWebWorkerMLCEngine(worker, id, { initProgressCallback: p => onProgress && onProgress(p) }, { context_window_size: CTX });
+      } catch (e) { worker.terminate(); throw e; }
+      engineId = id; setPrefs({ ready: true }); return engine;
+    })();
+    try { return await loading; } finally { loading = null; }
+  }
+  async function remove() {
+    const L = await lib(); if (engine) { try { await engine.unload(); } catch (e) {} engine = null; engineId = null; }
+    for (const m of MODELS) for (const q of ['-q4f16_1-MLC', '-q4f32_1-MLC']) { try { await L.deleteModelAllInfoInCache(m.base + q, L.prebuiltAppConfig); } catch (e) {} }
+    setPrefs({ ready: false });
+  }
+  const stripThink = t => String(t || '').replace(/<think>[\s\S]*?(<\/think>|$)/g, '').trim();
+  async function chat(messages, o = {}) {
+    if (busy) throw new Error('Still answering the last question.');
+    const e = await load(o.onProgress); busy = true;
+    try {
+      const stream = await e.chat.completions.create({ messages, stream: true, temperature: 0.3, top_p: 0.9, max_tokens: 700, extra_body: { enable_thinking: false } });
+      let out = '';
+      for await (const ch of stream) {
+        if (o.signal && o.signal.aborted) { try { e.interruptGenerate(); } catch (x) {} break; }
+        out += (ch.choices[0] && ch.choices[0].delta && ch.choices[0].delta.content) || '';
+        if (o.onText) o.onText(stripThink(out));
+      }
+      return stripThink(out);
+    } finally { busy = false; }
+  }
+
+  // ---------- the athlete's data, summarized for the prompt ----------
+  const DAY = 864e5;
+  const iso = t => new Date(t).toISOString().slice(0, 10);
+  const addD = (d, n) => iso(Date.parse(d + 'T00:00:00Z') + n * DAY);
+  const D = k => { const x = window.dash && dash.data(k); return x && Array.isArray(x.data) ? x.data : []; };
+  const pace = s => { s = Math.round(+s); return s > 0 ? Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') : '?'; };
+  const n1 = v => (Math.round(+v * 10) / 10).toString();
+  const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+  const safe = (name, fn) => { try { const r = fn(); return r && r.length ? '## ' + name + '\n' + r.join('\n') : ''; } catch (e) { return ''; } };
+  function context() {
+    const T = window.RF ? RF.today() : iso(Date.now());
+    const parts = ['Today: ' + T + ' (' + new Date(T + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' }) + ')'];
+    parts.push(safe('Goal', () => { const S = window.GriffinSeason && GriffinSeason.plan(); const g = S && S.goal; if (!g) return []; return [(g.name || 'Goal race') + ' on ' + g.date + ', ' + n1(g.dist_mi) + ' mi, goal ' + (window.RF ? RF.hms(g.time_s) : g.time_s + ' s')]; }));
+    parts.push(safe('Dashboard numbers', () => {
+      const G = window.GriffinTiles; if (!G) return []; const c = G.ctx(); const out = [];
+      for (const [grp, defs] of Object.entries(G.REG)) for (const [k, d] of Object.entries(defs)) { try { const o = d.f(c); if (o && o.val != null && o.val !== '' && o.val !== '—') out.push('- ' + (grp === 'run' ? 'Run: ' : grp === 'lift' ? 'Lift: ' : '') + d.label + ': ' + o.val + (o.unit ? ' ' + o.unit : '') + (o.det ? ' (' + o.det + ')' : '')); } catch (e) {} }
+      return out;
+    }));
+    parts.push(safe('Training paces', () => { const p = window.Plan && Plan.paces(); if (!p || !p.M) return []; return ['VDOT ' + (p.V ? p.V.toFixed(1) : '?') + '. Marathon ' + pace(p.M) + '/mi, threshold ' + pace(p.T) + '/mi, interval ' + pace(p.I) + '/mi, repetition ' + pace(p.R) + '/mi. Easy is by feel.']; }));
+    parts.push(safe('Weekly miles, last 16 weeks (week starting: miles)', () => { const w = D('weekly').filter(r => r.week <= T && r.week > addD(T, -16 * 7)); return w.length ? [w.map(r => r.week.slice(5) + ': ' + Math.round(+r.actual_mi || 0)).join(', ')] : []; }));
+    parts.push(safe('Training blocks', () => D('blocks').slice(-4).map(b => '- ' + b.block + ' (' + b.window + '): avg ' + Math.round(+b.avg_weekly_mi || 0) + ' mi/wk, peak ' + Math.round(+b.peak_week_mi || 0) + ', T sessions ' + (b.t_sessions || 0) + ', I ' + (b.i_sessions || 0) + ', M ' + (b.m_sessions || 0) + ', long runs 16+ mi ' + (b.runs_16plus || 0) + ', easy ' + (b.easy_pace || '?') + '/mi @ ' + (b.easy_hr || '?') + ' bpm, lifts/wk ' + (b.lifts_per_wk || 0))));
+    parts.push(safe('Recent runs (date, type, miles, avg pace, avg HR)', () => D('runs').filter(r => r.date <= T).slice(-14).map(r => '- ' + r.date + ' ' + (r.type || 'run') + ' ' + n1(r.miles) + ' mi ' + (r.avg_pace || pace(r.avg_pace_s)) + '/mi' + (+r.avg_hr ? ' ' + Math.round(r.avg_hr) + ' bpm' : '') + (r.work ? ' [' + String(r.work).slice(0, 60) + ']' : ''))));
+    parts.push(safe('Races (date, race, distance, time, VDOT)', () => D('races').slice(-8).map(r => '- ' + r.date + ' ' + r.race + ' ' + n1(r.distance_mi) + ' mi ' + r.time + (+r.vdot ? ' VDOT ' + n1(r.vdot) : '') + (r.marathon_equiv ? ', marathon equiv ' + r.marathon_equiv : ''))));
+    parts.push(safe('Lift trends, last 150 days', () => {
+      const B = window.GriffinBrain; if (!B || !B.liftTrends) return [];
+      return B.liftTrends().sort((a, b) => b.n - a.n).slice(0, 14).map(o => '- ' + o.name + ': ' + o.status + (o.stalled ? ', stalled ' + Math.round(o.wksSinceBest) + ' wks' : '') + ', ' + n1(o.freq) + 'x/wk, last ' + o.last.date + ' ' + (o.last.per ? o.last.per.split(',').join('/') : o.last.reps + ' reps') + (o.last.load && o.last.load !== 'BW' ? ' @ ' + o.last.load : ''));
+    }));
+    parts.push(safe('Sleep and recovery', () => {
+      const W = D('wellness'); const win = (n, k) => avg(W.filter(r => r.date > addD(T, -n) && r.date <= T && r[k] != null && r[k] !== '').map(r => +r[k]).filter(v => !isNaN(v)));
+      const out = []; const s7 = win(7, 'sleep_min'), s60 = win(60, 'sleep_min'), h7 = win(7, 'hrv'), h60 = win(60, 'hrv'), r7 = win(7, 'rhr'), r60 = win(60, 'rhr');
+      if (s7 != null) out.push('Sleep avg 7 days ' + n1(s7 / 60) + ' h vs 60 days ' + (s60 != null ? n1(s60 / 60) : '?') + ' h');
+      if (h7 != null) out.push('HRV avg 7 days ' + Math.round(h7) + ' vs 60 days ' + (h60 != null ? Math.round(h60) : '?'));
+      if (r7 != null) out.push('Resting HR 7 days ' + Math.round(r7) + ' vs 60 days ' + (r60 != null ? Math.round(r60) : '?'));
+      return out;
+    }));
+    parts.push(safe('Nutrition and body weight, last 14 days', () => {
+      const N = D('nday').filter(d => (d.date || d.id) > addD(T, -14) && (d.date || d.id) <= T); const out = [];
+      const intake = d => { const it = d.items || []; if (it.length) return it.reduce((a, x) => ({ kcal: a.kcal + (+x.kcal || 0), p: a.p + (+x.p || 0) }), { kcal: 0, p: 0 }); return d.intake ? { kcal: +d.intake.kcal || 0, p: +d.intake.p || 0 } : null; };
+      const I = N.map(intake).filter(x => x && x.kcal > 0); if (I.length) out.push('Logged ' + I.length + ' days, avg ' + Math.round(avg(I.map(x => x.kcal))) + ' kcal and ' + Math.round(avg(I.map(x => x.p))) + ' g protein a day');
+      const wt = N.filter(d => +d.weight > 0).sort((a, b) => (a.date || a.id).localeCompare(b.date || b.id)); if (wt.length) out.push('Weigh-ins: ' + wt.map(d => (d.date || d.id).slice(5) + ' ' + n1(d.weight) + ' lb').join(', '));
+      return out;
+    }));
+    parts.push(safe('Planned, next 14 days', () => D('plan').filter(p => p.date >= T && p.date <= addD(T, 14) && (p.kind || 'run') !== 'note').sort((a, b) => a.date.localeCompare(b.date)).slice(0, 20).map(p => '- ' + p.date + ' ' + (p.kind || 'run') + ': ' + (p.title || '') + (+p.planned_mi ? ' ' + n1(p.planned_mi) + ' mi' : ''))));
+    const coachNotes = (() => { try { const s = window.GriffinStore && GriffinStore.settings(); return s ? [s.coach_notes, s.lift_notes].filter(Boolean).join('\n') : ''; } catch (e) { return ''; } })();
+    if (coachNotes) parts.push('## Athlete notes\n' + String(coachNotes).slice(0, 800));
+    let txt = parts.filter(Boolean).join('\n\n');
+    if (txt.length > 14000) txt = txt.slice(0, 14000) + '\n…'; // ~3.5k tokens: leaves room for history and the answer
+    return txt;
+  }
+  const SYSTEM = 'You are Griffin Coach, an experienced running and strength coach inside the Griffin training app. ' +
+    'Answer the athlete\'s question from their data below. Cite the specific numbers you use. If the data does not cover the question, say so plainly instead of guessing. ' +
+    'Be direct and practical: lead with the answer, then at most 3 short bullet points of reasons or next steps. Keep it under 160 words. ' +
+    'Running types: E easy, M marathon pace, T threshold, I interval, R repetition. Paces are per mile. ' +
+    'You are not a doctor; for pain or illness, advise seeing one.';
+  function messages(question, history) {
+    const h = (history || []).slice(-6).map(m => ({ role: m.role === 'u' ? 'user' : 'assistant', content: String(m.text || '').slice(0, 1200) })).filter(m => m.content);
+    return [{ role: 'system', content: SYSTEM + '\n\n# Athlete data\n' + context() }, ...h, { role: 'user', content: question }];
+  }
+
+  window.GriffinLocalAI = {
+    MODELS, model, prefs, setPrefs, support, cached, load, remove, chat, context, messages,
+    on: () => !!prefs().on, loaded: () => !!engine, busy: () => busy || !!loading
+  };
+})();
