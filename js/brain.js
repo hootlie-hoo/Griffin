@@ -325,15 +325,20 @@
   const FACTS = [[/miles? (this|so far this) year|year to date|ytd/, 'run', 'ytd'], [/miles? this month/, 'run', 'mtd'], [/last month/, 'run', 'mom'], [/last (4|four) weeks|per week|weekly (mileage|miles)/, 'run', 'l4w'], [/last 7 days|past week/, 'run', 'l7'], [/longest run/, 'run', 'long'], [/easy pace/, 'run', 'easy'], [/easy (hr|heart)/, 'run', 'ehr'], [/vdot/, 'run', 'vdot'], [/\bfitness\b|\bctl\b/, 'run', 'ctl'], [/\bform\b|\btsb\b/, 'run', 'tsb'], [/quality miles/, 'run', 'quality'], [/runs this year|how many runs/, 'run', 'runs'], [/lift(s|ing)? (sessions )?this year|strength sessions/, 'lift', 'ytd'], [/sets (this|last) week|sets last 7/, 'lift', 'sets7'], [/last (lift|session|workout)/, 'lift', 'last'], [/next lift/, 'lift', 'next'], [/\bhrv\b/, 'week', 'hrv7'], [/sleep/, 'week', 'sleep7'], [/resting (hr|heart)/, 'week', 'rhr7']];
   function fact(t) { const G = window.GriffinTiles; if (!G) return null; const f = FACTS.find(([re]) => re.test(t)); if (!f) return null; const o = G.REG[f[1]][f[2]].f(G.ctx()); return [say(G.REG[f[1]][f[2]].label + ': ' + o.val + (o.unit ? ' ' + o.unit : '') + (o.det ? '. ' + o.det.charAt(0).toUpperCase() + o.det.slice(1) + '.' : '.'))]; }
   function liftPlan(text) { const d = dates(text)[0] || today(); const LP = window.RFLiftPlan; if (LP && LP.edit) { LP.edit(null, d); return [say('Opened the lift planner for ' + fd(d) + '. Tap exercises to build it.')]; } return [say('Open Lift > Plan to build it.')]; }
-  function help() { return [say('I run on your device, no account or key needed. Things I can do:', { rows: ['"Log strength workout" then paste your notes', '"What should I push?" finds stalled lifts and what to change', '"Am I ready for tomorrow?" checks HRV, sleep, resting HR and form', '"Wednesday 3x2 mi T, 9 mi total" or "easy 6 tomorrow" adds a run', '"Move Saturday\'s long run to Sunday" · "Delete Thursday\'s run"', '"Plan next week" · "Build a plan for a half marathon on April 12"', '"Make this week lighter" · "My paces" · "Which muscles am I neglecting?"', '"Miles this month" · "Longest run" · "How\'s my week?"'] })]; }
+  function help() { return [say('I run on your device, no account or key needed. Things I can do:', { rows: ['"Log strength workout" then paste your notes', '"What should I push?" finds stalled lifts and what to change', '"Am I ready for tomorrow?" checks HRV, sleep, resting HR and form', '"Wednesday 3x2 mi T, 9 mi total" or "easy 6 tomorrow" adds a run', '"Move Saturday\'s long run to Sunday" · "Delete Thursday\'s run"', '"Plan next week" · "Build a plan for a half marathon on April 12"', '"Make this week lighter" · "My paces" · "Which muscles am I neglecting?"', '"Miles this month" · "Longest run" · "How\'s my week?"', 'Open questions ("What should I optimize before my race?", "Why is my easy HR up?") go to the AI model when one is set up: free on-device AI or your own key, in Settings > AI'] })]; }
 
   // ---------- router ----------
   const st = { await: null, liftDate: null };
-  async function ask(raw) {
+  // o.ai: an AI model is available (on-device or the user's key). Open questions go to it; the rules keep commands and quick facts.
+  const AI_FIRST = /^(ai\b|ask ai\b)|\b(why|explain|optimi[sz]|improv|analy[sz]|compare|advice|advise|recommend|suggest|what do you think|should i (change|add|cut|drop|swap|focus)|how (can|do|should) i (get|run|race|build|train|improve)|weak(ness|est)?|limiter|bottleneck|trend)/;
+  const toAI = text => [{ ai: true, text: text.replace(/^(ask ai|ai)\b[:,]?\s*/i, '') || text }];
+  async function ask(raw, o) {
     const text = String(raw || '').trim(); const t = text.toLowerCase(); if (!text) return [];
+    const ai = !!(o && o.ai);
     try {
       if (st.await === 'lift' && (looksLikeSets(text) || text.split('\n').length > 1)) return logLift('log lift ' + (st.liftDate && st.liftDate !== today() ? st.liftDate : '') + '\n' + text);
       st.await = null;
+      if (ai && AI_FIRST.test(t) && !looksLikeSets(text)) return toAI(text);
       if (/^(help|\?|what can you do)/.test(t)) return help();
       if ((/\b(log|record|save)\b/.test(t) && /\b(lift|lifting|strength|gym|weights?|workout|session)\b/.test(t) && !/\brun\b/.test(t)) || looksLikeSets(text)) return logLift(text);
       if (/stagnat|plateau|stall|stuck|what should i (push|progress|focus)|which (lifts|exercises|workouts)|push (harder|next)|load up|not progressing|progress(ion)?\b/.test(t)) return stagnation();
@@ -349,6 +354,7 @@
       const f = fact(t); if (f) return f;
       if (/how('s| is) my week|this week|week so far|status|summary|how am i doing/.test(t)) return week();
       const pr = await planRun(text); if (pr) return pr;
+      if (ai) return toAI(text);
       return [say('I didn\'t catch that.'), ...help()];
     } catch (e) { console.error('coach', e); return [say('Something went wrong: ' + (e.message || e))]; }
   }

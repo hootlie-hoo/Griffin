@@ -32,9 +32,42 @@
     if (!hist.length) log.replaceChildren();
     hist.push({ role: 'u', text }); bubble('u', { text }); save();
     const wait = bubble('a', { text: '…' });
-    const parts = await window.GriffinBrain.ask(text); wait.remove();
-    parts.forEach(p => { bubble('a', p, true); hist.push({ role: 'a', text: p.text || '', rows: p.rows || [] }); });
+    const prior = hist.slice(0, -1);
+    const parts = await window.GriffinBrain.ask(text, { ai: aiMode() }); wait.remove();
+    for (const p of parts) {
+      if (p.ai) { await aiAnswer(p.text, prior); continue; }
+      bubble('a', p, true); hist.push({ role: 'a', text: p.text || '', rows: p.rows || [] });
+    }
     save();
+  }
+
+  // ---------- AI answers: on-device model (free, no key) first, else the user's own key ----------
+  const L = () => window.GriffinLocalAI;
+  const aiMode = () => (L() && L().on()) ? 'local' : (window.GriffinAI && GriffinAI.ready()) ? 'key' : null;
+  async function aiAnswer(q, prior) {
+    const mode = aiMode(); const b = el('div', 'co-m a'); const t = el('div', 'co-t', 'Thinking…'); b.append(t); log.append(b); scroll();
+    const fin = (text, keep) => { t.textContent = text; if (keep !== false) hist.push({ role: 'a', text }); save(); scroll(); };
+    try {
+      if (mode === 'local') {
+        const A = L();
+        const run = async () => {
+          const text = await A.chat(A.messages(q, prior), { onProgress: p => { t.textContent = 'Loading the on-device model: ' + Math.round((p.progress || 0) * 100) + '%. The first time downloads it; after that it loads from this device.'; scroll(); }, onText: x => { t.textContent = x || '…'; scroll(); } });
+          fin(text || 'No answer came back. Try asking again in different words.');
+        };
+        if (!A.loaded() && !(await A.cached())) {
+          t.textContent = 'On-device AI is on, but the model is not on this device yet. It downloads once (' + A.model().size + ') and then works offline.';
+          const acts = el('div', 'co-acts'); const go = el('button', 'tb-btn primary', 'Download and answer'); go.type = 'button';
+          go.onclick = async () => { acts.remove(); try { await run(); } catch (e) { console.error('coach ai', e); fin('The on-device model could not load: ' + (e.message || e)); } };
+          acts.append(go); b.append(acts); scroll(); return;
+        }
+        await run();
+      } else if (mode === 'key') {
+        const msgs = L() ? L().messages(q, prior) : [{ role: 'user', content: q }];
+        const sys = msgs[0].role === 'system' ? msgs.shift().content : '';
+        const r = await GriffinAI.sample(sys ? [{ role: 'user', content: sys + '\n\n# Question\n' + msgs.map(m => (m.role === 'user' ? 'Athlete: ' : 'Coach: ') + m.content).join('\n') }] : msgs, { modelTier: 'default' });
+        fin(String(r.text || '').trim() || 'No answer came back.');
+      } else fin('Turn on the free on-device AI in Settings > AI to ask open questions.');
+    } catch (e) { console.error('coach ai', e); fin('The AI model could not answer: ' + (e.message || e.code || e)); }
   }
   const open = () => { panel.hidden = false; fab.hidden = true; redraw(); ta.focus(); };
   fab.addEventListener('click', open);
