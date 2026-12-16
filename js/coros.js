@@ -201,7 +201,7 @@
   // Runs are classified from their laps with the same rules as a watch-file import (VDOT bands, Daniels points),
   // so an interval day reads as intervals even though warm-up, jogs and cool-down pull the average pace down.
   const PROV = 'Provisional';
-  const CLS_V = 5, HIST_V = 4, QL_V = '1'; // HIST_V: history pass version (unchanged since 4, so a finished or half-done pass isn't restarted)
+  const CLS_V = 6, HIST_V = 5, QL_V = '1'; // 6/5: cut-down rep rule; re-classify the last 6 weeks and all history once more
   let wk = null;
   const classify = (items, history, maxHr) => new Promise((res, rej) => {
     wk = wk || new Worker('js/import-worker.js?v=1796901200'); const w = wk;
