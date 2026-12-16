@@ -187,9 +187,9 @@ export function classifyRun(v, C, isBest) {
       if (x.b === 'I' && x.t >= I_MAX_S && x.pct < iMid) x.b = 'T';
     });
     // A short rep in an interval session run at about the session's I pace is part of the I set (the last rep of a ladder
-    // or cut-down), not R: R needs a clear step up in speed. With 2+ I reps, an R-band rep no more than 5% faster than their
+    // or cut-down), not R: R needs a clear step up in speed. With 2+ I reps of 2 min or more, an R-band rep no more than 5% faster than their
     // average pace counts as I. 200s run well above I pace after 800s stay R.
-    const iReps = segs.filter(x => x.b === 'I');
+    const iReps = segs.filter(x => x.b === 'I' && x.t >= REP_MAX_S); // the set's anchor: real I reps of 2+ min, not short bits
     if (iReps.length >= 2) { const iPace = iReps.reduce((a, x) => a + x.t, 0) / iReps.reduce((a, x) => a + x.d, 0); segs.forEach(x => { if (x.b === 'R' && x.pace >= iPace * (1 - CUT_TOL)) x.b = 'I'; }); }
     const hasWork = segs.some(x => ['T', 'I', 'R'].includes(x.b));
     // M is decided by pace against VDOT and a minimum length: a steady bout of about 2 mi or more in the M band is M, in any run,
