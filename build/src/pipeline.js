@@ -74,7 +74,7 @@ export function enrichRaces(list) {
 
 const P0 = { E: 0.75, MMAX: 0.82, M: 0.84, T: 0.92, I: 1.03 };
 const PF = { E: .2, M: .4, T: .6, I: 1.0, R: 1.5 };
-const REP_MAX_S = 120, I_MAX_S = 360, M_MIN_MI = 1.95;
+const REP_MAX_S = 120, I_MAX_S = 360, M_MIN_MI = 1.95, CUT_TOL = 0.05;
 const raceRate = mi => mi < 4 ? 1 : mi < 8 ? .8 : mi < 12 ? .7 : mi < 20 ? .6 : .4;
 const emptyDay = d => ({ date: d, miles: 0, m_mi: 0, t_mi: 0, i_mi: 0, r_mi: 0, lifts: 0, pts: 0, q_pts: 0, race_pts: 0, beats: 0, meters: 0 });
 const SPLIT_NAMES = ['0-5K', '5-10K', '10-15K', '15-20K', '20-25K', '25-30K', '30-35K', '35-40K', '40K-finish'];
@@ -186,6 +186,11 @@ export function classifyRun(v, C, isBest) {
       if (x.b === 'R' && x.t > REP_MAX_S) x.b = 'I';
       if (x.b === 'I' && x.t >= I_MAX_S && x.pct < iMid) x.b = 'T';
     });
+    // A short rep in an interval session run at about the session's I pace is part of the I set (the last rep of a ladder
+    // or cut-down), not R: R needs a clear step up in speed. With 2+ I reps of 2 min or more, an R-band rep no more than 5% faster than their
+    // average pace counts as I. 200s run well above I pace after 800s stay R.
+    const iReps = segs.filter(x => x.b === 'I' && x.t >= REP_MAX_S); // the set's anchor: real I reps of 2+ min, not short bits
+    if (iReps.length >= 2) { const iPace = iReps.reduce((a, x) => a + x.t, 0) / iReps.reduce((a, x) => a + x.d, 0); segs.forEach(x => { if (x.b === 'R' && x.pace >= iPace * (1 - CUT_TOL)) x.b = 'I'; }); }
     const hasWork = segs.some(x => ['T', 'I', 'R'].includes(x.b));
     // M is decided by pace against VDOT and a minimum length: a steady bout of about 2 mi or more in the M band is M, in any run,
     // with or without other work. Shorter M-pace bits are E, except ones close to T pace (above MMAX) in a work session,
