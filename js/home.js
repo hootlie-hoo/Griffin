@@ -1,51 +1,15 @@
-// This-week banner (all activities) and the Run / Lift overview pages.
+// The Run / Lift overview pages.
 (function () {
   const $ = id => document.getElementById(id);
-  const DAY = 864e5;
-  const iso = t => new Date(t).toISOString().slice(0, 10);
   const { today } = window.RF;
-  const addD = (d, n) => iso(Date.parse(d + 'T00:00:00Z') + n * DAY);
-  const { monday } = window.RF;
   const fd = (d, o) => new Date(d + 'T12:00:00Z').toLocaleDateString(undefined, { timeZone: 'UTC', ...(o || { weekday: 'short', day: 'numeric', month: 'short' }) });
-  const rel = d => { const t = today(); if (d === t) return 'Today'; if (d === addD(t, 1)) return 'Tomorrow'; return fd(d); };
   const n1 = v => (Math.round(v * 10) / 10).toString();
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const D = k => { const x = dash.data(k); return x && Array.isArray(x.data) ? x.data : []; };
   const kindOf = p => p.kind || 'run';
-  const isRun = p => kindOf(p) === 'run' || kindOf(p) === 'race';
   const liftObj = p => { try { return typeof p.lift === 'string' ? JSON.parse(p.lift) : p.lift || null; } catch (e) { return null; } };
   const loggedSets = p => { const L = liftObj(p); if (!L) return 0; let n = 0; for (const b of L.blocks || []) for (const it of b.items || []) n += (it.log || []).length; return n; };
   const liftDone = p => +p.lift_done === 1 || p.lift_done === true;
-  const byDate = (a, b) => a.date.localeCompare(b.date) || (+a.order || 0) - (+b.order || 0);
-
-
-  // next planned item that isn't done yet
-  function upcoming(plan, daily, from, to) {
-    const t = today(); const ranToday = (daily.find(r => r.date === t) || {}).miles > 0 || D('runs').some(r => r.date === t);
-    return plan.filter(p => p.date && p.date >= from && p.date <= to && kindOf(p) !== 'note')
-      .filter(p => !(kindOf(p) === 'lift' && liftDone(p)))
-      .filter(p => !(p.date === t && isRun(p) && ranToday))
-      .sort(byDate);
-  }
-  const exNames = p => { const L = liftObj(p); const LP = window.RFLiftPlan; if (!L || !LP) return ''; const n = (L.blocks || []).flatMap(b => (b.items || []).map(i => LP.ex(i.ex).name)); return n.length ? n.slice(0, 2).join(', ') + (n.length > 2 ? ' +' + (n.length - 2) : '') : ''; };
-  const label = p => ((kindOf(p) === 'lift' && (!p.title || /^(lift|strength)$/i.test(p.title)) && exNames(p)) || p.title || (isRun(p) ? 'Run' : kindOf(p) === 'lift' ? 'Strength' : 'Workout')) + (isRun(p) && +p.planned_mi && !/\d/.test(p.title || '') ? ' · ' + n1(+p.planned_mi) + ' mi' : '');
-
-  function banner() {
-    if (!$('wk-lede')) return;
-    const t = today(), w0 = monday(t), w6 = addD(w0, 6), dow = gap(w0, t);
-    const plan = D('plan'), daily = D('daily');
-    $('wk-range').textContent = fd(w0, { day: 'numeric', month: 'short' }) + ' to ' + fd(w6, { day: 'numeric', month: 'short' });
-    const inW = r => r.date >= w0 && r.date <= w6;
-    const runPlan = plan.filter(p => inW(p) && isRun(p));
-    const liftPlan = plan.filter(p => inW(p) && kindOf(p) === 'lift');
-    // next
-    const nx = upcoming(plan, daily, t, addD(t, 30))[0];
-
-    if (window.GriffinTiles) window.GriffinTiles.render('week');
-    const left = runPlan.filter(p => p.date > t || (p.date === t && !(daily.find(r => r.date === t) || {}).miles && !D('runs').some(r => r.date === t))).length + liftPlan.filter(p => !liftDone(p) && p.date >= t).length;
-    $('wk-lede').textContent = (dow === 6 ? 'Last day of the week. ' : '') + (left ? left + ' session' + (left === 1 ? '' : 's') + ' still planned this week.' : 'Nothing else planned this week.') + (nx ? ' Next: ' + label(nx) + ', ' + rel(nx.date).toLowerCase().replace(/^(mon|tue|wed|thu|fri|sat|sun)/i, m => m[0].toUpperCase() + m.slice(1)) + '.' : '');
-  }
-  const gap = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / DAY);
 
   function row(date, title, det, actions, opt) {
     const r = el('div', 'hm-row'); opt = opt || {}; if (opt.today) r.classList.add('hm-today'); if (opt.open) { r.classList.add('hm-click'); r.tabIndex = 0; r.setAttribute('role', 'button'); r.onclick = e => { if (!e.target.closest('button')) opt.open(); }; r.onkeydown = e => { if (e.key === 'Enter') opt.open(); }; } const l = el('div', 'hm-l'); l.append(el('span', 'hm-date', date), el('span', 'hm-ti', title)); if (det) l.append(el('span', 'hm-det', det));
@@ -69,7 +33,7 @@
     else empty(rb, 'No logged sessions yet.');
   }
 
-  function draw() { try { banner(); } catch (e) { console.error('banner', e); } const top = window.RF && window.RF.top && window.RF.top(); if (top === 'trends-home') { runHome(); liftHome(); } }
+  function draw() { const top = window.RF && window.RF.top && window.RF.top(); if (top === 'trends-home') { runHome(); liftHome(); } }
   dash.onData(draw); window.addEventListener('rf-tab', draw); window.addEventListener('griffin-data', () => setTimeout(draw, 300));
-  window.GriffinHome = { draw, upcoming };
+  window.GriffinHome = { draw };
 })();

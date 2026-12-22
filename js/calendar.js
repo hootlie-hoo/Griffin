@@ -78,7 +78,9 @@
   const freshCopy = d => { if (!d.lift) return d; try { const L = JSON.parse(d.lift); L.blocks.forEach(b => b.items.forEach(i => { delete i.log; })); d.lift = JSON.stringify(L); } catch (e) {} d.lift_done = 0; return d; };
   function rowFor(w, P) { const isRun = w.kind === 'run' || w.kind === 'race'; const t = totals(w.steps, w.kind, P); return { date: w.date, kind: w.kind, title: (w.title || '').trim() || autoTitle(w, P), notes: w.notes || '', steps: JSON.stringify(isRun ? w.steps : []), planned_mi: +t.mi.toFixed(2), planned_min: Math.round(t.min), planned_pts: +t.pts.toFixed(1), order: w.order != null ? w.order : 0 }; }
 
-  let view = 'month', anchor = todayISO(), S = null, ed = null;
+  // Phones (up to 760 px) open on this week with today on top; wider screens open on the month.
+  const phone = matchMedia('(max-width:760px)');
+  let view = phone.matches ? 'week' : 'month', anchor = todayISO(), sel = todayISO(), S = null, ed = null;
   function prep() {
     const R = dash.data('runs'), D = dash.data('daily'), PL = dash.data('plan'), WK = dash.data('weekly'), WS = dash.data('weeks'), A = dash.data('activities');
     const push = (m, k, v) => { if (!m.has(k)) m.set(k, []); m.get(k).push(v); };
@@ -103,12 +105,16 @@
     if (R.status !== 'ok') return;
     wrap.classList.remove('dash-skeleton');
     S = prep();
-    $('cal-asof').textContent = (S.last ? 'Completed activities through ' + fmtD(S.last) + '. ' : '') + 'Click a day to plan, drag a planned workout to move it, and hold Alt (Option) as you drop to copy it. Ask the coach (bottom right) to plan or change sessions and send them to your watch.';
+    $('cal-asof').textContent = (S.last ? 'Completed activities through ' + fmtD(S.last) + '. ' : '') + 'Click a day to plan. Drag a planned workout to move it, or hold Alt (Option) as you drop to copy it.';
     if ($('calendar').hidden) return;
     const P = paces(); const { a, z } = range(); const today = todayISO();
     $('cal-label').textContent = view === 'month' ? fmtD(anchor.slice(0, 8) + '15', '%B %Y') : fmtD(a, '%-d %b') + ' to ' + fmtD(z, '%-d %b %Y');
     $('cal-v-month').setAttribute('aria-pressed', String(view === 'month')); $('cal-v-week').setAttribute('aria-pressed', String(view === 'week'));
+    $('cal-today').disabled = view === 'week' ? monday(anchor) === monday(today) : anchor.slice(0, 7) === today.slice(0, 7);
+    $('cal-copy-btn').textContent = 'Copy week of ' + fmtD(menuWeek(), '%-d %b'); $('calendar').dataset.view = view;
     wrap.replaceChildren(); paintClip(); paintUndo();
+    if (phone.matches) { CalToday.phone(ui(P)); return; }
+    CalToday.cards(ui(P));
     const g = h('div', { class: 'cal-g ' + view });
     ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].forEach((d, i) => g.appendChild(h('div', { class: 'cal-h', text: view === 'week' ? d + ' ' + fmtD(addDays(a, i), '%-d %b') : d })));
     if (view === 'month') g.appendChild(h('div', { class: 'cal-h cal-hw', text: 'Week' }));
@@ -117,6 +123,12 @@
     wrap.appendChild(g); if (view === 'week') wrap.appendChild(weekCell(a, true));
     if (S.wlBy.size) wrap.appendChild(h('div', { class: 'cal-wl-key', 'aria-hidden': 'true' }, h('span', { class: 'h', text: 'HRV (ms)' }), h('span', { class: 'r', text: 'Resting HR (bpm)' }), h('span', { class: 's', text: 'Hours asleep' })));
   }
+  // What js/calendar-today.js (today cards and the phone views) needs from here.
+  const ui = P => ({ S, P, view, anchor, sel, clip, today: todayISO(), range: range(), matchDay: d => matchDay(d, P), select: d => { sel = d; if (view === 'week') anchor = d; renderCal(); }, pasteTo, runLine, otherLine, planMin, totals, parseSteps, stepText, autoTitle, openEditor, openRun, openOther, openWeek, openDay, plannedOnly, removePlans, copyWeek, weekRows });
+  const weekRows = mon => { const out = []; for (let i = 0; i < 7; i++) (S.planBy.get(addDays(mon, i)) || []).forEach(p => out.push(p)); return out; };
+  function copyWeek(mon) { const rows = weekRows(mon); if (!rows.length) return; clipNote = ''; clip = { kind: 'week', label: 'week of ' + fmtD(mon, '%-d %b') + ' (' + rows.length + ' workouts)', mon, rows }; renderCal(); }
+  // The week the menu's Copy week means: the one on screen, or in a month view this week if it shows, else the month's first.
+  const menuWeek = () => { const t = monday(todayISO()), { a, z } = range(); return view === 'week' ? a : t >= a && t <= z ? t : a; };
   // Planned minutes: stored minutes for runs, else a "60 min" style figure in the title or notes.
   function planMin(p) { if (((p.kind || 'run') === 'run' || p.kind === 'lift') && +p.planned_min > 0) return +p.planned_min; const m = String((p.title || '') + ' ' + (p.notes || '')).match(/(\d+(?:\.\d+)?)\s*(?:min|mins|minutes)\b/i); return m ? +m[1] : 0; }
   // Pair each planned workout with what was recorded that day. Runs pair on miles (closest first, extra runs go to the
@@ -283,10 +295,10 @@
     if (w.tsb != null) el.appendChild(h('div', null, 'Fit ', val(n1(w.ctl)), ' · Form ', val(n1(w.tsb))));
     if (m.focus) el.appendChild(h('div', { class: 'cal-wk-focus', text: m.focus }));
     if (wide && m.notes) el.appendChild(h('div', { class: 'cal-wk-focus', text: m.notes }));
-    const wrows = []; for (let i = 0; i < 7; i++) (S.planBy.get(addDays(mon, i)) || []).forEach(p => wrows.push(p));
+    const wrows = weekRows(mon);
     el.appendChild(h('div', { class: 'cal-wkb' }, h('button', { class: 'tb-btn', type: 'button', text: 'Plan week', onclick: e => { e.stopPropagation(); openWeek(mon); } }),
       (() => { const dl = []; for (let i = 0; i < 7; i++) dl.push(addDays(mon, i)); const pl = plannedOnly(dl); return pl.length ? h('button', { class: 'cal-tr wk', type: 'button', title: 'Delete ' + pl.length + ' planned workout' + (pl.length > 1 ? 's' : '') + ' this week (logged and completed stay)', 'aria-label': 'Delete planned workouts in the week of ' + fmtD(mon), text: 'Delete week', onclick: e => { e.stopPropagation(); removePlans(plannedOnly(dl), 'week of ' + fmtD(mon, '%-d %b')); } }) : null; })(),
-      wrows.length ? h('button', { class: 'cal-cp wk', type: 'button', title: 'Copy this week (' + wrows.length + ' workouts)', 'aria-label': 'Copy the week of ' + fmtD(mon), text: 'Copy week', onclick: e => { e.stopPropagation(); clipNote = ''; clip = { kind: 'week', label: 'week of ' + fmtD(mon, '%-d %b') + ' (' + wrows.length + ' workouts)', mon, rows: wrows }; paintClip(); renderCal(); } }) : null));
+      wrows.length ? h('button', { class: 'cal-cp wk', type: 'button', title: 'Copy this week (' + wrows.length + ' workouts)', 'aria-label': 'Copy the week of ' + fmtD(mon), text: 'Copy week', onclick: e => { e.stopPropagation(); copyWeek(mon); } }) : null));
     if (clip && clip.kind === 'week') { el.classList.add('paste'); el.addEventListener('click', () => pasteTo(mon)); }
     if (clip && clip.kind === 'week' && clip.mon === mon) el.classList.add('src');
     return el;
@@ -294,8 +306,21 @@
 
   const modal = () => $('cal-modal'), sheet = () => $('cal-sheet');
   const warn = () => h('p', { class: 'rf-note cal-warn cal-unsaved', hidden: true, text: 'That wasn\'t saved. Check that you\'re signed in and try again.' });
-  function showModal() { modal().hidden = false; const f = sheet().querySelector('input,select,textarea'); if (f) f.focus(); }
-  function closeModal() { modal().hidden = true; ed = null; }
+  // Keyboard focus stays inside the open sheet, survives a redraw of the sheet, and goes back to where it was on closing.
+  let opener = null; const canFocus = () => [...sheet().querySelectorAll('button,input,select,textarea,a[href],summary')].filter(x => !x.disabled && x.offsetParent);
+  function showModal() { if (modal().hidden) opener = document.activeElement; modal().hidden = false; sheet().tabIndex = -1; const f = matchMedia('(hover:hover)').matches && sheet().querySelector('input,select,textarea'); (f || sheet()).focus(); }
+  function closeModal() { modal().hidden = true; ed = null; if (opener && opener.isConnected) opener.focus({ preventScroll: true }); opener = null; }
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Tab' || modal().hidden) return; const f = canFocus(); if (!f.length) return; const i = f.indexOf(document.activeElement);
+    if (i < 0 || (e.shiftKey && i === 0) || (!e.shiftKey && i === f.length - 1)) { e.preventDefault(); (e.shiftKey ? f[f.length - 1] : f[i < 0 ? 0 : (i + 1) % f.length]).focus(); }
+  });
+  function keepFocus(draw) { const at = canFocus().indexOf(document.activeElement); draw(); if (at >= 0) { const f = canFocus(); if (f.length) f[Math.min(at, f.length - 1)].focus({ preventScroll: true }); } }
+  // Everything on one day, each opening its own sheet.
+  function openDay(d) {
+    const its = CalToday.items(d, ui(paces())); if (!its.length) return openEditor(null, d); const sh = sheet(); sh.replaceChildren();
+    sh.append(h('h3', { text: fmtD(d, '%A %-d %b') }), h('div', { class: 'ct-rows' }, its.map(CalToday.row)), h('div', { class: 'cal-acts' }, h('button', { class: 'tb-btn', type: 'button', text: 'Close', onclick: closeModal }), h('button', { class: 'tb-btn primary', type: 'button', text: 'Add a workout', onclick: () => openEditor(null, d) })));
+    showModal();
+  }
   function openEditor(row, date) {
     if (row && row.kind === 'lift' && window.RFLiftPlan) { ed = null; return liftSheet(row); }
     ed = row ? { id: row.id, order: row.order, date: row.date, kind: row.kind || 'run', title: row.title || '', notes: row.notes || '', steps: parseSteps(row.steps), coros_id: row.coros_id || null, coros_date: row.coros_date || null, coros_plan: row.coros_plan || null, coros_src: row.coros_src || null, coros_ro: row.coros_ro || null }
@@ -318,7 +343,8 @@
     row.append(h('div', { class: 'cal-step-txt', text: stepText(st, P) }));
     return row;
   }
-  function renderEditor() {
+  function renderEditor() { keepFocus(drawEditor); }
+  function drawEditor() {
     const P = paces(); const sh = sheet(); sh.replaceChildren(); const isRun = ed.kind === 'run' || ed.kind === 'race';
     if (ed.kind === 'lift' && !ed.id && window.RFLiftPlan) return liftPick();
     const tpl = h('select', { 'aria-label': 'Start from a template', onchange: e => { const t = TEMPLATES[e.target.value]; if (!t) return; ed.kind = t.kind || 'run'; ed.title = t.title; ed.steps = JSON.parse(JSON.stringify(t.steps)); renderEditor(); } }, h('option', { value: '', text: 'Start from a template' }), Object.entries(TEMPLATES).map(([k, t]) => h('option', { value: k, text: t.title })));
@@ -438,7 +464,7 @@
   function sessionsFor(d) { return ((S && S.planBy.get(d)) || []).filter(p => p.kind === 'lift' && p.lift); }
   function openWeek(mon, copyFocus) {
     const m = S.wmeta.get(mon) || {}; const P = paces(); const sh = sheet(); sh.replaceChildren();
-    const rows = []; for (let i = 0; i < 7; i++) (S.planBy.get(addDays(mon, i)) || []).forEach(p => rows.push(p));
+    const rows = weekRows(mon);
     const tgt = h('input', { type: 'number', min: '0', step: 'any', value: m.target_mi == null ? '' : m.target_mi });
     const focus = h('input', { type: 'text', value: m.focus || '', placeholder: 'e.g. Wed R + T / Sat 8 mi M' });
     const notes = h('textarea', { 'aria-label': 'Week notes' }); notes.value = m.notes || '';
@@ -530,15 +556,24 @@
 
   window.Plan = { openEditor, paces, totals, stepText, rowFor, parseSteps, autoTitle, newId, wPath, write, todayISO, stepCalc, calRange: () => ({ view, anchor, ...range() }), sheet, showModal, closeModal, forgetOnCoros };
   const on = (id, ev, fn) => { const e = $(id); if (e) e.addEventListener(ev, fn); };
-  on('cal-prev', 'click', () => { anchor = view === 'week' ? addDays(anchor, -7) : shiftMonth(anchor, -1); renderCal(); });
-  on('cal-next', 'click', () => { anchor = view === 'week' ? addDays(anchor, 7) : shiftMonth(anchor, 1); renderCal(); });
-  on('cal-today', 'click', () => { anchor = todayISO(); renderCal(); });
-  on('cal-v-month', 'click', () => { view = 'month'; renderCal(); });
-  on('cal-v-week', 'click', () => { view = 'week'; renderCal(); });
+  // Moving to another week or month selects a day in it: today if it is there, else the first day.
+  const go = d => { anchor = d; const t = todayISO(), a = view === 'week' ? monday(d) : d.slice(0, 8) + '01'; sel = view === 'week' ? (monday(t) === a ? t : a) : (t.slice(0, 7) === d.slice(0, 7) ? t : a); renderCal(); };
+  const setView = v => { view = v; anchor = sel; renderCal(); };
+  on('cal-prev', 'click', () => go(view === 'week' ? addDays(anchor, -7) : shiftMonth(anchor, -1)));
+  on('cal-next', 'click', () => go(view === 'week' ? addDays(anchor, 7) : shiftMonth(anchor, 1)));
+  on('cal-today', 'click', () => go(todayISO()));
+  on('cal-v-month', 'click', () => setView('month'));
+  on('cal-v-week', 'click', () => setView('week'));
+  phone.addEventListener('change', () => setView(phone.matches ? 'week' : 'month'));
+  document.querySelectorAll('[data-cal-plan]').forEach(b => b.addEventListener('click', () => openEditor(null, phone.matches ? sel : todayISO())));
+  on('cal-copy-btn', 'click', () => copyWeek(menuWeek()));
+  const more = $('cal-more'); document.addEventListener('click', e => { if (more.open && !(e.target.closest && e.target.closest('summary') && more.contains(e.target))) more.open = false; });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && more.open) { more.open = false; more.querySelector('summary').focus(); } });
   on('cal-paces-btn', 'click', () => openPaces());
   on('fx-range', 'change', () => drawFit());
   on('cal-modal', 'click', e => { if (e.target === modal()) closeModal(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && modal() && !modal().hidden) closeModal(); });
   dash.onData(() => { renderCal(); drawFit(); });
   window.addEventListener('rf-tab', () => { renderCal(); drawFit(); });
+  document.addEventListener('DOMContentLoaded', () => renderCal()); // the lift planner loads after this file; draw again once it can name exercises
 })();

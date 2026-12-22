@@ -39,5 +39,5 @@
 .sf-btn:focus-visible{outline:2px solid var(--c0);outline-offset:3px}
 .sf-links{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
 .sf-links a{color:inherit}
-.sf-note{opacity:.85}
+.sf-note{opacity:1}
 @media print{.sf{display:none}}

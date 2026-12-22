@@ -1,10 +1,8 @@
 // Coach panel: chat UI over GriffinBrain (rules engine in the browser; no AI service or key).
 (function () {
   const $ = id => document.getElementById(id);
-  // Phones: tuck the Coach button away while scrolling down so it doesn't cover buttons; it returns on scroll up or at the bottom.
-  (() => { let y0 = scrollY; addEventListener('scroll', () => { const f = document.getElementById('co-fab'); if (!f) return; const y = scrollY, end = y + innerHeight >= document.documentElement.scrollHeight - 80; f.classList.toggle('co-fab-hide', innerWidth <= 640 && y > 160 && y > y0 && !end); y0 = y; }, { passive: true }); })();
-  const fab = $('co-fab'), panel = $('co'), log = $('co-log'), form = $('co-form'), ta = $('co-in');
-  if (!fab || !panel) return;
+  const btns = [$('co-nav'), $('co-btn')].filter(Boolean), panel = $('co'), log = $('co-log'), form = $('co-form'), ta = $('co-in');
+  if (!panel) return;
   const KEY = 'griffin-coach-v3';
   let hist = []; try { hist = JSON.parse(localStorage.getItem(KEY) || '[]').slice(-40); } catch (e) {}
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(hist.slice(-40))); } catch (e) {} };
@@ -69,9 +67,12 @@
       } else fin(L() && L().crashed() ? 'The on-device model ran out of memory on this device last time and the page reloaded, so I turned it off. Phones have little memory for it; try it on a computer.' : 'Turn on the free on-device AI in Settings > AI coach to ask open questions.');
     } catch (e) { console.error('coach ai', e); fin('The AI model could not answer: ' + (e.message || e.code || e)); }
   }
-  const open = () => { panel.hidden = false; fab.hidden = true; redraw(); ta.focus(); };
-  fab.addEventListener('click', open);
-  $('co-x').addEventListener('click', () => { panel.hidden = true; fab.hidden = false; });
+  let from = null;
+  const open = () => { from = document.activeElement; panel.hidden = false; redraw(); ta.focus(); };
+  const close = () => { panel.hidden = true; if (from && from.isConnected) from.focus({ preventScroll: true }); };
+  btns.forEach(b => b.addEventListener('click', () => (panel.hidden ? open() : close())));
+  $('co-x').addEventListener('click', close);
+  panel.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
   $('co-clear').addEventListener('click', () => { hist = []; save(); if (window.GriffinBrain) window.GriffinBrain.state.await = null; redraw(); });
   document.querySelectorAll('[data-co]').forEach(b => b.addEventListener('click', () => send(b.dataset.co)));
   document.querySelectorAll('[data-go-co]').forEach(b => b.addEventListener('click', () => send(b.dataset.goCo)));

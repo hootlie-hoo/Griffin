@@ -520,6 +520,9 @@
   // The day of this device's last successful check, so the calendar can tell "not synced yet" from "missed".
   const okKey = () => 'griffin-coros-ok' + uidKey().slice(13);
   const checked = () => { try { return localStorage.getItem(okKey()) || ''; } catch (e) { return ''; } };
+  // When this device last finished a check, for "Synced 4 min ago" in the header.
+  const atKey = () => 'griffin-coros-at' + uidKey().slice(13);
+  const syncedAt = () => { try { return +localStorage.getItem(atKey()) || 0; } catch (e) { return 0; } };
   async function refreshSafe() {
     for (let i = 0; ; i++) {
       try { return await refresh(); }
@@ -530,11 +533,12 @@
   // and a second tab waits its turn, then starts from what the first one saved.
   let running = null;
   function refreshAll() {
-    if (!running) { const go = () => refreshOnce(); running = (navigator.locks ? navigator.locks.request('griffin-coros-refresh', go) : go()).finally(() => { running = null; }); }
+    if (!running) { const go = () => refreshOnce(); running = (navigator.locks ? navigator.locks.request('griffin-coros-refresh', go) : go()).finally(() => { running = null; paintSync(); }); paintSync(); }
     return running;
   }
   async function refreshOnce() {
-    const r = await refreshSafe(); if (r.ok && checked() !== P().todayISO()) { try { localStorage.setItem(okKey(), P().todayISO()); } catch (e) {} window.dispatchEvent(new Event('griffin-data')); }
+    const r = await refreshSafe(); if (r.ok) { try { localStorage.setItem(atKey(), String(Date.now())); } catch (e) {} }
+    if (r.ok && checked() !== P().todayISO()) { try { localStorage.setItem(okKey(), P().todayISO()); } catch (e) {} window.dispatchEvent(new Event('griffin-data')); }
     let s = { ok: true, message: '' }; try { s = await pullSchedule(); } catch (e) { console.warn('coros schedule', e); }
     await pullWeight();
     return { ok: r.ok && s.ok, message: [r.message, s.message].filter(Boolean).join(' ') };
@@ -577,20 +581,20 @@
   }
   setTimeout(autoPull, 4000);
 
-  // ---- UI: Refresh bar under the nav; Connect / Disconnect on the Integrations page ----
-  let msgEl = null; const flash = t => { document.querySelectorAll('.cx-msg').forEach(m => { m.textContent = t || ''; }); };
+  // ---- UI: sync status in the header; Connect / Disconnect on the Integrations page ----
+  let msgT = null; const flash = t => { document.querySelectorAll('.cx-msg').forEach(m => { m.textContent = t || ''; }); clearTimeout(msgT); if (/^(Up to date|\d+ runs? synced)/.test(t || '')) msgT = setTimeout(() => flash(''), 8000); };
   const doConnect = async e => { const b = e.currentTarget; b.disabled = true; try { await connect(); } catch (er) { flash('COROS: ' + (er.message || er)); b.disabled = false; } };
-  // the connect prompt only where watch data matters (not on lift pages or Integrations itself)
-  function syncVis() { const bar = document.getElementById('sync-bar'); if (!bar) return; const pane = document.querySelector('.rf-pane:not([hidden])'); bar.hidden = !load() && !!pane && /^(lift-|integrations)/.test(pane.id); }
-  window.addEventListener('rf-tab', () => setTimeout(syncVis, 0));
+  const ago = t => { const m = Math.floor((Date.now() - t) / 6e4); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.floor(m / 60) + ' h ago' : new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }); };
+  function paintSync() {
+    const bar = document.getElementById('sync-bar'); if (!bar) return;
+    if (!load()) { bar.replaceChildren(h('button', { class: 'sync-btn', type: 'button', text: 'Connect watch', onclick: () => window.RF && window.RF.show('integrations') })); return; }
+    const t = syncedAt(), say = running ? 'Syncing\u2026' : t ? 'Synced ' + ago(t) : 'Not synced yet'; let b = bar.querySelector('.sync-on');
+    if (!b) { b = h('button', { class: 'sync-btn sync-on', type: 'button', onclick: async () => { flash('Checking COROS\u2026'); const r = await refreshAll(); flash(r.message); } }); bar.replaceChildren(b); }
+    b.disabled = !!running; b.replaceChildren(h('span', { text: say }), h('i', { class: 'sync-ic', 'aria-hidden': 'true', text: '\u21bb' })); b.title = 'Refresh from COROS'; b.setAttribute('aria-label', say + '. Refresh from COROS');
+  }
+  setInterval(paintSync, 30000);
   function paintHeader() {
-    const on = !!load();
-    const bar = document.getElementById('sync-bar');
-    if (bar) {
-      if (on) { const b = h('button', { class: 'tb-btn sync-btn', type: 'button', text: '↻ Refresh from COROS', onclick: async () => { b.disabled = true; flash('Checking COROS…'); const r = await refreshAll(); flash(r.message); b.disabled = false; } }); bar.replaceChildren(b, h('span', { class: 'cx-msg', 'aria-live': 'polite' })); }
-      else bar.replaceChildren(h('button', { class: 'linkish sync-link', type: 'button', text: 'Connect your watch to sync runs, sleep and HRV →', onclick: () => window.RF && window.RF.show('integrations') }));
-      syncVis();
-    }
+    const on = !!load(); paintSync();
     const card = document.getElementById('int-coros');
     if (card) {
       const st = card.querySelector('.int-st'), act = card.querySelector('.int-act');

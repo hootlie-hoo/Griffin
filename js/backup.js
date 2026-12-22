@@ -92,7 +92,7 @@
     bar.replaceChildren(msg, go, h('button', { class: 'tb-btn', type: 'button', text: 'Later', onclick: () => { try { localStorage.setItem('griffin-backup-snooze', String(Date.now() + 7 * 864e5)); } catch (e) {} bar.hidden = true; } }));
     bar.hidden = false;
   }
-  const nav = document.querySelector('.rf-nav'); if (nav) nav.parentNode.insertBefore(bar, nav);
+  const top = document.getElementById('top'); if (top) top.after(bar);
   window.addEventListener('griffin-backup', paintBar); setTimeout(paintBar, 1500);
 
   // ---- settings section ----
