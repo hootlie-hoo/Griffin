@@ -1,7 +1,9 @@
-// On-device AI for the Coach. A small open-weight model (Qwen3, Apache-2.0) runs in this browser through WebLLM on WebGPU,
-// inside a Web Worker so the page stays responsive. No key, no server: the weights download once, from our copy on GitHub or from Hugging Face,
-// and stay in the browser's cache. The athlete's data never leaves the device; it is summarized into the prompt here.
-// GriffinLocalAI.chat(messages, { onText, signal }) -> text · .context() -> data summary · .load(onProgress) · .status()
+// On-device AI for the Coach. A small open-weight model (Qwen3, Apache-2.0) runs in this browser. No key, no server: the weights download once
+// from our copy on GitHub and stay in the browser. The athlete's data never leaves the device; it is summarized into the prompt here.
+// It runs in one of two ways:
+//  - on the processor (computers, the default): llama.cpp in a hidden frame, js/localai-cpu.js. Works without a graphics card.
+//  - on the graphics card (phones, and computers that pick it): WebLLM on WebGPU in a Web Worker. Faster where it works, but the card or its driver can drop it.
+// GriffinLocalAI.chat(messages, { onText, signal }) -> text · .context() -> data summary · .load(onProgress) · .support()
 (function () {
   const VENDOR = 'js/vendor/web-llm.js?v=0.2.89';
   const WORKER = 'js/localai-worker.js?v=0.2.89-2';
@@ -18,18 +20,24 @@
   const PK = 'griffin-localai';
   const prefs = () => { try { return JSON.parse(localStorage.getItem(PK) || '{}'); } catch (e) { return {}; } };
   const setPrefs = p => { try { localStorage.setItem(PK, JSON.stringify({ ...prefs(), ...p })); } catch (e) {} };
-  const MODELS_HERE = PHONE ? MODELS.filter(m => m.key === 'qwen3-0.6b') : MODELS;
-  const model = () => MODELS_HERE.find(m => m.key === prefs().model) || MODELS_HERE[0];
+  const COPY = (window.GriffinConfig || {}).localai || {};
+  const onCard = () => PHONE || !COPY.gguf || prefs().run === 'card';
+  const here = () => PHONE ? MODELS.filter(m => m.key === 'qwen3-0.6b') : onCard() ? MODELS : MODELS.filter(m => COPY.gguf[m.key]);
+  const model = () => here().find(m => m.key === prefs().model) || here()[0];
   // Once the graphics card has dropped a model mid-work, that model runs with a smaller window here (less memory for the conversation).
-  const lim = () => prefs().small === model().key ? { ctx: 2048, chars: 1500, turns: 1, out: 300 } : LIM;
+  // The processor reads the data more slowly, so it gets a shorter summary.
+  const lim = () => !onCard() ? { ctx: 4096, chars: 4000, turns: 2, out: 400 } : prefs().small === model().key ? { ctx: 2048, chars: 1500, turns: 1, out: 300 } : LIM;
   // Crash guard: mark work in progress; if the page comes back with the mark still set, the tab was killed (out of memory).
   const BUSY_K = 'griffin-localai-busy';
   const mark = on => { try { on ? localStorage.setItem(BUSY_K, String(Date.now())) : localStorage.removeItem(BUSY_K); } catch (e) {} };
   (() => { try { const t = +localStorage.getItem(BUSY_K); if (t && Date.now() - t < 15 * 60e3) setPrefs({ on: false, crashed: Date.now() }); localStorage.removeItem(BUSY_K); } catch (e) {} })();
+  addEventListener('pagehide', () => mark(false)); // closed or reloaded by hand, not killed
+  if (!onCard() && prefs().crashed) setPrefs({ on: true, crashed: 0 }); // it was turned off because of the graphics card, which is no longer used
 
   // ---------- device support ----------
   let sup = null;
   function support() {
+    if (!onCard()) return Promise.resolve(typeof WebAssembly === 'object' && 'caches' in window ? { ok: true } : { ok: false, why: 'This browser is too old for the on-device model. Use a recent Chrome or Edge.' });
     if (sup) return sup;
     sup = (async () => {
       if (!('gpu' in navigator)) return { ok: false, why: 'This browser has no WebGPU. Use a recent Chrome or Edge on a computer, or Safari 26 or later.' };
@@ -48,12 +56,14 @@
   // ---------- engine ----------
   let W = null, engine = null, engineId = null, stop = null, gone = null, loading = null, busy = false;
   const lib = async () => W || (W = await import(new URL(VENDOR, document.baseURI).href));
-  async function cached(m) { const s = await support(); if (!s.ok) return false; try { const L = await lib(); return await L.hasModelInCache(await idFor(m || model()), L.prebuiltAppConfig); } catch (e) { return false; } }
+  async function cached(m) {
+    if (!onCard()) return hasFile(m || model());
+    const s = await support(); if (!s.ok) return false; try { const L = await lib(); return await L.hasModelInCache(await idFor(m || model()), L.prebuiltAppConfig); } catch (e) { return false; }
+  }
   // Fill WebLLM's own cache from our copy of the model on GitHub (GriffinConfig.localai), for networks that block Hugging Face.
   // Files are stored under their Hugging Face addresses, so WebLLM finds them as if it had downloaded them itself; anything
   // missing it still fetches from Hugging Face. Every file is checked against the copy's manifest. A stopped download carries on
   // where it left off.
-  const COPY = (window.GriffinConfig || {}).localai || {};
   async function fill(L, id, onProgress) {
     if (!COPY.copy || !(COPY.models || []).includes(id)) return;
     const home = L.prebuiltAppConfig.model_list.find(m => m.model_id === id).model + '/resolve/main/', from = COPY.copy + id + '/';
@@ -72,10 +82,63 @@
       done += f.size; if (onProgress) onProgress({ progress: done / total * 0.9, text: 'Downloading' });
     }
   }
+  // ---------- on the processor ----------
+  const FRAME = 'local-model.html?v=1', STORE = 'griffin-models', fileAt = m => COPY.copy + COPY.gguf[m.key] + '/';
+  let cpu = null; // { call, model, close }
+  async function hasFile(m) {
+    try { const c = await caches.open(STORE), at = fileAt(m), r = await c.match(at + 'manifest.json'); if (!r) return false; const f = (await r.json()).files[0]; for (const p of f.parts) if (!await c.match(at + p)) return false; return true; } catch (e) { return false; }
+  }
+  // Open the frame and return call(what, args, onNews) -> answer.
+  function openFrame() {
+    return new Promise((yes, no) => {
+      const f = document.createElement('iframe'), wait = new Map(); let port = null, n = 0; f.hidden = true; f.title = 'On-device model'; f.setAttribute('aria-hidden', 'true');
+      const close = why => { removeEventListener('message', hello); clearTimeout(late); f.remove(); if (cpu && cpu.close === close) cpu = null; for (const w of wait.values()) w.no(new Error(why || 'The model was stopped.')); wait.clear(); };
+      const late = setTimeout(() => { close(); no(new Error('The on-device model did not start. Reload Griffin and try again.')); }, 20000);
+      const call = (what, args, news) => new Promise((ok, bad) => { wait.set(++n, { ok, no: bad, news }); port.postMessage({ id: n, do: what, ...args }); });
+      const hello = e => {
+        if (e.source !== f.contentWindow || e.origin !== location.origin || e.data !== 'griffin-model-ready' || port) return;
+        const ch = new MessageChannel(); port = ch.port1;
+        port.onmessage = ({ data: d }) => {
+          if (d.ready) { clearTimeout(late); yes({ call, close, cores: d.cores }); return; }
+          const w = wait.get(d.id); if (!w) return;
+          if ('ok' in d) { wait.delete(d.id); w.ok(d.ok); } else if ('err' in d) { wait.delete(d.id); w.no(new Error(d.err)); } else if (w.news) w.news(d);
+        };
+        f.contentWindow.postMessage('griffin-model', location.origin, [ch.port2]);
+      };
+      addEventListener('message', hello); f.src = new URL(FRAME, document.baseURI).href; document.body.append(f);
+    });
+  }
+  async function startCpu(onProgress) {
+    const m = model(); if (cpu && cpu.model === m.key) return cpu;
+    if (loading) return loading;
+    loading = (async () => {
+      if (cpu) cpu.close();
+      const c = await openFrame();
+      try { Object.assign(c, await c.call('load', { from: fileAt(m), ctx: lim().ctx }, p => onProgress && onProgress(p))); } catch (e) { c.close(); throw e; }
+      c.model = m.key; cpu = c; setPrefs({ crashed: 0, ready: true }); return c;
+    })();
+    try { return await loading; } finally { loading = null; }
+  }
+  // Reading the instructions and the data takes the longest, so do it when the Coach opens, before there is a question.
+  let warming = null;
+  function warm() {
+    if (onCard() || !prefs().on || warming || busy || loading) return;
+    warming = (async () => { if (!await hasFile(model())) return; const c = await startCpu(); await c.call('chat', { messages: messages('Hello', []), max: 1 }); })().catch(e => console.warn('on-device model warm-up', e)).then(() => { warming = null; });
+  }
+  async function chatCpu(messages, o) {
+    busy = true;
+    try { if (warming) { if (o.onProgress) o.onProgress({ step: 'read' }); await warming; } } finally { busy = false; }
+    const c = await startCpu(o.onProgress); if (o.onProgress) o.onProgress({ step: 'read' }); busy = true;
+    const halt = () => { c.call('stop').catch(() => {}); }; if (o.signal) o.signal.addEventListener('abort', halt, { once: true });
+    try { return stripThink((await c.call('chat', { messages, max: lim().out }, d => o.onText && d.text != null && o.onText(stripThink(d.text)))).text); }
+    finally { busy = false; if (o.signal) o.signal.removeEventListener('abort', halt); }
+  }
+
+  // ---------- on the graphics card ----------
   // The graphics card can drop the model at any time. WebLLM then answers every question with "Model not loaded", or not at all.
   const LOST = 'GpuLost';
   const isLost = e => !!e && (e.name === LOST || /ModelNotLoaded|DeviceLost|device (was|is) lost|disposed/i.test(String(e.message || e)));
-  const lostError = why => Object.assign(new Error('The graphics card stopped the model' + (why ? ' (' + String(why).slice(0, 200) + ')' : '') + '. Close other programs and tabs that use it, or pick Qwen3 0.6B in Settings > AI coach.'), { name: LOST });
+  const lostError = why => Object.assign(new Error('The graphics card stopped the model' + (why ? ' (' + String(why).slice(0, 200) + ')' : '') + '. Close other programs and tabs that use it, or choose "Processor" in Settings > Coach and AI.'), { name: LOST });
   async function start(onProgress) {
     const s = await support(); if (!s.ok) throw new Error(s.why);
     const m = model(), ctx = lim().ctx, id = await idFor(m), key = id + ' ' + ctx;
@@ -107,15 +170,18 @@
       try { return await fn(); } catch (x) { if (stop && isLost(x)) stop(); throw isLost(x) && x.name !== LOST ? lostError() : x; }
     }
   }
-  const load = onProgress => again(() => start(onProgress));
+  const load = onProgress => onCard() ? again(() => start(onProgress)) : startCpu(onProgress);
   async function remove() {
-    const L = await lib(); if (stop) stop();
+    if (cpu) cpu.close(); if (stop) stop();
+    await caches.delete(STORE);
+    const L = await lib();
     for (const m of MODELS) for (const q of ['-q4f16_1-MLC', '-q4f32_1-MLC']) { try { await L.deleteModelAllInfoInCache(m.base + q, L.prebuiltAppConfig); } catch (e) {} }
     setPrefs({ ready: false });
   }
   const stripThink = t => String(t || '').replace(/<think>[\s\S]*?(<\/think>|$)/g, '').trim();
   async function chat(messages, o = {}) {
     if (busy) throw new Error('Still answering the last question.');
+    if (!onCard()) return chatCpu(messages, o);
     const e = await start(o.onProgress), over = gone; busy = true; mark(true);
     try {
       const stream = await Promise.race([over, e.chat.completions.create({ messages, stream: true, temperature: 0.3, top_p: 0.9, max_tokens: lim().out, extra_body: { enable_thinking: false } })]);
@@ -139,23 +205,25 @@
   const n1 = v => (Math.round(+v * 10) / 10).toString();
   const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
   const safe = (name, fn) => { try { const r = fn(); return r && r.length ? '## ' + name + '\n' + r.join('\n') : ''; } catch (e) { return ''; } };
+  // Everything has to fit in a few thousand characters, so leave out counts that repeat other sections or rarely matter.
+  const USEFUL = /^(Recovery|Form|HRV, 7 days|Sleep, 7 days|Resting HR, 7 days|Last 4 weeks|This week|Longest run, 30 days|Easy pace, 4 weeks|Easy HR, 4 weeks|Quality miles, 4 weeks|Fitness|Latest race VDOT|Last session)$/;
   function context(maxChars) {
     const T = window.RF ? RF.today() : iso(Date.now());
     const parts = ['Today: ' + T + ' (' + new Date(T + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' }) + ')'];
     parts.push(safe('Goal', () => { const S = window.GriffinSeason && GriffinSeason.plan(); const g = S && S.goal; if (!g) return []; return [(g.name || 'Goal race') + ' on ' + g.date + ', ' + n1(g.dist_mi) + ' mi, goal ' + (window.RF ? RF.hms(g.time_s) : g.time_s + ' s')]; }));
     parts.push(safe('Dashboard numbers', () => {
       const G = window.GriffinTiles; if (!G) return []; const c = G.ctx(); const out = [];
-      for (const [grp, defs] of Object.entries(G.REG)) for (const [k, d] of Object.entries(defs)) { try { const o = d.f(c); if (o && o.val != null && o.val !== '' && o.val !== '—') out.push('- ' + (grp === 'run' ? 'Run: ' : grp === 'lift' ? 'Lift: ' : '') + d.label + ': ' + o.val + (o.unit ? ' ' + o.unit : '') + (o.det ? ' (' + o.det + ')' : '')); } catch (e) {} }
+      for (const [grp, defs] of Object.entries(G.REG)) for (const [k, d] of Object.entries(defs)) { try { const o = d.f(c); if (USEFUL.test(d.label) && o && o.val != null && o.val !== '' && o.val !== '—' && !out.some(x => x.includes('- ' + d.label + ':'))) out.push('- ' + (grp === 'run' ? 'Run: ' : grp === 'lift' ? 'Lift: ' : '') + d.label + ': ' + o.val + (o.unit ? ' ' + o.unit : '') + (o.det ? ' (' + o.det + ')' : '')); } catch (e) {} }
       return out;
     }));
     parts.push(safe('Training paces', () => { const p = window.Plan && Plan.paces(); if (!p || !p.M) return []; return ['VDOT ' + (p.V ? p.V.toFixed(1) : '?') + '. Marathon ' + pace(p.M) + '/mi, threshold ' + pace(p.T) + '/mi, interval ' + pace(p.I) + '/mi, repetition ' + pace(p.R) + '/mi. Easy is by feel.']; }));
-    parts.push(safe('Weekly miles, last 16 weeks (week starting: miles)', () => { const w = D('weekly').filter(r => r.week <= T && r.week > addD(T, -16 * 7)); return w.length ? [w.map(r => r.week.slice(5) + ': ' + Math.round(+r.actual_mi || 0)).join(', ')] : []; }));
-    parts.push(safe('Training blocks', () => D('blocks').slice(-4).map(b => '- ' + b.block + ' (' + b.window + '): avg ' + Math.round(+b.avg_weekly_mi || 0) + ' mi/wk, peak ' + Math.round(+b.peak_week_mi || 0) + ', T sessions ' + (b.t_sessions || 0) + ', I ' + (b.i_sessions || 0) + ', M ' + (b.m_sessions || 0) + ', long runs 16+ mi ' + (b.runs_16plus || 0) + ', easy ' + (b.easy_pace || '?') + '/mi @ ' + (b.easy_hr || '?') + ' bpm, lifts/wk ' + (b.lifts_per_wk || 0))));
-    parts.push(safe('Recent runs (date, type, miles, avg pace, avg HR)', () => D('runs').filter(r => r.date <= T).slice(-14).map(r => '- ' + r.date + ' ' + (r.type || 'run') + ' ' + n1(r.miles) + ' mi ' + (r.avg_pace || pace(r.avg_pace_s)) + '/mi' + (+r.avg_hr ? ' ' + Math.round(r.avg_hr) + ' bpm' : '') + (r.work ? ' [' + String(r.work).slice(0, 60) + ']' : ''))));
-    parts.push(safe('Races (date, race, distance, time, VDOT)', () => D('races').slice(-8).map(r => '- ' + r.date + ' ' + r.race + ' ' + n1(r.distance_mi) + ' mi ' + r.time + (+r.vdot ? ' VDOT ' + n1(r.vdot) : '') + (r.marathon_equiv ? ', marathon equiv ' + r.marathon_equiv : ''))));
+    parts.push(safe('Weekly miles, last 12 weeks (week starting: miles). The last one is this week so far', () => { const w = D('weekly').filter(r => r.week <= T && r.week > addD(T, -12 * 7)); return w.length ? [w.map(r => r.week.slice(5) + ': ' + Math.round(+r.actual_mi || 0)).join(', ')] : []; }));
+    parts.push(safe('Training blocks', () => D('blocks').slice(-2).map(b => '- ' + b.block + ' (' + b.window + '): avg ' + Math.round(+b.avg_weekly_mi || 0) + ' mi/wk, peak ' + Math.round(+b.peak_week_mi || 0) + ', T sessions ' + (b.t_sessions || 0) + ', I ' + (b.i_sessions || 0) + ', M ' + (b.m_sessions || 0) + ', long runs 16+ mi ' + (b.runs_16plus || 0) + ', easy ' + (b.easy_pace || '?') + '/mi @ ' + (b.easy_hr || '?') + ' bpm, lifts/wk ' + (b.lifts_per_wk || 0))));
+    parts.push(safe('Recent runs (date, type, miles, avg pace, avg HR)', () => D('runs').filter(r => r.date <= T).slice(-10).map(r => '- ' + r.date + ' ' + (r.type || 'run') + ' ' + n1(r.miles) + ' mi ' + (r.avg_pace || pace(r.avg_pace_s)) + '/mi' + (+r.avg_hr ? ' ' + Math.round(r.avg_hr) + ' bpm' : '') + (r.work ? ' [' + String(r.work).slice(0, 60) + ']' : ''))));
+    parts.push(safe('Races (date, race, distance, time, VDOT)', () => D('races').slice(-4).map(r => '- ' + r.date + ' ' + r.race + ' ' + n1(r.distance_mi) + ' mi ' + r.time + (+r.vdot ? ' VDOT ' + n1(r.vdot) : '') + (r.marathon_equiv ? ', marathon equiv ' + r.marathon_equiv : ''))));
     parts.push(safe('Lift trends, last 150 days', () => {
       const B = window.GriffinBrain; if (!B || !B.liftTrends) return [];
-      return B.liftTrends().sort((a, b) => b.n - a.n).slice(0, 14).map(o => '- ' + o.name + ': ' + o.status + (o.stalled ? ', stalled ' + Math.round(o.wksSinceBest) + ' wks' : '') + ', ' + n1(o.freq) + 'x/wk, last ' + o.last.date + ' ' + (o.last.per ? o.last.per.split(',').join('/') : o.last.reps + ' reps') + (o.last.load && o.last.load !== 'BW' ? ' @ ' + o.last.load : ''));
+      return B.liftTrends().sort((a, b) => b.n - a.n).slice(0, 9).map(o => '- ' + o.name + ': ' + o.status + (o.stalled ? ', stalled ' + Math.round(o.wksSinceBest) + ' wks' : '') + ', ' + n1(o.freq) + 'x/wk, last ' + o.last.date + ' ' + (o.last.per ? o.last.per.split(',').join('/') : o.last.reps + ' reps') + (o.last.load && o.last.load !== 'BW' ? ' @ ' + o.last.load : ''));
     }));
     parts.push(safe('Sleep and recovery', () => {
       const W = D('wellness'); const win = (n, k) => avg(W.filter(r => r.date > addD(T, -n) && r.date <= T && r[k] != null && r[k] !== '').map(r => +r[k]).filter(v => !isNaN(v)));
@@ -172,7 +240,7 @@
       const wt = N.filter(d => +d.weight > 0).sort((a, b) => (a.date || a.id).localeCompare(b.date || b.id)); if (wt.length) out.push('Weigh-ins: ' + wt.map(d => (d.date || d.id).slice(5) + ' ' + n1(d.weight) + ' lb').join(', '));
       return out;
     }));
-    parts.push(safe('Planned, next 14 days', () => D('plan').filter(p => p.date >= T && p.date <= addD(T, 14) && (p.kind || 'run') !== 'note').sort((a, b) => a.date.localeCompare(b.date)).slice(0, 20).map(p => '- ' + p.date + ' ' + (p.kind || 'run') + ': ' + (p.title || '') + (+p.planned_mi ? ' ' + n1(p.planned_mi) + ' mi' : ''))));
+    parts.push(safe('Planned, next 7 days', () => D('plan').filter(p => p.date >= T && p.date <= addD(T, 7) && (p.kind || 'run') !== 'note').sort((a, b) => a.date.localeCompare(b.date)).slice(0, 20).map(p => '- ' + p.date + ' ' + (p.kind || 'run') + ': ' + (p.title || '') + (+p.planned_mi ? ' ' + n1(p.planned_mi) + ' mi' : ''))));
     const coachNotes = (() => { try { const s = window.GriffinStore && GriffinStore.settings(); return s ? [s.coach_notes, s.lift_notes].filter(Boolean).join('\n') : ''; } catch (e) { return ''; } })();
     if (coachNotes) parts.push('## Athlete notes\n' + String(coachNotes).slice(0, 800));
     let txt = parts.filter(Boolean).join('\n\n');
@@ -193,12 +261,12 @@
   async function ask(question, history, o) {
     for (const k of [1, 0.5, 0.25]) {
       try { return await again(() => chat(messages(question, history, k), o)); }
-      catch (e) { if (k === 0.25 || !/ContextWindowSize|exceed context window/i.test(String(e && (e.name + ' ' + e.message) || e))) throw e; }
+      catch (e) { if (k === 0.25 || !/ContextWindowSize|exceed context window|exceeds the available context|kv_cache_full|context size/i.test(String(e && (e.name + ' ' + e.message) || e))) throw e; }
     }
   }
 
   window.GriffinLocalAI = {
-    MODELS: MODELS_HERE, PHONE, model, lim, crashed: () => +prefs().crashed || 0, prefs, setPrefs, support, cached, load, remove, chat, ask, context, messages,
-    on: () => !!prefs().on, loaded: () => !!engine, busy: () => busy || !!loading, _fill: fill // for the tests
+    models: here, onCard, canPick: !PHONE && !!COPY.gguf, PHONE, model, lim, crashed: () => +prefs().crashed || 0, prefs, setPrefs, support, cached, load, remove, warm, chat, ask, context, messages,
+    on: () => !!prefs().on, loaded: () => onCard() ? !!engine : !!cpu && cpu.model === model().key, busy: () => busy || !!loading, _fill: fill // for the tests
   };
 })();

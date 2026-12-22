@@ -8,3 +8,16 @@
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
   Cross-Origin-Opener-Policy: same-origin-allow-popups
   Content-Security-Policy: frame-ancestors 'none'; object-src 'none'; base-uri 'self'
+# The hidden page that runs the on-device model: Griffin itself may frame it, and it is isolated so it can use several processor cores (sw.js does the same).
+/local-model
+  ! X-Frame-Options
+  ! Content-Security-Policy
+  X-Frame-Options: SAMEORIGIN
+  Content-Security-Policy: frame-ancestors 'self'; object-src 'none'; base-uri 'none'
+  Document-Isolation-Policy: isolate-and-credentialless
+/local-model.html
+  ! X-Frame-Options
+  ! Content-Security-Policy
+  X-Frame-Options: SAMEORIGIN
+  Content-Security-Policy: frame-ancestors 'self'; object-src 'none'; base-uri 'none'
+  Document-Isolation-Policy: isolate-and-credentialless

@@ -6,7 +6,7 @@ const CACHE = 'griffin-app-1', HOME = new URL('./', self.registration.scope).hre
 const FB = ['app', 'auth', 'firestore'].map(f => 'js/vendor/firebase/firebase-' + f + '-compat.js?v=10.14.1'); // keep in step with V in js/cloud.js
 const FONTS = ['fonts/manrope.woff2'];
 const FIXED = [...FB, ...FONTS].map(u => new URL(u, HOME).href);
-const SKIP = /\/(sw|import-worker|localai-worker|web-llm)\.js$/; // big, and of no use offline
+const SKIP = /\/(sw|import-worker|localai-worker|localai-cpu|web-llm|wllama)\.js$/; // big, and of no use offline
 
 // Keep a page only once every file it names is here, so the kept copy is always complete.
 async function keep(res) {
@@ -20,6 +20,12 @@ async function keep(res) {
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(fetch(HOME, { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error('page ' + r.status); return keep(r); })); });
 self.addEventListener('activate', e => e.waitUntil((async () => { for (const k of await caches.keys()) if (k.startsWith('griffin-app-') && k !== CACHE) await caches.delete(k); await self.clients.claim(); })()));
 
+// The hidden page that runs the on-device model is isolated, so it can use several processor cores. GitHub Pages cannot send that header itself.
+async function model(e) {
+  const r = await fetch(e.request.url), h = new Headers(r.headers); if (!r.ok) return r;
+  for (const k of ['X-Frame-Options', 'Content-Encoding', 'Content-Length']) h.delete(k);
+  h.set('Content-Security-Policy', "frame-ancestors 'self'"); h.set('Document-Isolation-Policy', 'isolate-and-credentialless'); return new Response(await r.blob(), { status: 200, headers: h });
+}
 async function page(e) {
   const net = fetch(e.request).then(r => { if (r.ok && !r.redirected) { const copy = r.clone(); e.waitUntil(keep(copy).catch(x => console.warn('griffin offline copy', x))); } return r; });
   const kept = await (await caches.open(CACHE)).match(HOME); if (!kept) return net;
@@ -35,6 +41,7 @@ async function file(e) {
 }
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url); if (e.request.method !== 'GET' || u.origin !== location.origin) return;
+  if (/\/local-model(\.html)?$/.test(u.pathname)) { e.respondWith(model(e)); return; }
   if (e.request.mode === 'navigate') { if (u.origin + u.pathname === HOME || u.pathname.endsWith('/index.html')) e.respondWith(page(e)); return; }
   if (/\.(js|css|woff2|png|webmanifest)$/.test(u.pathname) && !SKIP.test(u.pathname)) e.respondWith(file(e));
 });
