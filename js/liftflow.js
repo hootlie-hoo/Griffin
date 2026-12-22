@@ -229,6 +229,7 @@
     $('llog').hidden = !textMode; el.hidden = textMode;
     const tg = $('lg-mode'); if (tg) { tg.textContent = textMode ? 'Log set by set' : 'Type it instead'; }
     if (textMode) { I.renderLog(); return; }
+    if (tg) tg.closest('.rf-card-h').hidden = !!G; // while logging, only the session's own title shows
     if (G) return drawRound();
     const all = sessionsOn(gDate); const S = all.filter(p => p.L.blocks.length); const empty = all.filter(p => !p.L.blocks.length && !+p.lift_done);
     const dt = h('input', { type: 'date', value: gDate, 'aria-label': 'Date', onchange: e => { gDate = e.target.value || I.today(); renderGuided(); } });
@@ -334,39 +335,48 @@
     ta.addEventListener('change', async () => { it.form = ta.value.trim(); await changed('Note saved.'); });
     return h('div', { class: 'lg-note', hidden: !it.form }, ta);
   }
+  // Weights one tap apart: real kettlebell sizes for kettlebell lifts, 5 lb for everything else. Empty means bodyweight.
+  const KB = [9, 13, 18, 26, 35, 44, 53, 62, 70, 80, 88, 97, 106];
+  const stepLoad = (it, v, d) => { v = +v || 0; const n = ex(it.ex).eq === 'kettlebells' ? (d > 0 ? KB.find(k => k > v) || v + 5 : [...KB].reverse().find(k => k < v) || 0) : d > 0 ? v + 5 : Math.max(0, v - 5); return n > 0 ? String(n) : ''; };
+  document.addEventListener('click', e => document.querySelectorAll('.lg-menu[open]').forEach(m => { if (!m.contains(e.target)) m.open = false; }));
+  document.addEventListener('keydown', e => { if (e.key !== 'Escape') return; const m = document.querySelector('.lg-menu[open]'); if (m) { e.stopImmediatePropagation(); m.open = false; m.querySelector('summary').focus(); } }, true);
   function drawRound() {
+    const mode = $('lg-mode'); if (mode) mode.closest('.rf-card-h').hidden = true;
     const el = $('lg'); const b = G.blocks[G.bi]; const finished = G.bi >= G.blocks.length || !b; const R = finished ? 0 : rounds(b);
     const total = G.blocks.reduce((a, x) => a + x.items.reduce((y, i) => y + (+i.sets || 0), 0), 0), got = G.blocks.reduce((a, x) => a + x.items.reduce((y, i) => y + Math.min(+i.sets || 0, i.log.length), 0), 0);
-    const head = h('div', { class: 'lg-head' }, h('button', { class: 'tb-btn', type: 'button', text: '‹ Sessions', onclick: () => { G = null; pick = null; renderGuided(); } }), h('b', { text: G.row.title || 'Lift' }), h('span', { class: 'rf-note', text: got + ' / ' + total + ' sets' }));
+    const head = h('div', { class: 'lg-head' }, h('button', { class: 'tb-btn', type: 'button', text: '\u2039', 'aria-label': 'Back to sessions', onclick: () => { G = null; pick = null; renderGuided(); } }), h('h3', { text: G.row.title || 'Lift' }), h('span', { text: got + ' of ' + total + ' sets' }));
     const bar = h('div', { class: 'lg-bar' }, h('i', { style: 'width:' + (total ? got / total * 100 : 0) + '%' }));
     const tabs = h('div', { class: 'chips lg-blocks' }, G.blocks.map((x, i) => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(i === G.bi), text: (x.label === WU ? 'W' : I.L_(i, G.blocks)) + (x.items.every(it => it.log.length >= (+it.sets || 0)) ? ' ✓' : ''), onclick: () => { G.bi = i; G.round = openRound(x); gsave(); drawRound(); } })));
     if (finished || !b) return el.replaceChildren(head, bar, tabs, finishView());
     if (pick) return el.replaceChildren(head, bar, tabs, pickerView());
     const inputs = [];
-    const card = h('div', { class: 'lg-card' + (b.items.length > 1 ? ' ss' : '') },
-      h('div', { class: 'lg-ch' }, h('b', { text: (b.label === WU ? 'Warm-up' : (b.items.length > 1 ? 'Superset ' : 'Block ') + I.L_(G.bi, G.blocks)) }), h('span', { class: 'lg-round', text: 'Round ' + (G.round + 1) + ' of ' + R })),
-      b.items.map((it, ii) => {
-        if (act(it) && slot(it, G.round) < 0) return null; // swapped out for this round only
-        const x = ex(it.ex); const g = guess(it, G.round); const kk = slot(it, G.round); const skip = !act(it) && G.round >= (+it.sets || 0) && it.log.length <= G.round;
-        const rv = LP.numIn({ cls: 'lg-reps', value: g.r ? Math.round(+g.r) : '', label: 'Reps for ' + x.name });
-        const lv = LP.numIn({ dec: true, cls: 'lg-load', value: LP.lbOf(g.l), ph: LP.isBW(it.ex) ? 'BW' : 'lb', label: (LP.isBW(it.ex) ? 'Added lb for ' : 'Lb for ') + x.name });
-        const sk = h('input', { type: 'checkbox', 'aria-label': 'Skip ' + x.name + ' this round' }); sk.checked = skip;
-        inputs.push({ it, rv, lv, sk });
-        const last = I.lastFor(it.ex, G.row.date);
-        return h('div', { class: 'lg-ex' },
-          h('div', { class: 'lg-exn' }, h('span', { class: 'lb-tag', text: b.label === WU ? 'W' : I.L_(G.bi, G.blocks) + (b.items.length > 1 ? ii + 1 : '') }), h('div', null, h('b', { text: x.name }), h('small', { text: 'Plan ' + (it.sets || '?') + ' × ' + (it.reps || '?') + (it.load ? ' @ ' + it.load : '') + ' · ' + I.lastTxt(last) }))),
-          h('div', { class: 'lg-in' },
-            h('span', { class: 'lbx-step big' }, h('button', { type: 'button', class: 'tb-btn', text: '−', 'aria-label': 'One fewer rep', onclick: () => { rv.value = Math.max(0, (+rv.value || 0) - 1); } }), rv, h('button', { type: 'button', class: 'tb-btn', text: '+', 'aria-label': 'One more rep', onclick: () => { rv.value = (+rv.value || 0) + 1; } })),
-            h('label', { class: 'lg-l' }, LP.isBW(it.ex) ? 'Added lb' : 'Lb', lv), h('label', { class: 'lg-sk' }, sk, 'Skip')),
-          it.log.length ? h('div', { class: 'lg-done', text: it.log.map((s, k) => (k === kk ? '▸' : '') + s.r + (s.l ? '@' + String(s.l).replace(/ lb$/, '') : '')).join('  ') }) : null,
-          noteEl(it),
-          h('div', { class: 'lg-tools' },
-            h('button', { type: 'button', class: 'lg-t', text: it.form ? 'Edit note' : '+ Form note', onclick: e => { const n = e.currentTarget.closest('.lg-ex').querySelector('.lg-note'); n.hidden = false; n.querySelector('textarea').focus(); } }),
-            h('button', { type: 'button', class: 'lg-t', text: 'Swap', onclick: () => { pick = { mode: 'swap', ii, scope: G.round > 0 ? 'one' : 'rest' }; pickQ = ''; drawRound(); } }),
-            h('button', { type: 'button', class: 'lg-t', text: it.log.length ? 'Done with it' : 'Remove', title: it.log.length ? 'Keep the sets logged so far and stop this exercise' : 'Take it out of today', onclick: async () => { dropEx(ii); drawRound(); await changed(it.log.length ? 'Kept ' + it.log.length + ' set' + (it.log.length === 1 ? '' : 's') + ' of ' + x.name + '.' : x.name + ' removed.'); } })));
-      }));
+    const where = (b.label === WU ? 'Warm-up' : (b.items.length > 1 ? 'Superset ' : 'Block ') + I.L_(G.bi, G.blocks)) + ', round ' + (G.round + 1) + ' of ' + R;
+    const mi = (t, fn, title) => h('button', { type: 'button', text: t, title, onclick: async e => { const keep = await fn(e.currentTarget); const m = document.querySelector('.lg-menu[open]'); if (m && keep !== 'open') m.open = false; } });
+    const addRound = () => { const R0 = rounds(b); const on = b.items.filter(it => inRound(it, R0 - 1)); (on.length ? on : b.items).forEach(it => { const o = act(it); if (o) it.on = [...o, R0]; it.sets = (+it.sets || 0) + 1; }); G.round = rounds(b) - 1; gsave(); drawRound(); };
+    const cutRound = async bt => { const logged = b.items.some(it => { const k = slot(it, G.round); return k >= 0 && it.log[k]; }); if (logged && !bt.dataset.armed) { bt.dataset.armed = 1; bt.textContent = 'Tap again: delete round ' + (G.round + 1) + ' and its sets'; return 'open'; } const n = G.round + 1; dropRound(b, G.round); drawRound(); await changed('Round ' + n + ' removed.'); };
+    const cards = b.items.map((it, ii) => {
+      if (act(it) && slot(it, G.round) < 0) return null; // swapped out for this round only
+      const x = ex(it.ex), g = guess(it, G.round), kk = slot(it, G.round), bw = LP.isBW(it.ex);
+      const rv = LP.numIn({ cls: 'lg-reps', value: g.r ? Math.round(+g.r) : '', label: 'Reps for ' + x.name });
+      const lv = LP.numIn({ dec: true, cls: 'lg-load', value: LP.lbOf(g.l), ph: bw ? 'BW' : '0', label: (bw ? 'Added lb for ' : 'Lb for ') + x.name });
+      const sk = { checked: !act(it) && G.round >= (+it.sets || 0) && it.log.length <= G.round };
+      inputs.push({ it, rv, lv, sk });
+      const num = (i, unit, less, more, dn, up) => h('div', { class: 'lg-num' }, h('button', { type: 'button', class: 'tb-btn', text: '\u2212', 'aria-label': less + ' for ' + x.name, onclick: () => { i.value = dn(); } }), i, h('button', { type: 'button', class: 'tb-btn', text: '+', 'aria-label': more + ' for ' + x.name, onclick: () => { i.value = up(); } }), h('small', { text: unit, 'aria-hidden': 'true' }));
+      const note = noteEl(it), nums = h('div', { class: 'lg-nums' }, num(rv, 'reps', 'One fewer rep', 'One more rep', () => Math.max(0, (+rv.value || 0) - 1), () => (+rv.value || 0) + 1), num(lv, bw ? 'added lb' : 'lb', 'Less weight', 'More weight', () => stepLoad(it, lv.value, -1), () => stepLoad(it, lv.value, 1)));
+      const off = h('div', { class: 'lg-off' }, h('span', { text: 'Skipped this round.' }), h('button', { class: 'linkish', type: 'button', text: 'Undo', onclick: () => skip(false) }));
+      const skip = v => { sk.checked = v; nums.hidden = v; off.hidden = !v; }; skip(sk.checked);
+      const menu = h('details', { class: 'lg-menu', ontoggle: e => { if (e.currentTarget.open) e.currentTarget.lastChild.scrollIntoView({ block: 'nearest' }); } }, h('summary', { 'aria-label': 'More for ' + x.name, text: '\u22ef' }), h('div', null,
+        mi('Swap exercise', () => { pick = { mode: 'swap', ii, scope: G.round > 0 ? 'one' : 'rest' }; pickQ = ''; drawRound(); }),
+        mi(it.form ? 'Edit form note' : 'Add a form note', () => { note.hidden = false; note.querySelector('textarea').focus(); }),
+        mi('Skip this round', () => skip(true)),
+        mi(it.log.length ? 'Stop here, keep the sets logged' : 'Remove from today', async () => { dropEx(ii); drawRound(); await changed(it.log.length ? 'Kept ' + it.log.length + ' set' + (it.log.length === 1 ? '' : 's') + ' of ' + x.name + '.' : x.name + ' removed.'); }),
+        h('hr'), mi('Add a round', addRound), R > 1 ? mi('Remove round ' + (G.round + 1), cutRound) : null,
+        mi('Add an exercise after this', () => { pick = { mode: 'add' }; pickQ = ''; drawRound(); }), mi(b.items.length > 1 ? 'Skip this superset' : 'Skip this block', () => { G.bi++; G.round = 0; gsave(); drawRound(); })));
+      return h('div', { class: 'lg-ex' }, h('div', { class: 'lg-exn' }, h('div', null, h('b', { text: x.name }), h('small', { text: 'Plan ' + (it.sets || '?') + ' \u00d7 ' + (it.reps || '?') + (it.load ? ' @ ' + it.load : '') + ' \u00b7 ' + I.lastTxt(I.lastFor(it.ex, G.row.date)) })), menu), nums, off,
+        it.log.length ? h('div', { class: 'lg-done', text: 'Today: ' + it.log.map((s, k) => (k === kk ? '\u25b8' : '') + s.r + (s.l ? '@' + String(s.l).replace(/ lb$/, '') : '')).join('  ') }) : null, note);
+    });
     const msgEl = h('p', { class: 'rf-note', id: 'lg-msg' });
-    const saveBtn = h('button', { class: 'tb-btn primary lg-go', type: 'button', text: G.round + 1 < R ? 'Save round, next →' : (G.bi + 1 < G.blocks.length ? 'Save, next block →' : 'Save last round'), onclick: async () => {
+    const saveBtn = h('button', { class: 'tb-btn primary lg-go', type: 'button', text: G.round + 1 < R ? 'Save round, next' : (G.bi + 1 < G.blocks.length ? 'Save round, next block' : 'Save last round'), onclick: async () => {
       el.querySelectorAll('.lg-ex').forEach((row, k) => { const ta = row.querySelector('.lg-note textarea'); if (ta && inputs[k]) inputs[k].it.form = ta.value.trim(); });
       inputs.forEach(({ it, rv, lv, sk }) => { const o = act(it); const k = slot(it, G.round);
         if (sk.checked || rv.value === '' || !(+rv.value > 0)) { if (it.log[k]) it.log.splice(k, 1); if (o) { it.on = o.filter(x => x !== G.round); it.sets = it.on.length; } return; }
@@ -377,13 +387,8 @@
       if (G.round + 1 < R) G.round++; else { G.bi++; G.round = 0; while (G.bi < G.blocks.length && G.blocks[G.bi].items.every(it => it.log.length >= (+it.sets || 0))) G.bi++; }
       gsave(); restStart(b); drawRound();
     } });
-    const nav = h('div', { class: 'cal-acts lg-acts' },
-      h('button', { class: 'tb-btn', type: 'button', text: '‹ Back', disabled: G.bi === 0 && G.round === 0, onclick: () => { if (G.round > 0) G.round--; else if (G.bi > 0) { G.bi--; G.round = rounds(G.blocks[G.bi]) - 1; } gsave(); drawRound(); } }),
-      h('button', { class: 'tb-btn', type: 'button', text: '+ Extra round', title: 'Add one more round to this block', onclick: () => { const R0 = rounds(b); const on = b.items.filter(it => inRound(it, R0 - 1)); (on.length ? on : b.items).forEach(it => { const o = act(it); if (o) it.on = [...o, R0]; it.sets = (+it.sets || 0) + 1; }); G.round = rounds(b) - 1; gsave(); drawRound(); } }),
-      R > 1 ? h('button', { class: 'tb-btn', type: 'button', text: '− Remove round', title: 'Delete round ' + (G.round + 1) + ' from this block, with any sets logged in it', onclick: async e => { const bt = e.currentTarget; const logged = b.items.some(it => { const k = slot(it, G.round); return k >= 0 && it.log[k]; }); if (logged && !bt.dataset.armed) { bt.dataset.armed = 1; bt.textContent = 'Tap again: delete round ' + (G.round + 1); return; } const n = G.round + 1; dropRound(b, G.round); drawRound(); await changed('Round ' + n + ' removed.'); } }) : null,
-      h('button', { class: 'tb-btn', type: 'button', text: '+ Exercise', title: 'Add an exercise after this block', onclick: () => { pick = { mode: 'add' }; pickQ = ''; drawRound(); } }),
-      h('button', { class: 'tb-btn', type: 'button', text: 'Skip block', onclick: () => { G.bi++; G.round = 0; gsave(); drawRound(); } }), saveBtn);
-    el.replaceChildren(...[head, bar, tabs, restEl(), card, msgEl, nav].filter(Boolean));
+    const foot = h('div', { class: 'lg-foot' }, h('button', { class: 'tb-btn', type: 'button', text: 'Back', disabled: G.bi === 0 && G.round === 0, onclick: () => { if (G.round > 0) G.round--; else if (G.bi > 0) { G.bi--; G.round = rounds(G.blocks[G.bi]) - 1; } gsave(); drawRound(); } }), saveBtn);
+    el.replaceChildren(...[head, bar, tabs, restEl(), h('p', { class: 'ct-ey', text: where }), ...cards, msgEl, foot].filter(Boolean));
     const first = inputs[0]; if (first && window.matchMedia && !window.matchMedia('(pointer:coarse)').matches) first.rv.select();
   }
   // rest timer: starts after each saved round; tap to dismiss
@@ -394,7 +399,7 @@
     const rows = G.blocks.flatMap((b, bi) => b.items.map(it => h('div', { class: 'lb-cl' }, h('b', { text: (b.label === WU ? 'W ' : I.L_(bi, G.blocks) + ' ') + ex(it.ex).name }), h('span', { class: 'lb-did', text: (it.log.length ? it.log.map(s => s.r + (s.l ? '@' + String(s.l).replace(/ lb$/, '') : '')).join(' / ') : 'skipped') + (it.form ? '  ·  ' + it.form : '') }))));
     const msgEl = h('p', { class: 'rf-note' });
     return h('div', { class: 'lg-card' }, h('div', { class: 'lg-ch' }, h('b', { text: 'Workout complete' })), ...rows, msgEl,
-      h('div', { class: 'cal-acts' }, h('button', { class: 'tb-btn', type: 'button', text: '‹ Back', onclick: () => { G.bi = G.blocks.length - 1; G.round = rounds(G.blocks[G.bi]) - 1; drawRound(); } }),
+      h('div', { class: 'lg-foot' }, h('button', { class: 'tb-btn', type: 'button', text: 'Back', onclick: () => { G.bi = G.blocks.length - 1; G.round = rounds(G.blocks[G.bi]) - 1; drawRound(); } }),
         h('button', { class: 'tb-btn primary lg-go', type: 'button', text: 'Finish and save', onclick: async e => { e.currentTarget.disabled = true; const ok = await persist(true); if (ok) { try { localStorage.removeItem(GKEY); } catch (er) {} G = null; rest = null; renderGuided(); const n = $('lg-flash'); if (n) { n.textContent = 'Saved. It\'s on the calendar and in Muscles.'; setTimeout(() => { n.textContent = ''; }, 4000); } } else { msgEl.textContent = 'Not saved. Try again.'; e.currentTarget.disabled = false; } } })));
   }
   async function persist(done) {

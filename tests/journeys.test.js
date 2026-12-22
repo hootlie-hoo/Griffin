@@ -29,11 +29,18 @@ journey('plan a run, edit it and delete it', async open => {
   assert.equal(await n(), 3);
 });
 journey('log a planned lift', async open => {
-  const { page } = await open(local());
+  const { page } = await open(local()); const lg = page.locator('#lg'), it = () => page.evaluate(() => JSON.parse(dash.data('plan').data.find(p => p.id === 'w2').lift).blocks[0].items[0]);
   await page.evaluate(() => Plan.openEditor(dash.data('plan').data.find(p => p.kind === 'lift'))); assert.doesNotMatch(await sheet(page), BAD);
-  await page.locator('#cal-sheet').getByRole('button', { name: 'Log it' }).click();
-  await page.getByRole('button', { name: /Save round/ }).first().click();
-  await page.waitForFunction(() => /"r":/.test((dash.data('plan').data.find(p => p.id === 'w2') || {}).lift || ''));
+  await page.locator('#cal-sheet').getByRole('button', { name: 'Log it' }).click(); assert.doesNotMatch(await lg.innerText(), BAD);
+  await page.waitForTimeout(400); const box = await lg.getByRole('button', { name: /Save round/ }).boundingBox(); assert.ok(box.y + box.height <= 844 && box.y > 700, 'Save round sits at the bottom of the screen');
+  await lg.getByRole('button', { name: /^One more rep/ }).click(); await lg.getByRole('button', { name: /^More weight/ }).click();
+  await lg.getByRole('button', { name: /Save round/ }).click(); await page.waitForFunction(() => /round 2 of 3/.test(document.getElementById('lg').innerText));
+  assert.deepEqual((await it()).log, [{ r: 6, l: '+5 lb' }]);
+  const menu = async t => { await lg.locator('.lg-menu summary').click(); await lg.getByRole('button', { name: t }).click(); };
+  await menu('Add a round'); assert.match(await lg.innerText(), /round 4 of 4/); await menu('Remove round 4'); assert.match(await lg.innerText(), /round 3 of 3/);
+  await menu('Skip this round'); assert.match(await lg.innerText(), /Skipped this round/); await lg.getByRole('button', { name: 'Undo' }).click();
+  await menu('Add a form note'); await lg.locator('textarea').fill('Full hang'); await lg.locator('textarea').blur(); await page.waitForFunction(() => /Full hang/.test(dash.data('plan').data.find(p => p.id === 'w2').lift));
+  await lg.getByRole('button', { name: 'Save last round' }).click(); await lg.getByRole('button', { name: 'Finish and save' }).click(); await page.waitForFunction(() => +dash.data('plan').data.find(p => p.id === 'w2').lift_done === 1);
 });
 journey('a day is "not synced yet" until Griffin has data that covers it', async open => {
   const { page } = await open({ ds: T.data(3), plan: T.plan() });
