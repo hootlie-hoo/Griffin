@@ -213,7 +213,7 @@
     refresh();
     return h('div', null,
       h('h4', { text: 'On-device AI (free, no key)' }),
-      note('A small open model (Qwen3, Apache-2.0) runs in this browser. Your data stays on this device and nothing is billed. It downloads once, from GitHub. Answers are basic next to large cloud models. On a phone it needs a recent browser and is slow.'),
+      note('A small open model (Qwen, Apache-2.0) runs in this browser. Your data stays on this device and nothing is billed. It downloads once, from GitHub. Answers are basic next to large cloud models. On a phone it needs a recent browser and is slow.'),
       h('div', { class: 'gf-grid' }, A.canPick ? field('Run on', run) : null, field('Model', sel), h('label', { class: 'gf-f' }, h('span', { text: 'Use in the Coach' }), on)),
       stat, h('div', { class: 'cal-acts' }, dl, rm), msg);
   }

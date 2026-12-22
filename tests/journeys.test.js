@@ -239,6 +239,7 @@ journey('the on-device model runs on the processor: download, resume, answer, se
   await page.evaluate(() => GriffinLocalAI.setPrefs({ on: true })); await page.locator('#co-nav').click();
   await page.getByPlaceholder(/^Ask, plan a run/).fill('Is my mileage building sensibly?'); await page.keyboard.press('Enter');
   await page.waitForFunction(() => /Read: part one part two, with data/.test([...document.querySelectorAll('.co-m.a')].at(-1).innerText));
+  const said = await page.evaluate(() => GriffinLocalAI.context()); assert.match(said, /## Key findings[\s\S]*Mileage: the last 4 full weeks average 3\d(\.\d)? mi a week/); assert.doesNotMatch(said, BAD);
   await page.evaluate(() => GriffinLocalAI.remove()); assert.equal(await page.evaluate(() => GriffinLocalAI.cached()), false); assert.equal(await page.locator('iframe[title="On-device model"]').count(), 0);
   // An earlier version turned the model off after a graphics card crash.
   await page.evaluate(() => GriffinLocalAI.setPrefs({ on: false, crashed: 5 })); await page.reload(); await page.waitForFunction(() => window.GriffinLocalAI); assert.equal(await page.evaluate(() => GriffinLocalAI.on()), true);

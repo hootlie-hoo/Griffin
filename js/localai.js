@@ -7,7 +7,9 @@
 (function () {
   const VENDOR = 'js/vendor/web-llm.js?v=0.2.89';
   const WORKER = 'js/localai-worker.js?v=0.2.89-2';
+  // `base` is the graphics card build; the processor builds are listed in config.js.
   const MODELS = [
+    { key: 'qwen3.5-2b', label: 'Qwen3.5 2B (recommended)', size: 'about 1.3 GB' },
     { key: 'qwen3-1.7b', base: 'Qwen3-1.7B', label: 'Qwen3 1.7B (recommended)', size: 'about 1 GB', vram: 2 },
     { key: 'qwen3-4b', base: 'Qwen3-4B', label: 'Qwen3 4B (better answers, computers with a good GPU)', size: 'about 2.3 GB', vram: 3.5 },
     { key: 'qwen3-0.6b', base: 'Qwen3-0.6B', label: 'Qwen3 0.6B (phones and low memory, basic answers)', size: 'about 0.4 GB', vram: 1.4 }
@@ -22,7 +24,7 @@
   const setPrefs = p => { try { localStorage.setItem(PK, JSON.stringify({ ...prefs(), ...p })); } catch (e) {} };
   const COPY = (window.GriffinConfig || {}).localai || {};
   const onCard = () => PHONE || !COPY.gguf || prefs().run === 'card';
-  const here = () => PHONE ? MODELS.filter(m => m.key === 'qwen3-0.6b') : onCard() ? MODELS : MODELS.filter(m => COPY.gguf[m.key]);
+  const here = () => PHONE ? MODELS.filter(m => m.key === 'qwen3-0.6b') : onCard() ? MODELS.filter(m => m.base) : MODELS.filter(m => COPY.gguf[m.key]);
   const model = () => here().find(m => m.key === prefs().model) || here()[0];
   // Once the graphics card has dropped a model mid-work, that model runs with a smaller window here (less memory for the conversation).
   // The processor reads the data more slowly, so it gets a shorter summary.
@@ -115,6 +117,7 @@
       if (cpu) cpu.close();
       const c = await openFrame();
       try { Object.assign(c, await c.call('load', { from: fileAt(m), ctx: lim().ctx }, p => onProgress && onProgress(p))); } catch (e) { c.close(); throw e; }
+      caches.open(STORE).then(async s => { for (const q of await s.keys()) if (!q.url.startsWith(fileAt(m))) await s.delete(q); }).catch(() => {}); // one model at a time
       c.model = m.key; cpu = c; setPrefs({ crashed: 0, ready: true }); return c;
     })();
     try { return await loading; } finally { loading = null; }
@@ -175,10 +178,10 @@
     if (cpu) cpu.close(); if (stop) stop();
     await caches.delete(STORE);
     const L = await lib();
-    for (const m of MODELS) for (const q of ['-q4f16_1-MLC', '-q4f32_1-MLC']) { try { await L.deleteModelAllInfoInCache(m.base + q, L.prebuiltAppConfig); } catch (e) {} }
+    for (const m of MODELS.filter(m => m.base)) for (const q of ['-q4f16_1-MLC', '-q4f32_1-MLC']) { try { await L.deleteModelAllInfoInCache(m.base + q, L.prebuiltAppConfig); } catch (e) {} }
     setPrefs({ ready: false });
   }
-  const stripThink = t => String(t || '').replace(/<think>[\s\S]*?(<\/think>|$)/g, '').trim();
+  const stripThink = t => String(t || '').replace(/<think>[\s\S]*?(<\/think>|$)/g, '').replace(/\*\*/g, '').replace(/^#+ /gm, '').replace(/^\s*[*-]\s+/gm, '• ').trim(); // the Coach shows plain text
   async function chat(messages, o = {}) {
     if (busy) throw new Error('Still answering the last question.');
     if (!onCard()) return chatCpu(messages, o);
@@ -205,33 +208,46 @@
   const n1 = v => (Math.round(+v * 10) / 10).toString();
   const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
   const safe = (name, fn) => { try { const r = fn(); return r && r.length ? '## ' + name + '\n' + r.join('\n') : ''; } catch (e) { return ''; } };
-  // Everything has to fit in a few thousand characters, so leave out counts that repeat other sections or rarely matter.
-  const USEFUL = /^(Recovery|Form|HRV, 7 days|Sleep, 7 days|Resting HR, 7 days|Last 4 weeks|This week|Longest run, 30 days|Easy pace, 4 weeks|Easy HR, 4 weeks|Quality miles, 4 weeks|Fitness|Latest race VDOT|Last session)$/;
+  // Small models are poor at comparing numbers, so Griffin does the comparing here and hands over the result in words.
+  function findings(T) {
+    const out = [], S = window.GriffinSeason && GriffinSeason.plan(), g = S && S.goal, R = D('races').filter(r => r.date <= T), last = R[R.length - 1];
+    const secs = t => String(t || '').split(':').reduce((a, x) => a * 60 + +x, 0), clock = t => { t = Math.round(t); const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(t % 60).padStart(2, '0'); };
+    if (g && +g.time_s > 0 && +g.dist_mi > 0 && g.date >= T) {
+      let t = 'Goal: ' + (g.name || 'race') + ' in ' + Math.round((Date.parse(g.date) - Date.parse(T)) / DAY / 7) + ' weeks, ' + clock(g.time_s) + ' = ' + pace(g.time_s / g.dist_mi) + '/mi.';
+      const eq = last && secs(last.marathon_equiv), gap = eq - g.time_s; if (eq > 0 && Math.abs(g.dist_mi - 26.2) < 0.3) t += ' The latest race, ' + last.race + ' in ' + last.time + ', is worth a ' + last.marathon_equiv + ' marathon on paper, ' + (gap > 0 ? clock(gap) + ' slower than the goal' : gap < 0 ? clock(-gap) + ' faster than the goal' : 'exactly the goal') + ': ' + (gap <= 0 ? 'on track' : gap / g.time_s < 0.02 ? 'close, and on track if training goes on as planned' : gap / g.time_s < 0.06 ? 'within reach, but it needs clear progress' : 'a long way off for now') + '.';
+      out.push(t);
+    }
+    const next = ((S && S.races) || []).map(r => ({ date: r.date, name: r.name || r.short, target: r.target })).concat(D('plan').filter(p => p.kind === 'race').map(p => ({ date: p.date, name: p.title }))).filter(r => r.date >= T && r.name).sort((x, y) => x.date.localeCompare(y.date))[0];
+    if (next) out.unshift('Next race: ' + next.name + ' on ' + next.date + ', in ' + Math.round((Date.parse(next.date) - Date.parse(T)) / DAY / 7) + ' weeks' + (next.target ? ', target ' + next.target : '') + '.'); else out.unshift('Next race: nothing on the calendar.');
+    const mon = addD(T, -((new Date(T + 'T12:00:00Z').getUTCDay() + 6) % 7)), W = D('weekly').filter(r => r.week < mon && r.week >= addD(mon, -84)).sort((x, y) => x.week.localeCompare(y.week)).map(r => +r.actual_mi || 0), a = avg(W.slice(-4)), b = W.length >= 8 ? avg(W.slice(-8, -4)) : null;
+    if (a != null) { const d = b ? (a / b - 1) * 100 : null; out.push('Mileage: the last 4 full weeks average ' + n1(a) + ' mi a week' + (d == null ? '' : ', ' + (Math.abs(d) < 5 ? 'about the same as' : Math.round(Math.abs(d)) + '% ' + (d > 0 ? 'more' : 'less') + ' than') + ' the 4 weeks before (' + n1(b) + ')') + '. Biggest week of the last 12: ' + Math.round(Math.max(...W)) + ' mi.'); }
+    const far = D('runs').filter(q => q.date <= T && q.date > addD(T, -70) && +q.miles >= 10).slice(-3); if (far.length) out.push('Last long runs: ' + far.map(q => q.date + ' ' + n1(q.miles) + ' mi at ' + (q.avg_pace || pace(q.avg_pace_s)) + '/mi').join(', ') + '.');
+    const X = D('wellness'), win = (n, k) => avg(X.filter(r => r.date > addD(T, -n) && r.date <= T && r[k] != null && r[k] !== '').map(r => +r[k]).filter(v => !isNaN(v)));
+    const cmp = (name, k, unit, f, good) => { const v = win(7, k), u = win(60, k); if (v == null || u == null || !u) return; const d = (v / u - 1) * 100; out.push(name + ': ' + f(v) + unit + ' over 7 days against ' + f(u) + ' normally, ' + (Math.abs(d) < 4 ? 'normal' : (d > 0) === (good > 0) ? 'better than usual' : 'worse than usual') + '.'); };
+    cmp('Sleep', 'sleep_min', ' h', v => n1(v / 60), 1); cmp('HRV', 'hrv', ' ms', Math.round, 1); cmp('Resting heart rate', 'rhr', ' bpm', Math.round, -1);
+    const L = window.GriffinBrain && GriffinBrain.liftTrends ? GriffinBrain.liftTrends().sort((x, y) => y.n - x.n) : [], names = f => L.filter(f).slice(0, 6).map(o => o.name + (o.stalled ? ' (' + Math.round(o.wksSinceBest) + ' weeks without a best)' : '')).join(', ');
+    const up = names(o => o.status === 'up' && !o.stalled), flat = names(o => o.stalled); if (up) out.push('Lifts going up: ' + up + '.'); if (flat) out.push('Lifts stalled: ' + flat + '.');
+    return out.map(x => '- ' + x);
+  }
+  const USEFUL = /^(Form|Longest run, 30 days|Easy pace, 4 weeks|Easy HR, 4 weeks|Quality miles, 4 weeks|Last session)$/;
   function context(maxChars) {
     const T = window.RF ? RF.today() : iso(Date.now());
     const parts = ['Today: ' + T + ' (' + new Date(T + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' }) + ')'];
-    parts.push(safe('Goal', () => { const S = window.GriffinSeason && GriffinSeason.plan(); const g = S && S.goal; if (!g) return []; return [(g.name || 'Goal race') + ' on ' + g.date + ', ' + n1(g.dist_mi) + ' mi, goal ' + (window.RF ? RF.hms(g.time_s) : g.time_s + ' s')]; }));
+    parts.push(safe('Key findings', () => findings(T)));
+    if (!/Goal:/.test(parts[1])) parts.push(safe('Goal', () => { const S = window.GriffinSeason && GriffinSeason.plan(); const g = S && S.goal; if (!g) return []; return [(g.name || 'Goal race') + ' on ' + g.date + ', ' + n1(g.dist_mi) + ' mi, goal ' + (window.RF ? RF.hms(g.time_s) : g.time_s + ' s')]; }));
     parts.push(safe('Dashboard numbers', () => {
       const G = window.GriffinTiles; if (!G) return []; const c = G.ctx(); const out = [];
       for (const [grp, defs] of Object.entries(G.REG)) for (const [k, d] of Object.entries(defs)) { try { const o = d.f(c); if (USEFUL.test(d.label) && o && o.val != null && o.val !== '' && o.val !== '—' && !out.some(x => x.includes('- ' + d.label + ':'))) out.push('- ' + (grp === 'run' ? 'Run: ' : grp === 'lift' ? 'Lift: ' : '') + d.label + ': ' + o.val + (o.unit ? ' ' + o.unit : '') + (o.det ? ' (' + o.det + ')' : '')); } catch (e) {} }
       return out;
     }));
-    parts.push(safe('Training paces', () => { const p = window.Plan && Plan.paces(); if (!p || !p.M) return []; return ['VDOT ' + (p.V ? p.V.toFixed(1) : '?') + '. Marathon ' + pace(p.M) + '/mi, threshold ' + pace(p.T) + '/mi, interval ' + pace(p.I) + '/mi, repetition ' + pace(p.R) + '/mi. Easy is by feel.']; }));
-    parts.push(safe('Weekly miles, last 12 weeks (week starting: miles). The last one is this week so far', () => { const w = D('weekly').filter(r => r.week <= T && r.week > addD(T, -12 * 7)); return w.length ? [w.map(r => r.week.slice(5) + ': ' + Math.round(+r.actual_mi || 0)).join(', ')] : []; }));
+    parts.push(safe('Training paces', () => { const p = window.Plan && Plan.paces(); if (!p || !p.M) return []; return ['VDOT ' + (p.V ? p.V.toFixed(1) : '?') + '. Marathon ' + pace(p.M) + '/mi, threshold ' + pace(p.T) + '/mi, interval ' + pace(p.I) + '/mi, repetition ' + pace(p.R) + '/mi. Easy is by feel, well slower than marathon pace. These are already set from current fitness.']; }));
+    parts.push(safe('Weekly miles, last 12 weeks (week starting: miles). The last one is this week so far', () => { const w = D('weekly').filter(r => r.week <= T && r.week > addD(T, -12 * 7)).sort((x, y) => x.week.localeCompare(y.week)); return w.length ? [w.map(r => r.week.slice(5) + ': ' + Math.round(+r.actual_mi || 0)).join(', ')] : []; }));
     parts.push(safe('Training blocks', () => D('blocks').slice(-2).map(b => '- ' + b.block + ' (' + b.window + '): avg ' + Math.round(+b.avg_weekly_mi || 0) + ' mi/wk, peak ' + Math.round(+b.peak_week_mi || 0) + ', T sessions ' + (b.t_sessions || 0) + ', I ' + (b.i_sessions || 0) + ', M ' + (b.m_sessions || 0) + ', long runs 16+ mi ' + (b.runs_16plus || 0) + ', easy ' + (b.easy_pace || '?') + '/mi @ ' + (b.easy_hr || '?') + ' bpm, lifts/wk ' + (b.lifts_per_wk || 0))));
-    parts.push(safe('Recent runs (date, type, miles, avg pace, avg HR)', () => D('runs').filter(r => r.date <= T).slice(-10).map(r => '- ' + r.date + ' ' + (r.type || 'run') + ' ' + n1(r.miles) + ' mi ' + (r.avg_pace || pace(r.avg_pace_s)) + '/mi' + (+r.avg_hr ? ' ' + Math.round(r.avg_hr) + ' bpm' : '') + (r.work ? ' [' + String(r.work).slice(0, 60) + ']' : ''))));
+    parts.push(safe('Recent runs (date, type, miles, avg pace, avg HR). Easy and long runs are meant to be slower than race pace', () => D('runs').filter(r => r.date <= T).slice(-10).map(r => '- ' + r.date + ' ' + (r.type || 'run') + ' ' + n1(r.miles) + ' mi ' + (r.avg_pace || pace(r.avg_pace_s)) + '/mi' + (+r.avg_hr ? ' ' + Math.round(r.avg_hr) + ' bpm' : '') + (r.work ? ' [' + String(r.work).slice(0, 60) + ']' : ''))));
     parts.push(safe('Races (date, race, distance, time, VDOT)', () => D('races').slice(-4).map(r => '- ' + r.date + ' ' + r.race + ' ' + n1(r.distance_mi) + ' mi ' + r.time + (+r.vdot ? ' VDOT ' + n1(r.vdot) : '') + (r.marathon_equiv ? ', marathon equiv ' + r.marathon_equiv : ''))));
-    parts.push(safe('Lift trends, last 150 days', () => {
+    parts.push(safe('Last time on each lift', () => {
       const B = window.GriffinBrain; if (!B || !B.liftTrends) return [];
-      return B.liftTrends().sort((a, b) => b.n - a.n).slice(0, 9).map(o => '- ' + o.name + ': ' + o.status + (o.stalled ? ', stalled ' + Math.round(o.wksSinceBest) + ' wks' : '') + ', ' + n1(o.freq) + 'x/wk, last ' + o.last.date + ' ' + (o.last.per ? o.last.per.split(',').join('/') : o.last.reps + ' reps') + (o.last.load && o.last.load !== 'BW' ? ' @ ' + o.last.load : ''));
-    }));
-    parts.push(safe('Sleep and recovery', () => {
-      const W = D('wellness'); const win = (n, k) => avg(W.filter(r => r.date > addD(T, -n) && r.date <= T && r[k] != null && r[k] !== '').map(r => +r[k]).filter(v => !isNaN(v)));
-      const out = []; const s7 = win(7, 'sleep_min'), s60 = win(60, 'sleep_min'), h7 = win(7, 'hrv'), h60 = win(60, 'hrv'), r7 = win(7, 'rhr'), r60 = win(60, 'rhr');
-      if (s7 != null) out.push('Sleep avg 7 days ' + n1(s7 / 60) + ' h vs 60 days ' + (s60 != null ? n1(s60 / 60) : '?') + ' h');
-      if (h7 != null) out.push('HRV avg 7 days ' + Math.round(h7) + ' vs 60 days ' + (h60 != null ? Math.round(h60) : '?'));
-      if (r7 != null) out.push('Resting HR 7 days ' + Math.round(r7) + ' vs 60 days ' + (r60 != null ? Math.round(r60) : '?'));
-      return out;
+      return B.liftTrends().sort((a, b) => b.n - a.n).slice(0, 9).map(o => '- ' + o.name + ': ' + (o.last.per ? o.last.per.split(',').join('/') : o.last.reps + ' reps') + (o.last.load && o.last.load !== 'BW' ? ' @ ' + o.last.load : '') + ', ' + o.last.date.slice(5));
     }));
     parts.push(safe('Nutrition and body weight, last 14 days', () => {
       const N = D('nday').filter(d => (d.date || d.id) > addD(T, -14) && (d.date || d.id) <= T); const out = [];
@@ -240,7 +256,7 @@
       const wt = N.filter(d => +d.weight > 0).sort((a, b) => (a.date || a.id).localeCompare(b.date || b.id)); if (wt.length) out.push('Weigh-ins: ' + wt.map(d => (d.date || d.id).slice(5) + ' ' + n1(d.weight) + ' lb').join(', '));
       return out;
     }));
-    parts.push(safe('Planned, next 7 days', () => D('plan').filter(p => p.date >= T && p.date <= addD(T, 7) && (p.kind || 'run') !== 'note').sort((a, b) => a.date.localeCompare(b.date)).slice(0, 20).map(p => '- ' + p.date + ' ' + (p.kind || 'run') + ': ' + (p.title || '') + (+p.planned_mi ? ' ' + n1(p.planned_mi) + ' mi' : ''))));
+    parts.push(safe('Planned, next 7 days (not done yet)', () => D('plan').filter(p => p.date >= T && p.date <= addD(T, 7) && (p.kind || 'run') !== 'note').sort((a, b) => a.date.localeCompare(b.date)).slice(0, 20).map(p => '- ' + p.date + ' ' + (p.kind || 'run') + ': ' + (p.title || '') + (+p.planned_mi ? ' ' + n1(p.planned_mi) + ' mi' : ''))));
     const coachNotes = (() => { try { const s = window.GriffinStore && GriffinStore.settings(); return s ? [s.coach_notes, s.lift_notes].filter(Boolean).join('\n') : ''; } catch (e) { return ''; } })();
     if (coachNotes) parts.push('## Athlete notes\n' + String(coachNotes).slice(0, 800));
     let txt = parts.filter(Boolean).join('\n\n');
@@ -248,8 +264,8 @@
     return txt;
   }
   const SYSTEM = 'You are Griffin Coach, an experienced running and strength coach inside the Griffin training app. ' +
-    'Answer the athlete\'s question from their data below. Cite the specific numbers you use. If the data does not cover the question, say so plainly instead of guessing. ' +
-    'Be direct and practical: lead with the answer, then at most 3 short bullet points of reasons or next steps. Keep it under 160 words. ' +
+    'Answer the athlete\'s question from their data below. The key findings are already worked out: build the answer on the ones that matter for the question, and never contradict them. Use only numbers that appear in the data. Do not make up targets, limits or paces. If the data does not cover the question, say so plainly instead of guessing. ' +
+    'Be direct and practical: lead with the answer, then at most 3 short bullet points of reasons or next steps. Keep it under 110 words. Speak to the athlete as "you", in plain text. Leave out next steps when nothing needs to change. The athlete already follows a plan, so do not change it unless a finding says something is worse than usual or stalled. ' +
     'Running types: E easy, M marathon pace, T threshold, I interval, R repetition. Paces are per mile. ' +
     'You are not a doctor; for pain or illness, advise seeing one.';
   function messages(question, history, scale) {
