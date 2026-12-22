@@ -1,30 +1,51 @@
-// What sits on top of the calendar: today, tomorrow and this week (wide screens), and the whole calendar on a phone
-// (day strip, day card, week list, month at a glance). calendar.js owns the data and the sheets and passes both in as `c`.
+// The calendar's look and its phone version: today's workout, recovery, miles by week and what is coming up on wide screens;
+// the day selector, day card, week list and month on a phone. calendar.js owns the data, the sheets and the desktop grid, and passes
+// what this file needs in as `c`.
 (function () {
   const $ = id => document.getElementById(id);
-  const { h, fmtD, addDays, monday, zc } = window.RF;
+  const { h, fmtD, addDays, monday, zc, hms, fp } = window.RF;
   const n1 = v => (Math.round((+v || 0) * 10) / 10).toString();
   const TYPE = { E: 'Easy', L: 'Long', M: 'Marathon pace', T: 'Threshold', I: 'Intervals', R: 'Reps', Race: 'Race' };
-  const SHOW = { E: 'Easy', M: 'M', T: 'T', I: 'I', R: 'R', Race: 'Race' };
-  const LIFT = window.RF.zc('Strength');
+  const LIFT = zc('Strength');
   const week = mon => Array.from({ length: 7 }, (_, i) => addDays(mon, i));
+  // Icons: Lucide (ISC licence, lucide.dev/license).
+  const PATHS = {
+    run: '<path d="M4 16v-2.38C4 11.5 2.97 10.5 3 8c.03-2.72 1.49-6 4.5-6C9.37 2 10 3.8 10 5.5c0 3.11-2 5.66-2 8.68V16a2 2 0 1 1-4 0"/><path d="M20 20v-2.38c0-2.12 1.03-3.12 1-5.62-.03-2.72-1.49-6-4.5-6C14.63 6 14 7.8 14 9.5c0 3.11 2 5.66 2 8.68V20a2 2 0 1 0 4 0"/><path d="M16 17h4"/><path d="M4 13h4"/>',
+    lift: '<path d="M17.596 12.768a2 2 0 1 0 2.829-2.829l-1.768-1.767a2 2 0 0 0 2.828-2.829l-2.828-2.828a2 2 0 0 0-2.829 2.828l-1.767-1.768a2 2 0 1 0-2.829 2.829z"/><path d="m2.5 21.5 1.4-1.4"/><path d="m20.1 3.9 1.4-1.4"/><path d="M5.343 21.485a2 2 0 1 0 2.829-2.828l1.767 1.768a2 2 0 1 0 2.829-2.829l-6.364-6.364a2 2 0 1 0-2.829 2.829l1.768 1.767a2 2 0 0 0-2.828 2.829z"/><path d="m9.6 14.4 4.8-4.8"/>',
+    rest: '<path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/>',
+    race: '<path d="M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528"/>',
+    other: '<path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/>',
+    check: '<path d="M20 6 9 17l-5-5"/>',
+    clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+    route: '<path d="M9 5h8.5a1 1 0 0 1 0 7h-11a1 1 0 0 0 0 7H15"/><circle cx="18" cy="19" r="3"/><circle cx="6" cy="5" r="3"/>',
+    pace: '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
+    heart: '<path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5"/>',
+    trend: '<path d="M16 7h6v6"/><path d="m22 7-8.5 8.5-5-5L2 17"/>',
+    bolt: '<path d="M15.914 4a1.5 1.5 0 0 0-2.474-1.561l-9 9A1.5 1.5 0 0 0 5.5 14h4.002a.5.5 0 0 1 .471.666L8.086 20a1.5 1.5 0 0 0 2.475 1.56l9-9A1.5 1.5 0 0 0 18.5 10h-3.997a.5.5 0 0 1-.472-.667z"/>',
+    plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+    miss: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    wait: '<path d="M10.94 5.274A7 7 0 0 1 15.71 10h1.79a4.5 4.5 0 0 1 4.222 6.057"/><path d="M18.796 18.81A4.5 4.5 0 0 1 17.5 19H9A7 7 0 0 1 5.79 5.78"/><path d="m2 2 20 20"/>'
+  };
+  const icon = (k, size) => { const s = h('span', { class: 'ico', 'aria-hidden': 'true' }); s.innerHTML = '<svg viewBox="0 0 24 24" width="' + (size || 18) + '" height="' + (size || 18) + '" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + PATHS[k] + '</svg>'; return s; };
+  const kindOf = x => (x.type === 'Race' ? 'race' : PATHS[x.kind] ? x.kind : 'other');
+  const badge = (k, size) => h('span', { class: 'kd ' + k, 'aria-hidden': 'true' }, icon(k, size));
 
   // One day as a flat list, planned and recorded together: { kind, type, z, title, sub, tag, cls, st, mi, open, p }
-  //   st: done | open | unsynced | missed | logged
+  //   st: done | open | unsynced | missed | logged. `name` is the title without miles; run, act, min, hard and pace feed the today card.
   function items(d, c) {
     const M = c.matchDay(d), out = [];
     const type = p => { const t = c.totals(c.parseSteps(p.steps), p.kind || 'run', c.P); return p.kind === 'race' ? 'Race' : t.dom; };
     const name = p => p.title || c.autoTitle({ kind: p.kind || 'run', steps: c.parseSteps(p.steps) }, c.P);
     const withMi = (t, mi) => (mi > 0 && !/\d/.test(t) ? t + ', ' + n1(mi) + ' mi' : t);
     M.merged.forEach(m => {
-      const pct = Math.round(m.pct * 100) + '%', cls = m.pct >= 0.9 ? 'ok' : 'warn';
+      const pct = m.pct >= 0.9 ? '' : ' ' + Math.round(m.pct * 100) + '%', cls = m.pct >= 0.9 ? 'ok' : 'warn', nm = name(m.p), tip = nm + '. ' + m.note;
       if (m.kind === 'run') {
         const mi = m.acts.reduce((a, r) => a + (+r.miles || 0), 0), main = m.acts.reduce((a, r) => (+r.miles > +a.miles ? r : a), m.acts[0]);
-        out.push({ kind: 'run', type: main.type, z: zc(main.type), title: name(m.p), sub: [n1(mi) + ' mi', c.runLine(main)].filter(Boolean).join(' · '), tag: 'Done ' + pct, cls, st: 'done', mi, open: () => c.openRun(main, m), p: m.p });
-      } else out.push({ kind: m.kind, type: m.kind === 'lift' ? 'Strength' : 'E', z: m.kind === 'lift' ? LIFT : zc('E'), title: name(m.p), sub: c.otherLine(m.acts[0]), tag: 'Done ' + pct, cls, st: 'done', mi: 0, open: () => c.openOther(m.acts[0], m), p: m.p });
+        out.push({ kind: 'run', type: main.type, z: zc(main.type), title: withMi(nm, mi), name: nm, tip, run: { ...main, miles: mi }, sub: [n1(mi) + ' mi', c.runLine(main)].filter(Boolean).join(' · '), tag: 'Done' + pct, cls, st: 'done', mi, open: () => c.openRun(main, m), p: m.p });
+      } else out.push({ kind: m.kind, type: m.kind === 'lift' ? 'Strength' : 'E', z: m.kind === 'lift' ? LIFT : zc('E'), title: nm, name: nm, tip, act: m.acts[0], sub: c.otherLine(m.acts[0]), tag: 'Done' + pct, cls, st: 'done', mi: 0, open: () => c.openOther(m.acts[0], m), p: m.p });
     });
-    M.runs.forEach(r => out.push({ kind: 'run', type: r.type, z: zc(r.type), title: (TYPE[r.type] || 'Run') + ', ' + n1(r.miles) + ' mi', sub: c.runLine(r), tag: 'Done', cls: 'ok', st: 'done', mi: +r.miles || 0, open: () => c.openRun(r) }));
-    M.others.forEach(a => { const lift = a.sport === 'training'; out.push({ kind: lift ? 'lift' : 'other', type: lift ? 'Strength' : 'E', z: lift ? LIFT : zc('E'), title: a.activity || 'Activity', sub: c.otherLine(a), tag: 'Done', cls: 'ok', st: 'done', mi: 0, open: () => c.openOther(a) }); });
+    M.runs.forEach(r => out.push({ kind: 'run', type: r.type, z: zc(r.type), title: (TYPE[r.type] || 'Run') + ', ' + n1(r.miles) + ' mi', name: TYPE[r.type] || 'Run', tip: r.work || '', run: r, sub: c.runLine(r), tag: 'Done', cls: 'ok', st: 'done', mi: +r.miles || 0, open: () => c.openRun(r) }));
+    M.others.forEach(a => { const lift = a.sport === 'training'; out.push({ kind: lift ? 'lift' : 'other', type: lift ? 'Strength' : 'E', z: lift ? LIFT : zc('E'), title: a.activity || 'Activity', name: a.activity || 'Activity', tip: '', act: a, sub: c.otherLine(a), tag: 'Done', cls: 'ok', st: 'done', mi: 0, open: () => c.openOther(a) }); });
     M.plans.forEach(({ p, st }) => {
       const kind = p.kind || 'run', run = kind === 'run' || kind === 'race', steps = c.parseSteps(p.steps), t = c.totals(steps, kind, c.P);
       let sub = p.notes || '';
@@ -32,95 +53,172 @@
       if (kind === 'lift') { const LP = window.RFLiftPlan, L = LP && LP.parseLift(p); const ex = L ? L.blocks.filter(b => b.label !== 'Warm-up').flatMap(b => b.items.map(i => LP.ex(i.ex).name)) : []; sub = ex.length ? ex.slice(0, 4).join(', ') + (ex.length > 4 ? ' and ' + (ex.length - 4) + ' more' : '') : sub || 'No exercises yet'; }
       const watch = st !== 'open' || !run ? '' : p.coros_id && !(window.Coros && Coros.synced && !Coros.synced(p)) ? 'On watch' : window.Coros && steps.length && p.date >= c.today ? 'Syncing' : '';
       const [tag, cls] = st === 'missed' ? ['Missed', 'bad'] : st === 'unsynced' ? [kind === 'lift' ? 'Not logged yet' : 'Not synced yet', 'mut'] : st === 'logged' ? ['Logged', 'ok'] : [watch, 'watch'];
-      out.push({ kind: run ? 'run' : kind, type: kind === 'lift' ? 'Strength' : type(p), z: kind === 'lift' ? LIFT : zc(type(p)), title: run ? withMi(name(p), t.mi) : name(p), sub, tag, cls, st, mi: t.mi, open: () => c.openEditor(p), p });
+      const hs = run ? steps.filter(s => s.zone && s.zone !== 'E') : [], fast = hs.filter(s => s.zone === t.dom), ps = [...new Set(fast.map(s => fp(c.stepCalc(s, c.P).pace)))];
+      out.push({ name: name(p), tip: ['Planned', sub, watch].filter(Boolean).join('. '), min: run ? t.min : c.planMin(p), hardMi: hs.reduce((a, s) => a + c.stepCalc(s, c.P).mi, 0), hard: hs.map(s => c.stepText(s, c.P).replace(/ @ .*$/, '').replace('×', ' × ')).join(' + '), pace: ps.length === 1 ? ps[0] + '/mi ' + t.dom : '', kind: run ? 'run' : kind, type: kind === 'lift' ? 'Strength' : type(p), z: kind === 'lift' ? LIFT : zc(type(p)), title: run ? withMi(name(p), t.mi) : name(p), sub, tag, cls, st, mi: t.mi, open: () => c.openEditor(p), p });
     });
+    out.forEach(x => { x.hasMi = /\d ?mi\b|\b(easy|long|run|shakeout)\s+\d+(\.\d+)?$/i.test(x.name); });
     return out.filter(x => x.kind !== 'note').sort((a, b) => (a.kind === 'lift') - (b.kind === 'lift'));
   }
-  const row = x => h('button', { class: 'ct-row ' + x.st, type: 'button', style: '--z:' + x.z, onclick: x.open }, h('i', { class: 'ct-bar' }), h('span', { class: 'ct-tx' }, h('b', { text: x.title }), x.sub ? h('small', { text: x.sub }) : null), x.tag ? h('span', { class: 'ct-tag ' + x.cls, text: x.tag }) : null);
-  const name = (d, c) => (d === c.today ? 'Today, ' : '') + fmtD(d, '%a %-d %b');
-
-  // Miles, lifts and form for one week.
-  function sums(mon, c) {
-    const w = c.S.wk.get(mon) || {}, all = week(mon).flatMap(d => items(d, c)), lifts = all.filter(x => x.kind === 'lift');
-    const ld = lifts.filter(x => x.st === 'done' || x.st === 'logged').length, lp = lifts.length;
-    const wait = week(mon).filter(d => c.matchDay(d).plans.some(o => o.st === 'unsynced' && (o.p.kind || 'run') !== 'lift'));
-    let form = null; if (mon === monday(c.today)) { const F = ((dash.data('fitness') || {}).data || []).filter(r => +r.projected !== 1); if (F.length) form = F[F.length - 1].tsb; } else if (w.tsb != null && mon <= c.S.last) form = w.tsb;
-    const plan = +w.planned_mi || +w.target_mi || 0;
-    return { done: n1(w.actual_mi), plan: plan ? n1(plan) : '', ld, lp, form, wait, meta: c.S.wmeta.get(mon) || {} };
+  const row = x => h('button', { class: 'ct-row ' + x.st, type: 'button', onclick: x.open }, badge(kindOf(x), 17), h('span', { class: 'ct-tx' }, h('b', { text: x.title }), x.sub ? h('small', { text: x.sub }) : null), x.tag ? h('span', { class: 'ct-tag ' + x.cls, text: x.tag }) : null);
+  // One day's items, worked out once per redraw. `rest` is a day left open in a week that has something in it.
+  function day(d, c) {
+    let v = c.memo.get(d); if (v) return v;
+    const its = items(d, c), lifts = its.filter(x => x.kind === 'lift'), main = its.find(x => x.kind !== 'lift') || lifts[0] || null;
+    v = { its, lifts, main }; c.memo.set(d, v); return v;
   }
-  const miles = s => [h('b', { text: s.done }), s.plan ? ' of ' + s.plan + ' mi' : ' mi'];
-  const lifts = s => (s.lp ? [h('b', { text: String(s.ld) }), ' of ' + s.lp + (s.lp === 1 ? ' lift' : ' lifts')] : ['No lifts']);
+  const rest = (d, c) => { const x = day(d, c); return x.its.length ? x.main.kind === 'rest' : week(monday(d)).some(y => day(y, c).its.length); };
+  const long = d => fmtD(d, '%A %-d %B');
+  const isDone = x => x.st === 'done' || x.st === 'logged';
+  const say = its => its.map(x => (x.kind === 'lift' ? 'lift' : x.title) + (x.tag && x.st !== 'open' ? ', ' + x.tag.toLowerCase() : '')).join('; ') || 'nothing planned';
+  const dueLift = (d, c) => { const LP = window.RFLiftPlan; return d <= c.today && LP ? day(d, c).lifts.find(x => x.p && !isDone(x) && ((LP.parseLift(x.p) || {}).blocks || []).length) : null; };
 
-  // ---------- wide screens: three cards above the grid ----------
-  function cards(c) {
-    const box = $('cal-top'); if (!box) return;
-    const day = (label, d) => {
-      const its = items(d, c), t = its.map(x => x.title).join(' + ');
-      return h('button', { class: 'ct-card ct-big', type: 'button', onclick: () => (its.length === 1 ? its[0].open() : c.openDay(d)) }, h('span', { class: 'ct-ey', text: label }), h('b', { class: 'ct-h', text: t || 'Nothing planned' }), h('small', { text: its.length ? its.map(x => (['done', 'missed', 'unsynced', 'logged'].includes(x.st) ? x.tag + '. ' : '') + x.sub).filter(Boolean).join(' · ') : 'Click to plan a workout.' }));
-    };
-    const mon = monday(c.today), s = sums(mon, c);
-    box.replaceChildren(day(name(c.today, c), c.today), day('Tomorrow', addDays(c.today, 1)),
-      h('button', { class: 'ct-card ct-big', type: 'button', onclick: () => c.openWeek(mon) }, h('span', { class: 'ct-ey', text: 'This week' }), h('b', { class: 'ct-h', text: s.done + (s.plan ? ' of ' + s.plan : '') + ' mi' }), h('small', { text: [s.lp ? s.ld + ' of ' + s.lp + (s.lp === 1 ? ' lift' : ' lifts') : '', s.form != null ? 'Form ' + n1(s.form) : '', s.meta.focus].filter(Boolean).join('. ') || 'Click to plan the week.' })));
+  // Miles and what is worth saying about one week.
+  function sums(mon, c) {
+    const w = c.S.wk.get(mon) || {}, wait = week(mon).filter(d => c.matchDay(d).plans.some(o => o.st === 'unsynced' && (o.p.kind || 'run') !== 'lift'));
+    return { done: +w.actual_mi || 0, plan: +w.planned_mi || +w.target_mi || 0, wait, meta: c.S.wmeta.get(mon) || {} };
+  }
+  const span = ds => (ds.length === 1 ? fmtD(ds[0], '%-d %b') + ' has' : fmtD(ds[0], '%-d') + ' to ' + fmtD(ds[ds.length - 1], '%-d %b') + ' have');
+  // The miles beside the title: this week against its plan, or the month's total.
+  function progress(c) {
+    const box = $('cal-prog'); if (!box) return;
+    if (c.view === 'month') {
+      const m = c.anchor.slice(0, 7); let mi = 0; for (const [d, rs] of c.S.runsBy) if (d.slice(0, 7) === m) mi += rs.reduce((a, r) => a + (+r.miles || 0), 0);
+      box.replaceChildren(h('span', null, h('b', { text: n1(mi) }), ' mi')); return;
+    }
+    const s = sums(monday(c.anchor), c); if (c.small && monday(c.anchor) !== monday(c.today)) s.plan = 0; // no room beside a date range
+    const pc = s.plan ? Math.min(100, Math.round(s.done / s.plan * 100)) : 0;
+    box.replaceChildren(...[h('span', null, h('b', { text: n1(s.done) }), (s.plan ? ' of ' + n1(s.plan) : '') + ' mi'), s.plan ? h('i', { class: 'cal-pbar', 'aria-hidden': 'true' }, h('i', { style: 'width:' + pc + '%' })) : null].filter(Boolean));
+  }
+  // Under the title, only when there is something to say: the week's focus and notes, and days the watch has not filled in.
+  function note(mon, c) {
+    const s = sums(mon, c), on = window.GriffinCoros && GriffinCoros.connected(), it = s.wait.length === 1 ? 'it' : 'them', t = [s.meta.focus, s.meta.notes].filter(Boolean).join('. ');
+    return [t ? h('p', { class: 'ct-note', text: t }) : null,
+      s.wait.length ? h('p', { class: 'ct-note' }, span(s.wait) + ' no watch data yet. ' + (on ? '' : 'Connect your watch or import the files to fill ' + it + ' in.'), on ? h('button', { class: 'linkish', type: 'button', text: 'Refresh from COROS', onclick: () => { const b = document.querySelector('#sync-bar .sync-on'); if (b) b.click(); } }) : null) : null].filter(Boolean);
+  }
+
+  // ---------- today's workout ----------
+  const ART = '<svg viewBox="0 0 760 300" preserveAspectRatio="xMaxYMid slice"><rect width="760" height="300" fill="url(#ct-sky)"/><defs><linearGradient id="ct-sky"><stop offset="0" stop-color="var(--h0)"/><stop offset="1" stop-color="var(--h1)"/></linearGradient></defs><circle cx="560" cy="112" r="46" fill="var(--h2)"/><path d="M250 190 340 120 400 160 480 84 560 158 640 70 760 150V300H250Z" fill="var(--h3)"/><path d="M200 232C330 150 420 215 520 172S690 150 760 190V300H200Z" fill="var(--h4)"/><path d="M150 270C330 200 470 262 600 218S720 214 760 224V300H150Z" fill="var(--h5)"/><path d="M430 300C520 282 640 280 600 256S500 246 560 228 640 212 622 203C650 212 650 224 606 234S560 246 640 254 640 288 560 300Z" fill="var(--h2)" opacity=".85"/><path d="M640 300C690 262 730 262 760 256V300Z" fill="var(--h6)"/></svg>';
+  // The numbers under a workout's name: [icon, value, label].
+  function facts(x, c) {
+    if (!x) return [];
+    if (x.run) { const s = (+x.run.avg_pace_s || 0) * (+x.run.miles || 0), a = c.S.actBy.get(String(x.run.id)); return [['clock', hms(a && +a.duration_s || s), 'time'], ['pace', x.run.avg_pace ? x.run.avg_pace + '/mi' : '', 'pace'], ['heart', +x.run.avg_hr ? x.run.avg_hr + ' bpm' : '', 'avg HR']].filter(f => f[1]); }
+    if (x.min) { const m = Math.round(x.min); return [['clock', m >= 60 ? Math.floor(m / 60) + ' h ' + (m % 60 ? m % 60 + ' min' : '') : m + ' min', 'time'], ['route', x.hard, 'work'], ['pace', x.pace, 'pace']].filter(f => f[1]); }
+    return [];
+  }
+  const openWord = x => (isDone(x) ? (x.kind === 'run' ? 'Open the run' : 'Open the session') : 'See the workout');
+  function buttons(d, c, big) {
+    const { main } = day(d, c), due = dueLift(d, c), lone = due && main === due, add = d === c.today && big;
+    return h('div', { class: 'ct-btns' }, main && !lone && main.kind !== 'rest' ? h('button', { class: 'tb-btn' + (d === c.today ? ' primary' : ''), type: 'button', text: openWord(main), onclick: main.open }) : null,
+      due ? h('button', { class: 'tb-btn' + (lone ? ' primary' : ''), type: 'button', onclick: () => window.RFLiftPlan.log(due.p) }, big ? icon('lift', 17) : null, 'Log lift') : null,
+      lone ? h('button', { class: 'tb-btn', type: 'button', text: 'See the workout', onclick: main.open }) : null,
+      !main || main.kind === 'rest' ? h('button', { class: 'tb-btn' + (d === c.today ? ' primary' : ''), type: 'button', text: 'Plan a workout', onclick: () => c.openDay(d) }) : add ? null : h('button', { class: 'tb-btn sq', type: 'button', 'aria-label': 'Change or add to ' + long(d), title: 'Change or add', onclick: () => c.openDay(d) }, icon('plus', 19)));
+  }
+  function hero(c, big) {
+    const d = c.today, { its, main } = day(d, c), f = facts(main, c), more = its.filter(x => x !== main).map(x => x.title);
+    const art = h('span', { class: 'ct-art', 'aria-hidden': 'true' }); art.innerHTML = ART;
+    const line = !main ? (rest(d, c) ? 'No workout planned.' : 'Your week is open.') : big && f.length ? '' : main.sub;
+    return h('section', { class: 'ct-hero' + (big ? ' big' : ''), id: 'ct-day', 'aria-label': 'Today' }, art,
+      h('p', { class: 'ct-ey' }, big && main ? icon(kindOf(main), 19) : null, big ? 'Today' : 'Today, ' + fmtD(d, '%a %-d %b'), main && main.tag && main.st !== 'open' ? h('span', { class: 'ct-tag ' + main.cls }, isDone(main) ? icon('check', 15) : null, main.tag) : null),
+      h('h2', { text: main ? main.title : rest(d, c) ? 'Rest day' : 'Nothing planned' }),
+      big && f.length ? h('div', { class: 'ct-facts' }, f.map(([k, v]) => h('span', null, icon(k, 17), v))) : null,
+      line ? h('p', { class: 'ct-sub', text: line }) : null, more.length ? h('p', { class: 'ct-sub', text: 'Also: ' + more.join(', ') }) : null, buttons(d, c, big));
+  }
+
+  // ---------- wide screens ----------
+  function spark(v) {
+    const W = 90, H = 28, lo = Math.min(...v), hi = Math.max(...v), pts = v.map((y, i) => [v.length > 1 ? i * (W - 8) / (v.length - 1) + 4 : W - 4, hi > lo ? H - 5 - (y - lo) / (hi - lo) * (H - 10) : H / 2]);
+    const s = h('span', { class: 'ct-spark', 'aria-hidden': 'true' }), z = pts[pts.length - 1], f = n => n.toFixed(1);
+    s.innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '"><polyline fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" points="' + pts.map(p => f(p[0]) + ',' + f(p[1])).join(' ') + '"/><circle cx="' + f(z[0]) + '" cy="' + f(z[1]) + '" r="3.6" fill="currentColor"/></svg>'; return s;
+  }
+  // Last seven days of sleep, HRV, resting heart rate and form. Rows with no reading that week are left out.
+  function recovery(c) {
+    const days = Array.from({ length: 7 }, (_, i) => addDays(c.today, i - 6)), wl = days.map(d => c.S.wlBy.get(d) || {}), F = new Map(((dash.data('fitness') || {}).data || []).filter(r => +r.projected !== 1).map(r => [r.date, r.tsb]));
+    const hm = m => Math.floor(m / 60) + ' h ' + String(Math.round(m % 60)).padStart(2, '0');
+    const line = (k, cls, name, vals, show) => { const at = days.filter((d, i) => vals[i] != null && vals[i] !== ''), v = vals.filter(x => x != null && x !== '').map(Number); if (!v.length) return null; const last = at[at.length - 1];
+      return h('div', { class: 'ct-rec ' + cls }, icon(k, 19), h('span', { class: 'n' }, name, last !== c.today ? h('small', { text: fmtD(last, '%a %-d') }) : null), spark(v), h('b', { text: show(v[v.length - 1]) })); };
+    const rows = [line('rest', 'sleep', 'Sleep', wl.map(r => r.sleep_min), hm), line('other', 'hrv', 'HRV', wl.map(r => r.hrv), v => n1(v) + ' ms'), line('heart', 'rhr', 'Resting HR', wl.map(r => r.rhr), v => n1(v) + ' bpm'), line('trend', 'form', 'Form', days.map(d => F.get(d)), n1)].filter(Boolean);
+    return rows.length ? h('section', { class: 'ct-card ct-recov' }, h('h3', null, h('button', { type: 'button', class: 'ct-link', text: 'Recovery', title: 'Open Wellness', onclick: () => window.RF.show('wellness') })), rows) : null;
+  }
+  function byWeek(c) {
+    const now = monday(c.today), W = Array.from({ length: 8 }, (_, i) => addDays(now, (i - 7) * 7)), v = W.map(m => sums(m, c).done), top = Math.max(...v); if (!top) return null;
+    return h('section', { class: 'ct-card' }, h('h3', { text: 'Miles by week' }), h('div', { class: 'ct-bars' }, W.map((m, i) => h('button', { type: 'button', class: m === now ? 'now' : '', title: 'Open the week of ' + fmtD(m, '%-d %b'), 'aria-label': 'Week of ' + fmtD(m, '%-d %B') + ': ' + n1(v[i]) + ' miles', onclick: () => c.goWeek(m) }, h('b', { text: n1(v[i]) }), h('i', { style: 'height:' + Math.max(3, Math.round(v[i] / top * 140)) + 'px' }), h('small', { text: fmtD(m, '%-d %b') })))));
+  }
+  const away = (d, c) => { const n = Math.round((Date.parse(d) - Date.parse(c.today)) / 864e5); return n === 0 ? 'today' : n === 1 ? 'tomorrow' : 'in ' + n + ' days'; };
+  const season = () => { try { return window.GriffinSeason && GriffinSeason.evaluate ? GriffinSeason.evaluate() : null; } catch (e) { return null; } };
+  const nextRace = (c, E) => {
+    const own = [...c.S.planBy].filter(([d]) => d >= c.today).flatMap(([d, ps]) => ps.filter(p => p.kind === 'race').map(p => ({ date: d, name: p.title || 'Race' }))), plan = ((E && E.P.races) || []).filter(r => r.date >= c.today).map(r => ({ date: r.date, name: r.name || r.short || 'Race' }));
+    return [...own, ...plan].sort((a, b) => (a.date < b.date ? -1 : 1))[0];
+  };
+  function ahead(c, E) {
+    const out = []; let hard = null, lng = null;
+    for (let i = 1; i <= 21 && !(hard && lng); i++) { const d = addDays(c.today, i), x = day(d, c).its.find(y => y.kind === 'run' && y.st === 'open'); if (!x || x.type === 'Race') continue; if (!hard && x.type !== 'E' && x.hardMi >= 1.2) hard = [d, x]; else if (!lng && x.type === 'E' && x.mi >= 10) lng = [d, x]; }
+    const item = (k, t, s, fn) => h(fn ? 'button' : 'div', { class: 'ct-row', ...(fn ? { type: 'button', onclick: fn } : {}) }, badge(k, 17), h('span', { class: 'ct-tx' }, h('b', { text: t }), h('small', { text: s })));
+    [hard && ['bolt', hard], lng && ['run', lng]].filter(Boolean).sort((a, b) => (a[1][0] < b[1][0] ? -1 : 1)).forEach(([k, [d, x]]) => out.push(item(k, x.title, long(d) + ', ' + away(d, c), x.open)));
+    const gl = E && (E.gls || []).find(g => g.win[1] >= c.today && ['upcoming', 'due', 'manual'].includes(g.status)); if (gl) out.push(item('check', 'Green light: ' + (gl.block.gl.session || 'benchmark'), 'Week of ' + fmtD(gl.win[0], '%-d %B')));
+    const r = nextRace(c, E); if (r) out.push(item('race', r.name, long(r.date) + ', ' + away(r.date, c)));
+    return out.length ? h('section', { class: 'ct-card' }, h('h3', { text: 'Coming up' }), h('div', { class: 'ct-rows' }, out)) : null;
+  }
+  function wide(c) {
+    const E = season(), kids = a => a.filter(Boolean), sm = E && E.curB && E.sums && E.sums.get(E.curB.id), r = nextRace(c, E);
+    $('cal-date').textContent = fmtD(c.today, '%A, %-d %B');
+    $('cal-sub').textContent = [E && E.curB ? E.curB.title + (sm && sm.wkNo ? ', week ' + sm.wkNo + ' of ' + sm.weeks : '') : '', r ? r.name + ' ' + away(r.date, c) : ''].filter(Boolean).map(t => t + '.').join(' ');
+    $('cal-top').replaceChildren(...kids([hero(c, true), recovery(c)])); $('cal-low').replaceChildren(...kids([byWeek(c), ahead(c, E)]));
   }
 
   // ---------- phones ----------
   const tap = (d, c, fn) => () => { if (c.clip) c.pasteTo(d); else fn(); };
-  const say = its => its.map(x => (x.kind === 'lift' ? 'lift' : x.title) + (x.tag && x.st !== 'open' ? ', ' + x.tag.toLowerCase() : '')).join('; ') || 'nothing planned';
+  const toDay = () => { const e = $('ct-day'); if (e && e.getBoundingClientRect().top < 60) window.scrollTo({ top: 0, behavior: 'smooth' }); };
+  // The day selector: one long row of days that swipes back and forward and grows at either end.
+  let from = null, to = null, left = null, shown = null;
+  const CELL = 50, PEEK = 21; // one day's width with its gap, and how much of the day before shows at the edge
   function strip(c) {
-    return h('div', { class: 'ct-strip', role: 'group', 'aria-label': 'Days this week' }, week(monday(c.anchor)).map(d => {
-      const its = items(d, c); const dots = []; its.forEach(x => { const k = x.st === 'missed' || x.st === 'unsynced' ? x.st : ''; if (!dots.some(y => y[0] === x.z && y[1] === k)) dots.push([x.z, k]); });
-      return h('button', { type: 'button', class: (d === c.today ? 'now ' : '') + (d === c.sel ? 'sel' : ''), 'aria-pressed': String(d === c.sel), 'aria-label': fmtD(d, '%A %-d %B') + ': ' + say(its), onclick: tap(d, c, () => c.select(d)) }, h('small', { text: fmtD(d, '%a') }), h('b', { text: String(+d.slice(8)) }), h('span', { class: 'ct-dots' }, dots.slice(0, 3).map(([z, k]) => h('i', { class: k, style: '--z:' + z }))));
-    }));
+    if (!from || c.sel < from) from = addDays(monday(c.sel < c.today ? c.sel : c.today), -42); if (!to || c.sel > to) to = addDays(monday(c.sel > c.today ? c.sel : c.today), 34);
+    const cell = d => {
+      const x = day(d, c), ks = x.its.length ? [...new Set(x.its.map(kindOf))].slice(0, 2) : rest(d, c) ? ['rest'] : [], miss = x.main && x.main.st === 'missed';
+      return h('button', { type: 'button', 'data-d': d, tabindex: d === c.sel ? '0' : '-1', class: (d === c.today ? 'now ' : '') + (d === c.sel ? 'sel' : ''), 'aria-pressed': String(d === c.sel), 'aria-label': long(d) + ': ' + (ks[0] === 'rest' ? 'rest' : say(x.its)), onclick: tap(d, c, () => c.select(d)) },
+        h('small', { text: d.endsWith('-01') ? fmtD(d, '%b') : fmtD(d, '%a')[0] }), h('b', { text: String(+d.slice(8)) }), h('span', { class: 'ct-ics' + (miss ? ' missed' : '') }, ks.map(k => h('span', { class: 'k-' + k }, icon(k, 14)))));
+    };
+    const run = (a, z) => { const o = []; for (let d = a; d <= z; d = addDays(d, 1)) o.push(cell(d)); return o; };
+    const el = h('div', { class: 'ct-strip', role: 'group', 'aria-label': 'Days. Swipe for other weeks.' }, run(from, to));
+    const idx = d => Math.round((Date.parse(d) - Date.parse(from)) / 864e5);
+    el.addEventListener('scroll', () => {
+      left = el.scrollLeft;
+      if (left < CELL * 7) { const a = addDays(from, -42); el.prepend(...run(a, addDays(from, -1))); from = a; el.scrollLeft = left += CELL * 42; }
+      else if (left > el.scrollWidth - el.clientWidth - CELL * 7) { const z = addDays(to, 42); el.append(...run(addDays(to, 1), z)); to = z; }
+    }, { passive: true });
+    el.addEventListener('keydown', e => { const k = { ArrowLeft: -1, ArrowRight: 1 }[e.key], b = k && e.target.closest('[data-d]'); if (!b) return; e.preventDefault(); c.select(addDays(b.dataset.d, k)); const n = document.querySelector('.ct-strip .sel'); if (n) n.focus(); });
+    // Called once it is on the page: stay where it was, unless the chosen day changed and is out of sight.
+    el.place = () => { const at = idx(c.sel) * CELL, home = idx(monday(c.sel)) * CELL - PEEK; if (left == null || (shown !== c.sel && (at < left || at + CELL > left + el.clientWidth))) left = home; shown = c.sel; el.scrollLeft = left; };
+    return el;
   }
   function dayCard(c) {
-    const d = c.sel, its = items(d, c), LP = window.RFLiftPlan;
-    const due = d <= c.today && LP && its.find(x => x.kind === 'lift' && x.p && !['done', 'logged'].includes(x.st) && ((LP.parseLift(x.p) || {}).blocks || []).length);
-    return h('section', { class: 'ct-card', id: 'ct-day' }, h('h2', { class: 'ct-ey', text: name(d, c) }),
-      its.length ? h('div', { class: 'ct-rows' }, its.map(row)) : h('p', { class: 'ct-none', text: d < c.today ? 'Nothing recorded or planned.' : 'Nothing planned.' }),
-      h('div', { class: 'ct-btns' }, due ? h('button', { class: 'tb-btn primary', type: 'button', text: 'Log lift', onclick: () => LP.log(due.p) }) : null, h('button', { class: 'tb-btn', type: 'button', text: its.length ? 'Edit day' : 'Plan a workout', onclick: () => c.openDay(d) })));
-  }
-  function next(c) {
-    if (c.sel !== c.today) return null;
-    for (let i = 1; i <= 30; i++) { const d = addDays(c.today, i), x = items(d, c)[0]; if (x) return h('section', { class: 'ct-card' }, h('h2', { class: 'ct-ey', text: 'Next, ' + (i === 1 ? 'tomorrow' : fmtD(d, '%a %-d %b')) }), h('div', { class: 'ct-rows' }, row(x))); }
-    return null;
-  }
-  const stats = (mon, c) => { const s = sums(mon, c); return h('div', { class: 'ct-stats' }, h('span', null, miles(s)), h('span', null, lifts(s)), s.form != null ? h('span', null, 'Form ', h('b', { text: n1(s.form) })) : null); };
-  const span = ds => (ds.length === 1 ? fmtD(ds[0], '%-d %b') + ' has' : fmtD(ds[0], '%-d') + ' to ' + fmtD(ds[ds.length - 1], '%-d %b') + ' have');
-  function weekCard(mon, c, brief) {
-    const s = sums(mon, c), dl = c.plannedOnly(week(mon)), has = c.weekRows(mon).length, on = window.GriffinCoros && GriffinCoros.connected();
-    const refresh = s.wait.length && on;
-    return h('section', { class: 'ct-card' }, h('h2', { class: 'ct-ey', text: 'Week of ' + fmtD(mon, '%-d %b') }), brief ? null : stats(mon, c),
-      s.meta.target_mi != null ? h('p', { class: 'ct-none', text: 'Target ' + s.meta.target_mi + ' mi.' }) : null, s.meta.focus ? h('p', { class: 'ct-none', text: s.meta.focus }) : null, s.meta.notes ? h('p', { class: 'ct-none', text: s.meta.notes }) : null,
-      s.wait.length ? h('p', { class: 'ct-none', text: span(s.wait) + ' no watch data yet. ' + (on ? 'Refresh from COROS to fill ' + (s.wait.length === 1 ? 'it' : 'them') + ' in.' : 'Connect your watch or import the files to fill ' + (s.wait.length === 1 ? 'it' : 'them') + ' in.') }) : null,
-      h('div', { class: 'ct-btns' }, refresh ? h('button', { class: 'tb-btn primary', type: 'button', text: 'Refresh', onclick: () => { const b = document.querySelector('#sync-bar .sync-on'); if (b) b.click(); } }) : null,
-        h('button', { class: 'tb-btn' + (refresh ? '' : ' primary'), type: 'button', text: 'Plan week', onclick: () => c.openWeek(mon) }), has ? h('button', { class: 'tb-btn', type: 'button', text: 'Copy', 'aria-label': 'Copy week', onclick: () => c.copyWeek(mon) }) : null,
-        dl.length ? h('button', { class: 'tb-btn danger', type: 'button', text: 'Delete', 'aria-label': 'Delete ' + dl.length + ' planned workouts this week', onclick: () => c.removePlans(dl, 'week of ' + fmtD(mon, '%-d %b')) }) : null));
+    const d = c.sel; if (d === c.today) return hero(c, false);
+    const { its, main } = day(d, c), f = main && main.run ? facts(main, c) : [], off = !main && rest(d, c), more = its.filter(x => x !== main);
+    return h('section', { class: 'ct-card', id: 'ct-day', 'aria-label': long(d) }, h('div', { class: 'ct-dh' }, main || off ? badge(main ? kindOf(main) : 'rest', 21) : null, h('div', { class: 'ct-tx' }, h('small', null, fmtD(d, '%a %-d %b'), h('button', { class: 'linkish', type: 'button', text: 'Back to today', onclick: () => c.select(c.today) })), h('h2', { text: main ? main.title : off ? 'Rest' : 'Nothing planned' })), main && main.tag ? h('span', { class: 'ct-tag ' + main.cls }, isDone(main) ? icon('check', 15) : null, main.tag) : null),
+      f.length ? h('div', { class: 'ct-nums' }, f.map(([, v, l]) => h('span', null, h('b', { text: v.replace(/(\/mi| bpm)$/, '') }), h('small', { text: l === 'pace' ? 'per mile' : l })))) : main && main.sub ? h('p', { class: 'ct-sub', text: main.sub }) : null,
+      more.length ? h('div', { class: 'ct-rows' }, more.map(row)) : null, buttons(d, c, false));
   }
   function list(c) {
-    return h('div', { class: 'ct-list' }, week(monday(c.anchor)).map(d => {
-      const its = items(d, c), x = its.find(y => y.kind !== 'lift'), l = its.filter(y => y.kind === 'lift'), main = x || l[0];
-      return h('button', { type: 'button', class: 'ct-li' + (d === c.today ? ' now' : '') + (main ? ' ' + main.st : ' none'), style: '--z:' + (main ? main.z : 'transparent'), 'aria-label': fmtD(d, '%A %-d %B') + ': ' + say(its), onclick: tap(d, c, () => (its.length === 1 ? its[0].open() : c.openDay(d))) },
-        h('span', { class: 'd', text: fmtD(d, '%a %-d') }), h('i', { class: 'ct-bar' }), h('b', { text: main ? main.title : 'Nothing planned' }), main && ['done', 'logged', 'missed', 'unsynced'].includes(main.st) ? h('span', { class: 'ct-tag ' + main.cls, text: main.st === 'unsynced' ? 'Not synced' : main.tag.replace(/^Done (?=\d)/, '') }) : null, x && l.length ? h('span', { class: 'ct-lift', text: 'Lift' }) : null);
+    return h('div', { class: 'ct-list' }, week(monday(c.sel)).map(d => {
+      const { its, main, lifts } = day(d, c), off = !main && rest(d, c), withLift = main && main.kind !== 'lift' && lifts.length, st = main && ['missed', 'unsynced'].includes(main.st) ? (main.st === 'missed' ? 'Missed' : 'Not synced') : '';
+      return h('button', { type: 'button', class: 'ct-li' + (d === c.sel ? ' sel' : '') + (main ? ' ' + main.st : ' none'), 'aria-label': long(d) + ': ' + (off ? 'rest' : say(its)), 'aria-pressed': String(d === c.sel), onclick: tap(d, c, () => { if (d !== c.sel) c.select(d); toDay(); }) },
+        h('span', { class: 'd' }, fmtD(d, '%a'), h('b', { text: String(+d.slice(8)) })), badge(main ? kindOf(main) : off ? 'rest' : 'none', 17), h('b', { class: 't', text: main ? main.name + (withLift ? ' + ' + lifts[0].name : '') : off ? 'Rest' : 'Nothing planned' }),
+        st ? h('span', { class: 'ct-tag ' + main.cls, text: st }) : main && main.mi && !main.hasMi ? h('span', { class: 'm', text: n1(main.mi) + ' mi' }) : null, main && isDone(main) ? h('span', { class: 'ok' }, icon('check', 18)) : null);
     }));
   }
   function month(c) {
-    const cells = [], seen = new Set(); let done = false, plan = false, wait = false, missed = false, lift = false; const m = c.anchor.slice(0, 7);
+    const cells = [], m = c.anchor.slice(0, 7); let missed = false;
     for (let d = c.range.a; d <= c.range.z; d = addDays(d, 1)) {
-      const its = items(d, c), runs = its.filter(x => x.kind === 'run'), L = its.filter(x => x.kind === 'lift'), oth = its.filter(x => x.kind !== 'run' && x.kind !== 'lift');
-      const got = runs.filter(x => x.st === 'done'), use = got.length ? got : runs, top = use.length ? use.reduce((a, x) => (x.type !== 'E' && a.type === 'E' ? x : a), use[0]) : null, out = d.slice(0, 7) !== m;
-      if (!out) { if (top) { seen.add(top.type === 'L' ? 'E' : top.type); if (top.st === 'done') done = true; if (top.st === 'open') plan = true; if (top.st === 'unsynced') wait = true; if (top.st === 'missed') missed = true; } if (L.length) lift = true; }
-      const day = d;
-      cells.push(h('button', { type: 'button', class: 'ct-dc' + (out ? ' out' : '') + (d === c.today ? ' now' : '') + (d === c.sel ? ' sel' : ''), 'aria-pressed': String(d === c.sel), 'aria-label': fmtD(d, '%A %-d %B') + ': ' + say(its), onclick: tap(d, c, () => { c.select(day); const e = $('ct-day'); if (e) e.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }) }, h('b', { text: String(+d.slice(8)) }),
-        top ? h('span', { class: 'ct-pill ' + top.st, style: '--z:' + top.z, text: n1(use.reduce((a, x) => a + x.mi, 0)) }) : oth.length ? h('i', { class: 'ct-oth ' + oth[0].st }) : null, L.length ? h('i', { class: 'ct-lm ' + (L.some(x => x.st === 'missed') ? 'missed' : L.every(x => ['done', 'logged'].includes(x.st)) ? 'done' : 'open') }) : null));
+      const x = day(d, c), out = d.slice(0, 7) !== m, ks = x.its.length ? [...new Set(x.its.map(kindOf))].slice(0, 2) : rest(d, c) ? ['rest'] : [], at = d, miss = k => x.its.filter(y => kindOf(y) === k).every(y => y.st === 'missed') && x.its.length > 0;
+      if (!out && ks.some(miss)) missed = true;
+      cells.push(h('button', { type: 'button', class: 'ct-dc' + (out ? ' out' : '') + (d === c.today ? ' now' : '') + (d === c.sel ? ' sel' : ''), 'aria-pressed': String(d === c.sel), 'aria-label': long(d) + ': ' + (ks[0] === 'rest' ? 'rest' : say(x.its)), onclick: tap(d, c, () => { c.select(at); toDay(); }) }, h('b', { text: String(+d.slice(8)) }), h('span', { class: 'ct-ics' }, ks.map(k => h('span', { class: 'k-' + k + (miss(k) ? ' missed' : '') }, icon(k, 13))))));
     }
-    const k = (cls, z, t) => h('span', null, h('i', { class: cls, style: '--z:' + z }), t);
-    return [h('div', { class: 'ct-mg' }, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(x => h('span', { class: 'ct-wd', text: x[0], 'aria-hidden': 'true' })), cells),
-      h('div', { class: 'ct-key', 'aria-hidden': 'true' }, Object.keys(SHOW).filter(t => seen.has(t)).map(t => k('ct-pill done', zc(t), SHOW[t])), lift ? k('ct-lm done', LIFT, 'Lift') : null, plan ? k('ct-pill open', zc('E'), 'Planned') : null, wait ? k('ct-pill unsynced', zc('E'), 'Not synced yet') : null, missed ? k('ct-pill missed', zc('E'), 'Missed') : null)];
+    return [h('div', { class: 'ct-card ct-mcard' }, h('div', { class: 'ct-mg' }, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(x => h('span', { class: 'ct-wd', text: x[0], 'aria-hidden': 'true' })), cells)), missed ? h('p', { class: 'ct-note', text: 'Faded icons were missed.' }) : null];
   }
   function phone(c) {
-    const top = $('cal-top'), grid = $('cal-grid'), wk = c.view === 'week', mon = monday(c.anchor), kids = a => a.flat().filter(Boolean);
-    top.replaceChildren(...(wk ? kids([strip(c), dayCard(c), next(c), stats(mon, c)]) : []));
-    grid.replaceChildren(...kids(wk ? [list(c), weekCard(mon, c, true)] : [month(c), dayCard(c), weekCard(monday(c.sel), c)]));
+    const s = strip(c), had = document.activeElement && document.activeElement.closest && document.activeElement.closest('.ct-strip');
+    $('cal-top').replaceChildren(s, dayCard(c)); s.place(); if (had) { const n = s.querySelector('.sel'); if (n) n.focus({ preventScroll: true }); }
+    $('cal-grid').replaceChildren(...[...(c.view === 'week' ? [list(c)] : month(c)), ...note(monday(c.sel), c)].filter(Boolean)); $('cal-low').replaceChildren();
   }
-  window.CalToday = { items, row, cards, phone };
+  window.CalToday = { items, row, icon, badge, kindOf, day, rest, note, progress, wide, phone };
 })();

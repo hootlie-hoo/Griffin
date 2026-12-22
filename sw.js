@@ -4,7 +4,7 @@
 // Training data is not touched here (it lives in IndexedDB), and requests to Google, COROS or anyone else pass straight through.
 const CACHE = 'griffin-app-1', HOME = new URL('./', self.registration.scope).href;
 const FB = ['app', 'auth', 'firestore'].map(f => 'js/vendor/firebase/firebase-' + f + '-compat.js?v=10.14.1'); // keep in step with V in js/cloud.js
-const FONTS = ['barlow-400', 'barlow-500', 'barlow-600', 'barlow-condensed-600', 'barlow-condensed-700'].map(f => 'fonts/' + f + '.woff2');
+const FONTS = ['fonts/manrope.woff2'];
 const FIXED = [...FB, ...FONTS].map(u => new URL(u, HOME).href);
 const SKIP = /\/(sw|import-worker|localai-worker|web-llm)\.js$/; // big, and of no use offline
 

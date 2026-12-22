@@ -93,7 +93,8 @@
     if (WK.status === 'ok' && Array.isArray(WK.data)) WK.data.forEach(r => wk.set(r.week, r));
     if (WS.status === 'ok') WS.data.forEach(r => wmeta.set(r.id, r));
     const wlBy = new Map(((dash.data('wellness') || {}).data || []).map(r => [r.date, r]));
-    return { runsBy, dayBy, planBy, wk, wmeta, otherBy, last, wlBy };
+    const actBy = new Map(A.status === 'ok' ? A.data.map(a => [String(a.id), a]) : []);
+    return { actBy, runsBy, dayBy, planBy, wk, wmeta, otherBy, last, wlBy };
   }
   const findPlan = id => { for (const v of S.planBy.values()) { const p = v.find(x => x.id === id); if (p) return p; } return null; };
   function range() { if (view === 'week') { const a = monday(anchor); return { a, z: addDays(a, 6) }; } const f = anchor.slice(0, 8) + '01'; const lastDay = iso(new Date(Date.UTC(+anchor.slice(0, 4), +anchor.slice(5, 7), 0))); return { a: monday(f), z: addDays(monday(lastDay), 6) }; }
@@ -105,30 +106,29 @@
     if (R.status !== 'ok') return;
     wrap.classList.remove('dash-skeleton');
     S = prep();
-    $('cal-asof').textContent = (S.last ? 'Completed activities through ' + fmtD(S.last) + '. ' : '') + 'Click a day to plan. Drag a planned workout to move it, or hold Alt (Option) as you drop to copy it.';
+    $('cal-asof').textContent = (S.last ? 'Completed activities through ' + fmtD(S.last) + '. ' : '') + 'Click a day to plan. Drag a planned workout to move it, or hold Alt (Option) as you drop to copy it. Point at a date for that night\'s sleep and HRV.';
     if ($('calendar').hidden) return;
-    const P = paces(); const { a, z } = range(); const today = todayISO();
-    $('cal-label').textContent = view === 'month' ? fmtD(anchor.slice(0, 8) + '15', '%B %Y') : fmtD(a, '%-d %b') + ' to ' + fmtD(z, '%-d %b %Y');
+    const P = paces(), { a, z } = range(), today = todayISO(), ph = phone.matches, c = ui(P), mw = menuWeek(), wkName = 'week of ' + fmtD(mw, '%-d %b');
+    $('cal-label').textContent = view === 'month' ? fmtD(anchor.slice(0, 8) + '15', ph ? '%b %Y' : '%B %Y') : ph && a === monday(today) ? 'This week' : ph || a.slice(0, 7) === z.slice(0, 7) ? fmtD(a, a.slice(0, 7) === z.slice(0, 7) ? '%-d' : '%-d %b') + ' to ' + fmtD(z, ph ? '%-d %b' : '%-d %B') : fmtD(a, '%-d %b') + ' to ' + fmtD(z, '%-d %b %Y');
     $('cal-v-month').setAttribute('aria-pressed', String(view === 'month')); $('cal-v-week').setAttribute('aria-pressed', String(view === 'week'));
-    $('cal-today').disabled = view === 'week' ? monday(anchor) === monday(today) : anchor.slice(0, 7) === today.slice(0, 7);
-    $('cal-copy-btn').textContent = 'Copy week of ' + fmtD(menuWeek(), '%-d %b'); $('calendar').dataset.view = view;
-    wrap.replaceChildren(); paintClip(); paintUndo();
-    if (phone.matches) { CalToday.phone(ui(P)); return; }
-    CalToday.cards(ui(P));
-    const g = h('div', { class: 'cal-g ' + view });
-    ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].forEach((d, i) => g.appendChild(h('div', { class: 'cal-h', text: view === 'week' ? d + ' ' + fmtD(addDays(a, i), '%-d %b') : d })));
-    if (view === 'month') g.appendChild(h('div', { class: 'cal-h cal-hw', text: 'Week' }));
-    const curM = anchor.slice(0, 7);
-    for (let wk = a; wk <= z; wk = addDays(wk, 7)) { for (let i = 0; i < 7; i++) { const d = addDays(wk, i); g.appendChild(dayCell(d, P, view === 'month' && d.slice(0, 7) !== curM, d === today)); } if (view === 'month') g.appendChild(weekCell(wk, false)); }
-    wrap.appendChild(g); if (view === 'week') wrap.appendChild(weekCell(a, true));
-    if (S.wlBy.size) wrap.appendChild(h('div', { class: 'cal-wl-key', 'aria-hidden': 'true' }, h('span', { class: 'h', text: 'HRV (ms)' }), h('span', { class: 'r', text: 'Resting HR (bpm)' }), h('span', { class: 's', text: 'Hours asleep' })));
+    $('cal-today').hidden = ph || (view === 'week' ? monday(anchor) === monday(today) : anchor.slice(0, 7) === today.slice(0, 7));
+    $('cal-copy-btn').textContent = 'Copy ' + wkName; $('cal-week-btn').textContent = 'Plan ' + wkName; $('cal-del-btn').textContent = 'Delete planned, ' + wkName;
+    $('cal-copy-btn').disabled = !weekRows(mw).length; $('cal-del-btn').disabled = !plannedOnly(weekOf(mw)).length; $('calendar').dataset.view = view;
+    paintClip(); paintUndo(); CalToday.progress(c);
+    if (ph) { CalToday.phone(c); return; }
+    CalToday.wide(c);
+    const g = h('div', { class: 'cal-g ' + view }), curM = anchor.slice(0, 7);
+    if (view === 'month') ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].forEach(d => g.appendChild(h('div', { class: 'cal-h', text: d })));
+    for (let d = a; d <= z; d = addDays(d, 1)) g.appendChild(dayCell(d, c, view === 'month' && d.slice(0, 7) !== curM, d === today));
+    wrap.replaceChildren(...(view === 'week' ? CalToday.note(a, c) : []), g);
   }
   // What js/calendar-today.js (today cards and the phone views) needs from here.
-  const ui = P => ({ S, P, view, anchor, sel, clip, today: todayISO(), range: range(), matchDay: d => matchDay(d, P), select: d => { sel = d; if (view === 'week') anchor = d; renderCal(); }, pasteTo, runLine, otherLine, planMin, totals, parseSteps, stepText, autoTitle, openEditor, openRun, openOther, openWeek, openDay, plannedOnly, removePlans, copyWeek, weekRows });
+  const ui = P => ({ small: phone.matches, memo: new Map(), stepCalc, goWeek: d => { view = 'week'; go(d); const b = document.querySelector('.cal-box'); if (b) b.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, S, P, view, anchor, sel, clip, today: todayISO(), range: range(), matchDay: d => matchDay(d, P), select: d => { sel = anchor = d; renderCal(); }, pasteTo, runLine, otherLine, planMin, totals, parseSteps, stepText, autoTitle, openEditor, openRun, openOther, openWeek, openDay, plannedOnly, removePlans, copyWeek, weekRows });
+  const weekOf = mon => Array.from({ length: 7 }, (_, i) => addDays(mon, i));
   const weekRows = mon => { const out = []; for (let i = 0; i < 7; i++) (S.planBy.get(addDays(mon, i)) || []).forEach(p => out.push(p)); return out; };
   function copyWeek(mon) { const rows = weekRows(mon); if (!rows.length) return; clipNote = ''; clip = { kind: 'week', label: 'week of ' + fmtD(mon, '%-d %b') + ' (' + rows.length + ' workouts)', mon, rows }; renderCal(); }
-  // The week the menu's Copy week means: the one on screen, or in a month view this week if it shows, else the month's first.
-  const menuWeek = () => { const t = monday(todayISO()), { a, z } = range(); return view === 'week' ? a : t >= a && t <= z ? t : a; };
+  // The week the menu acts on: the one on screen. In a month view, the chosen day's week on a phone, else this week if it shows, else the month's first.
+  const menuWeek = () => { const t = monday(todayISO()), { a, z } = range(); return view === 'week' ? a : phone.matches ? monday(sel) : t >= a && t <= z ? t : a; };
   // Planned minutes: stored minutes for runs, else a "60 min" style figure in the title or notes.
   function planMin(p) { if (((p.kind || 'run') === 'run' || p.kind === 'lift') && +p.planned_min > 0) return +p.planned_min; const m = String((p.title || '') + ' ' + (p.notes || '')).match(/(\d+(?:\.\d+)?)\s*(?:min|mins|minutes)\b/i); return m ? +m[1] : 0; }
   // Pair each planned workout with what was recorded that day. Runs pair on miles (closest first, extra runs go to the
@@ -216,56 +216,25 @@
   // a completed activity copied becomes a planned version of it
   function planFromRun(r) { const mi = Math.round((+r.miles || 0) * 10) / 10; return cleanRow({ date: r.date, kind: 'run', title: (r.type && r.type !== 'E' ? r.type + ' run' : 'Easy run') + ' ' + mi + ' mi', notes: r.work ? 'Copied from ' + fmtD(r.date, '%-d %b') + ': ' + r.work : '', steps: [{ reps: 1, dist: mi, unit: 'mi', zone: 'E' }], planned_mi: mi, planned_min: Math.round((+r.miles || 0) * (+r.avg_pace_s || 540) / 60) }); }
   function planFromOther(a) { const L = sessionsFor(a.date)[0]; if (L) return cleanRow(L); return cleanRow({ date: a.date, kind: a.sport === 'training' ? 'lift' : 'other', title: a.activity, notes: '', steps: [], planned_min: Math.round((+a.duration_s || 0) / 60) }); }
-  function planChip(p, P, st) {
-    const steps = parseSteps(p.steps); const kind = p.kind || 'run'; const t = totals(steps, kind, P);
-    const z = kind === 'race' ? 'Race' : (kind === 'run' ? t.dom : kind === 'lift' ? 'Strength' : null);
-    const planTxt = t.mi > 0 ? n1(t.mi) + ' mi' : (planMin(p) ? planMin(p) + ' min' : '');
-    const LL = kind === 'lift' && window.RFLiftPlan ? window.RFLiftPlan.parseLift(p) : null; const exNames = LL ? LL.blocks.flatMap(b => b.items.map(i => window.RFLiftPlan.ex(i.ex).name)) : [];
-    const liftName = !p.title && exNames.length ? exNames.slice(0, 2).join(', ') + (exNames.length > 2 ? ' +' + (exNames.length - 2) : '') : '';
-    const chip = h('div', { class: 'cal-chip plan' + (kind === 'lift' ? ' lift' : '') + (st === 'missed' ? ' missed' : st === 'unsynced' ? ' unsynced' : st === 'logged' ? ' met' : ''), draggable: true, style: '--z:' + (z ? zc(z) : 'var(--color-fg-muted)'), title: 'Planned. Click to edit, drag to move, Alt-drag to copy.', onclick: e => { e.stopPropagation(); if (clip) { pasteTo(p.date); return; } openEditor(p); } },
-      h('div', { class: 'cal-ct' }, kind === 'lift' ? h('span', { class: 'cal-ltag', text: 'Lift' }) : null, h('b', { text: p.title || liftName || autoTitle({ kind, steps }, P) }), st === 'missed' ? h('span', { class: 'cal-pct missed', text: '0%' }) : st === 'logged' && liftPct(p) ? h('span', { class: 'cal-pct ' + pctCls(liftPct(p).pct), text: Math.round(liftPct(p).pct * 100) + '%' }) : null),
-      h('span', { class: 's' }, [st === 'missed' ? 'Missed' : st === 'unsynced' ? (kind === 'lift' ? 'Not logged yet' : 'Not synced yet') : st === 'logged' ? 'Logged' : 'Planned', planTxt || (exNames.length ? exNames.length + ' exercises' : '')].filter(Boolean).join(' · ')),
-      p.coros_plan ? h('span', { class: 'cal-badge', text: 'COROS plan' }) : p.coros_id ? h('span', { class: 'cal-badge' + (window.Coros && window.Coros.synced && !window.Coros.synced(p) ? ' pend' : ''), text: window.Coros && window.Coros.synced && !window.Coros.synced(p) ? 'Syncing' : 'On watch' }) : (window.Coros && ['run', 'race'].includes(kind) && p.date >= todayISO() && steps.length ? h('span', { class: 'cal-badge pend', text: 'Syncing' }) : null), cpBtn(p.title || 'workout', () => ({ kind: 'item', label: p.title || autoTitle({ kind, steps }, P), data: cleanRow(p) })), st !== 'logged' && deletable(p) ? trashBtn(p.title || 'workout', () => removePlans([p], p.title || autoTitle({ kind, steps }, P))) : null);
-    if (view === 'week') { steps.forEach(s => chip.appendChild(h('span', { class: 's w', text: stepText(s, P) }))); if (kind === 'lift' && LL) { if (st !== 'missed' && exNames.length) chip.appendChild(h('span', { class: 's w cal-exl', text: exNames.join(' · ') })); } else if (p.notes) chip.appendChild(h('span', { class: 's w', text: p.notes })); }
-    chip.addEventListener('dragstart', e => { e.dataTransfer.setData('text/plain', p.id); e.dataTransfer.effectAllowed = 'copyMove'; });
-    return chip;
+  // One workout in the desktop grid: icon, name, miles and how it stands. Built from a CalToday item, so the phone and the grid always agree.
+  function chip(x, d) {
+    const p = x.p, plan = p && ['open', 'missed', 'unsynced', 'logged'].includes(x.st), wk = view === 'week', done = x.st === 'done' || x.st === 'logged';
+    const open = e => { e.stopPropagation(); if (clip) { pasteTo(d); return; } x.open(); };
+    const mi = x.mi && !x.hasMi ? n1(x.mi).replace(/\.0$/, '') + ' mi' : '', len = mi || !wk ? mi : (x.kind === 'lift' || x.kind === 'other' ? (x.act ? otherLine(x.act).split(' · ')[0] : planMin(p) ? planMin(p) + ' min' : '') : '');
+    const state = done ? (wk ? x.tag : x.tag.replace(/^(Done|Logged) ?/, '')) : !wk ? '' : x.st === 'missed' ? 'Missed' : x.st === 'unsynced' ? x.tag : x.tag === 'Syncing' && wk ? 'Syncing' : '';
+    const el = h('div', { class: 'cal-it ' + x.st + (plan ? ' plan' : ''), role: 'button', tabindex: '0', draggable: !!plan, title: [x.st === 'missed' || x.st === 'unsynced' ? x.tag + '.' : '', x.tip, plan ? 'Click to edit, drag to move, Alt-drag to copy.' : ''].filter(Boolean).join(' '), onclick: open, onkeydown: e => { if (e.target === el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open(e); } } },
+      CalToday.badge(CalToday.kindOf(x), wk ? 19 : 14), h('b', { text: x.name }), len ? h('small', { text: len }) : null,
+      done || state ? h('span', { class: 'ct-tag ' + x.cls }, done ? CalToday.icon('check', 14) : null, state) : !wk && ['missed', 'unsynced'].includes(x.st) ? h('span', { class: 'ct-tag ' + x.cls, role: 'img', 'aria-label': x.tag }, CalToday.icon(x.st === 'missed' ? 'miss' : 'wait', 14)) : null,
+      cpBtn(x.title, () => ({ kind: 'item', label: x.title, data: p ? cleanRow(p) : x.run ? planFromRun(x.run) : planFromOther(x.act) })), plan && x.st !== 'logged' && deletable(p) ? trashBtn(x.title, () => removePlans([p], x.title)) : null);
+    if (plan) el.addEventListener('dragstart', e => { e.dataTransfer.setData('text/plain', p.id); e.dataTransfer.effectAllowed = 'copyMove'; });
+    return el;
   }
-  function mergedChip(m, P) {
-    const p = m.p; const pc = Math.round(m.pct * 100); const cls = pctCls(m.pct);
-    const title = p.title || autoTitle({ kind: p.kind || 'run', steps: parseSteps(p.steps) }, P);
-    let head, sub, z, onclick;
-    if (m.kind === 'run') {
-      const mi = m.acts.reduce((a, r) => a + (+r.miles || 0), 0); const main = m.acts.reduce((a, r) => (+r.miles > +a.miles ? r : a), m.acts[0]);
-      z = zc(main.type); head = main.type + ' · ' + n1(mi) + ' mi'; sub = runLine(main); onclick = () => openRun(main, m);
-    } else { const a = m.acts[0]; z = zc(m.kind === 'lift' ? 'Strength' : 'E'); head = a.activity; sub = otherLine(a); onclick = () => openOther(a, m); }
-    const chip = h('div', { class: 'cal-chip done merged' + (m.kind === 'lift' ? ' lift' : ''), style: '--z:' + z, title: title + '. ' + m.note, onclick: e => { e.stopPropagation(); if (clip) { pasteTo(p.date); return; } onclick(); } },
-      h('div', { class: 'cal-ct' }, m.kind === 'lift' ? h('span', { class: 'cal-ltag', text: 'Lift' }) : null, h('b', { text: m.kind === 'lift' ? title : head }), h('span', { class: 'cal-pct ' + cls, text: pc + '%' })),
-      sub ? h('span', { class: 's', text: sub }) : null,
-      h('span', { class: 's pl', text: title }), cpBtn(title, () => ({ kind: 'item', label: title, data: cleanRow(p) })));
-    if (view === 'week' && m.kind === 'run') m.acts.forEach(r => { if (r.work) chip.appendChild(h('span', { class: 's w', text: r.work })); });
-    return chip;
-  }
-  function dayCell(d, P, out, isToday) {
+  function dayCell(d, c, out, isToday) {
     const cell = h('div', { class: 'cal-day' + (out ? ' out' : '') + (isToday ? ' today' : ''), tabindex: '0', 'aria-label': fmtD(d, '%A %-d %B %Y') });
-    // HRV, resting HR and sleep sit in the date row, so days with and without them line up
-    const wr = S.wlBy && S.wlBy.get(d); let wl = null;
-    if (wr && (wr.hrv != null || wr.rhr != null || wr.sleep_min != null)) {
-      const parts = [];
-      if (wr.hrv != null) parts.push(h('span', { class: 'h', title: 'HRV ' + wr.hrv + ' ms' }, h('i', { text: 'HRV' }), String(wr.hrv)));
-      if (wr.rhr != null) parts.push(h('span', { class: 'r', title: 'Resting HR ' + wr.rhr + ' bpm' }, h('i', { text: 'RHR' }), String(wr.rhr)));
-      if (wr.sleep_min != null) parts.push(h('span', { class: 's', title: 'Asleep ' + Math.floor(wr.sleep_min / 60) + 'h ' + (wr.sleep_min % 60) + 'm' }, (wr.sleep_min / 60).toFixed(1) + 'h'));
-      wl = h('span', { class: 'cal-wl', 'aria-label': [wr.hrv != null ? 'HRV ' + wr.hrv : '', wr.rhr != null ? 'resting HR ' + wr.rhr : '', wr.sleep_min != null ? (wr.sleep_min / 60).toFixed(1) + ' hours asleep' : ''].filter(Boolean).join(', ') }, parts);
-    }
-    cell.appendChild(h('div', { class: 'cal-dh' }, h('span', { class: 'cal-dn', text: view === 'week' ? fmtD(d, '%a %-d %b') : (d.endsWith('-01') && innerWidth > 760 ? fmtD(d, '%-d %b') : String(+d.slice(8))) }), wl, h('button', { class: 'cal-add', type: 'button', text: '+', 'aria-label': 'Plan a workout on ' + fmtD(d), onclick: e => { e.stopPropagation(); if (clip) { pasteTo(d); return; } openEditor(null, d); } })));
-    const M = matchDay(d, P);
-    M.merged.forEach(m => cell.appendChild(mergedChip(m, P)));
-    M.runs.forEach(r => {
-      const chip = h('div', { class: 'cal-chip done', style: '--z:' + zc(r.type), title: r.work || '', onclick: e => { e.stopPropagation(); if (clip) return pasteTo(d); openRun(r); } }, h('b', { text: r.type + ' · ' + r.miles + ' mi' }), h('span', { class: 's', text: runLine(r) }), cpBtn(r.type + ' ' + r.miles + ' mi', () => ({ kind: 'item', label: r.type + ' · ' + r.miles + ' mi', data: planFromRun(r) })));
-      if (view === 'week' && r.work) chip.appendChild(h('span', { class: 's w', text: r.work }));
-      cell.appendChild(chip);
-    });
-    M.others.forEach(x => cell.appendChild(h('div', { class: 'cal-chip done' + (x.sport === 'training' ? ' lift' : ''), style: '--z:' + zc(x.sport === 'training' ? 'Strength' : 'E'), onclick: e => { e.stopPropagation(); if (clip) return pasteTo(d); openOther(x); } }, h('b', { text: x.activity }), h('span', { class: 's', text: otherLine(x) }), cpBtn(x.activity, () => ({ kind: 'item', label: x.activity, data: planFromOther(x) })))));
-    M.plans.forEach(o => cell.appendChild(planChip(o.p, P, o.st)));
+    const wr = S.wlBy.get(d) || {}, body = [wr.hrv != null ? 'HRV ' + wr.hrv + ' ms' : '', wr.rhr != null ? 'resting HR ' + wr.rhr + ' bpm' : '', wr.sleep_min != null ? 'asleep ' + Math.floor(wr.sleep_min / 60) + ' h ' + wr.sleep_min % 60 + ' min' : ''].filter(Boolean).join(', ');
+    cell.appendChild(h('div', { class: 'cal-dh', title: body || null }, view === 'week' ? h('span', { class: 'cal-dn' }, fmtD(d, '%a '), h('b', { text: String(+d.slice(8)) })) : h('span', { class: 'cal-dn', text: d.endsWith('-01') ? fmtD(d, '%-d %b') : String(+d.slice(8)) }), h('button', { class: 'cal-add', type: 'button', 'aria-label': 'Plan a workout on ' + fmtD(d), onclick: e => { e.stopPropagation(); if (clip) { pasteTo(d); return; } openEditor(null, d); } }, CalToday.icon('plus', 15))));
+    const its = CalToday.day(d, c).its;
+    if (its.length) its.forEach(x => cell.appendChild(chip(x, d))); else if (CalToday.rest(d, c)) cell.appendChild(h('div', { class: 'cal-it rest' }, CalToday.badge('rest', view === 'week' ? 19 : 14), h('b', { text: 'Rest' })));
     cell.addEventListener('click', () => { if (clip) { pasteTo(d); return; } openEditor(null, d); });
     cell.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target === cell) { if (clip) pasteTo(d); else openEditor(null, d); } });
     cell.addEventListener('dragover', e => { e.preventDefault(); e.dataTransfer.dropEffect = (e.altKey || e.ctrlKey || e.metaKey) ? 'copy' : 'move'; cell.classList.add('over'); });
@@ -279,31 +248,6 @@
     });
     return cell;
   }
-  function weekCell(mon, wide) {
-    const w = S.wk.get(mon) || {}; const m = S.wmeta.get(mon) || {};
-    const el = h('div', { class: 'cal-wk' + (wide ? ' wide' : '') });
-    const val = t => h('b', { text: t });
-    if (mon <= S.last) el.appendChild(h('div', null, 'Done ', val(n1(w.actual_mi)), ' mi'));
-    if (+w.planned_mi > 0) {
-      const today = todayISO(); let pd_ = 0, ad = 0; const P = paces();
-      for (let i = 0; i < 7; i++) { const d = addDays(mon, i); if (d > today) break; const pl = (S.planBy.get(d) || []).filter(p => ['run', 'race'].includes(p.kind || 'run')); if (!pl.length) continue; const ran = (S.runsBy.get(d) || []).reduce((a, r) => a + (+r.miles || 0), 0); if (d === today && !ran) continue; pd_ += pl.reduce((a, p) => a + totals(parseSteps(p.steps), p.kind || 'run', P).mi, 0); ad += ran; }
-      const pc = pd_ ? Math.round(ad / pd_ * 100) : null;
-      el.appendChild(h('div', null, 'Plan ', val(n1(w.planned_mi)), ' mi', pc != null ? h('span', { class: 'cal-pct ' + (pc >= 90 ? 'met' : pc > 0 ? 'partial' : 'missed'), text: ' · ' + pc + '% to date' }) : null));
-    }
-    if (w.target_mi != null) el.appendChild(h('div', null, 'Target ', val(String(w.target_mi)), ' mi'));
-    if (+w.lifts > 0) el.appendChild(h('div', null, 'Lifts ', val(String(w.lifts))));
-    if (w.tsb != null) el.appendChild(h('div', null, 'Fit ', val(n1(w.ctl)), ' · Form ', val(n1(w.tsb))));
-    if (m.focus) el.appendChild(h('div', { class: 'cal-wk-focus', text: m.focus }));
-    if (wide && m.notes) el.appendChild(h('div', { class: 'cal-wk-focus', text: m.notes }));
-    const wrows = weekRows(mon);
-    el.appendChild(h('div', { class: 'cal-wkb' }, h('button', { class: 'tb-btn', type: 'button', text: 'Plan week', onclick: e => { e.stopPropagation(); openWeek(mon); } }),
-      (() => { const dl = []; for (let i = 0; i < 7; i++) dl.push(addDays(mon, i)); const pl = plannedOnly(dl); return pl.length ? h('button', { class: 'cal-tr wk', type: 'button', title: 'Delete ' + pl.length + ' planned workout' + (pl.length > 1 ? 's' : '') + ' this week (logged and completed stay)', 'aria-label': 'Delete planned workouts in the week of ' + fmtD(mon), text: 'Delete week', onclick: e => { e.stopPropagation(); removePlans(plannedOnly(dl), 'week of ' + fmtD(mon, '%-d %b')); } }) : null; })(),
-      wrows.length ? h('button', { class: 'cal-cp wk', type: 'button', title: 'Copy this week (' + wrows.length + ' workouts)', 'aria-label': 'Copy the week of ' + fmtD(mon), text: 'Copy week', onclick: e => { e.stopPropagation(); copyWeek(mon); } }) : null));
-    if (clip && clip.kind === 'week') { el.classList.add('paste'); el.addEventListener('click', () => pasteTo(mon)); }
-    if (clip && clip.kind === 'week' && clip.mon === mon) el.classList.add('src');
-    return el;
-  }
-
   const modal = () => $('cal-modal'), sheet = () => $('cal-sheet');
   const warn = () => h('p', { class: 'rf-note cal-warn cal-unsaved', hidden: true, text: 'That wasn\'t saved. Check that you\'re signed in and try again.' });
   // Keyboard focus stays inside the open sheet, survives a redraw of the sheet, and goes back to where it was on closing.
@@ -566,6 +510,9 @@
   phone.addEventListener('change', () => setView(phone.matches ? 'week' : 'month'));
   document.querySelectorAll('[data-cal-plan]').forEach(b => b.addEventListener('click', () => openEditor(null, phone.matches ? sel : todayISO())));
   on('cal-copy-btn', 'click', () => copyWeek(menuWeek()));
+  on('cal-week-btn', 'click', () => openWeek(menuWeek()));
+  on('cal-del-btn', 'click', () => { const m = menuWeek(); removePlans(plannedOnly(weekOf(m)), 'week of ' + fmtD(m, '%-d %b')); });
+  window.addEventListener('griffin-season', () => renderCal()); // the season's block, races and green lights show on wide screens
   const more = $('cal-more'); document.addEventListener('click', e => { if (more.open && !(e.target.closest && e.target.closest('summary') && more.contains(e.target))) more.open = false; });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && more.open) { more.open = false; more.querySelector('summary').focus(); } });
   on('cal-paces-btn', 'click', () => openPaces());

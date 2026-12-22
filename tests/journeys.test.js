@@ -103,25 +103,36 @@ test('the import worker address matches the file', () => {
 journey('phone calendar: opens on today, and the month shows and opens every day', async open => {
   const { page } = await open(local()); const t = s => page.locator(s).innerText();
   assert.equal(await page.evaluate(() => scrollY), 0);
-  assert.match(await t('#ct-day'), /Today, Wed 18 Mar[\s\S]*Easy run, 5 mi/); assert.match(await t('#cal-top'), /Next, tomorrow[\s\S]*Pull day/);
-  await page.locator('.ct-strip button').nth(3).click(); assert.match(await t('#ct-day'), /Thu 19 Mar[\s\S]*Pull day/);
+  assert.match(await t('#ct-day'), /Today, Wed 18 Mar[\s\S]*Easy run, 5 mi/); assert.match(await t('#cal-grid'), /Tue\s*17[\s\S]*Wed\s*18\s*Easy run[\s\S]*Thu\s*19\s*Pull day/);
+  const day = d => page.locator(`.ct-strip [data-d="${d}"]`), x = d => day(d).evaluate(e => e.getBoundingClientRect().left);
+  await day(T.day(1)).click(); assert.match(await t('#ct-day'), /Thu 19 Mar[\s\S]*Pull day/);
+  // swipe back: older weeks appear, the row does not jump, and a day out of sight can be chosen
+  await page.locator('.ct-strip').evaluate(e => { e.scrollLeft = 0; }); await day(T.day(-60)).waitFor({ state: 'attached' }); await page.locator('.ct-strip').evaluate(e => { e.scrollLeft -= 500; }); await page.waitForTimeout(200);
+  const old = T.day(-35), was = await day(old).evaluate(e => { e.scrollIntoView({ inline: 'center', block: 'nearest' }); return e.getBoundingClientRect().left; }); await page.waitForTimeout(100); await day(old).click();
+  assert.match(await t('#ct-day'), /Done[\s\S]*Open the run/); assert.ok(Math.abs(await x(old) - was) < 2, 'the day selector jumped'); assert.match(await t('#cal-label'), / to /);
+  await page.getByRole('button', { name: 'Back to today' }).click(); assert.match(await t('#ct-day'), /Today/); assert.ok(await x(T.TODAY) >= 0 && await x(T.TODAY) < 390, 'today is out of sight'); await day(T.day(1)).click();
   await page.getByRole('button', { name: 'Month', exact: true }).click(); assert.equal(await page.locator('.ct-dc:not(.out)').count(), 31);
   await page.locator('.ct-dc', { hasText: /^17/ }).click(); assert.match(await t('#ct-day'), /Tue 17 Mar[\s\S]*Yesterday easy/); assert.doesNotMatch(await t('#calendar'), BAD);
-  await page.locator('#cal-next').click(); assert.equal(await t('#cal-label'), 'April 2026'); await page.locator('#cal-today').click(); assert.equal(await t('#cal-label'), 'March 2026');
+  await page.locator('#cal-next').click(); assert.equal(await t('#cal-label'), 'Apr 2026'); await page.getByRole('button', { name: 'Back to today' }).click(); assert.equal(await t('#cal-label'), 'Mar 2026');
 });
 journey('phone calendar: copy a week and paste it into another', async open => {
   const { page } = await open(local());
-  await page.getByRole('button', { name: 'Copy week', exact: true }).click(); await page.locator('#cal-next').click(); await page.locator('.ct-li').first().click();
+  await page.locator('#cal-more summary').click(); await page.locator('#cal-copy-btn').click(); await page.locator(`.ct-strip [data-d="${T.day(7)}"]`).click();
   await page.waitForFunction(() => dash.data('plan').data.length === 6);
 });
 journey('desktop calendar: today cards, the more menu, Coach, and focus kept in the editor', async open => {
   const { page } = await open(local({ desktop: true }));
-  assert.match(await page.locator('#cal-top').innerText(), /Today, Wed 18 Mar[\s\S]*Tomorrow[\s\S]*Pull day[\s\S]*This week/);
+  assert.match(await page.locator('#cal-date').innerText(), /Wednesday, 18 March/); assert.match(await page.locator('#cal-top').innerText(), /Today[\s\S]*Easy run, 5 mi[\s\S]*See the workout/); assert.match(await page.locator('#cal-low').innerText(), /Miles by week/);
+  const it = page.locator('.cal-it.plan', { hasText: 'Pull day' }), cell = n => page.locator('.cal-day').filter({ has: page.locator('.cal-dn', { hasText: new RegExp('^' + n + '$') }) });
+  assert.equal(await cell(19).locator('.kd.lift').count(), 1); await page.waitForTimeout(100); await it.dragTo(cell(20)); await page.waitForFunction(d => dash.data('plan').data.find(p => p.id === 'w2').date === d, T.day(2));
+  await page.locator('#cal-v-week').click(); assert.equal(await page.locator('.week .cal-day').count(), 7); assert.match(await page.locator('#cal-prog').innerText(), /of 9 mi/); assert.doesNotMatch(await page.locator('#calendar').innerText(), BAD);
+  await page.locator('#cal-more summary').click(); await page.locator('#cal-week-btn').click(); assert.match(await sheet(page), /16 Mar/); await page.keyboard.press('Escape');
+  await page.locator('.cal-it', { hasText: 'Pull day' }).hover(); await page.locator('.cal-it', { hasText: 'Pull day' }).locator('.cal-tr').click(); await page.waitForFunction(() => dash.data('plan').data.length === 2); await page.getByRole('button', { name: 'Undo' }).click(); await page.waitForFunction(() => dash.data('plan').data.length === 3);
   await page.locator('#cal-more summary').click(); await page.locator('#cal-paces-btn').click(); assert.match(await sheet(page), /Training paces/); await page.keyboard.press('Escape');
   const plan = page.locator('.cal-plan'); await plan.click();
   for (let i = 0; i < 60; i++) { await page.keyboard.press(i % 7 ? 'Tab' : 'Shift+Tab'); assert.ok(await page.evaluate(() => document.getElementById('cal-sheet').contains(document.activeElement)), 'focus left the editor'); }
   await page.keyboard.press('Escape'); assert.ok(await plan.evaluate(e => e === document.activeElement));
-  await page.locator('#co-btn').click(); assert.ok(await page.locator('#co').isVisible()); await page.locator('#co-x').click(); assert.ok(await page.locator('#co').isHidden());
+  await page.locator('#co-nav').click(); assert.ok(await page.locator('#co').isVisible()); await page.locator('#co-x').click(); assert.ok(await page.locator('#co').isHidden());
 });
 journey('first visit: watch, race and first week, then the calendar', async open => {
   const { page } = await open({}); const h2 = () => page.locator('#st-up h2').innerText(), ok = t => page.locator('#st-up').getByRole('button', { name: t, exact: true });
@@ -131,7 +142,7 @@ journey('first visit: watch, race and first week, then the calendar', async open
   await page.waitForFunction(() => document.querySelector('#st-up h2').textContent === 'Plan your first week'); assert.equal(await page.evaluate(() => GriffinStore.settings().races.length), 1);
   await page.reload(); await page.waitForFunction(() => (document.querySelector('#st-up h2') || {}).textContent === 'Plan your first week');
   await page.locator('.st-days button').nth(1).click(); await page.locator('.st-days button').nth(3).click(); await ok('Add to my calendar').click();
-  await page.waitForFunction(() => document.getElementById('st-up').hidden && dash.data('plan').data.length === 2); assert.match(await page.locator('#cal-top').innerText(), /Easy run, 3 mi/);
+  await page.waitForFunction(() => document.getElementById('st-up').hidden && dash.data('plan').data.length === 2); assert.match(await page.locator('#calendar').innerText(), /Easy run\s*3 mi/);
 });
 journey('settings: every page opens and goes back, and COROS is inside', async open => {
   const { page } = await open(local({ coros: {} })); const s = page.locator('.gf-sheet');
