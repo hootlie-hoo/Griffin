@@ -4,7 +4,7 @@
 // GriffinLocalAI.chat(messages, { onText, signal }) -> text · .context() -> data summary · .load(onProgress) · .status()
 (function () {
   const VENDOR = 'js/vendor/web-llm.js?v=0.2.89';
-  const WORKER = 'js/localai-worker.js?v=0.2.89';
+  const WORKER = 'js/localai-worker.js?v=0.2.89-2';
   const MODELS = [
     { key: 'qwen3-1.7b', base: 'Qwen3-1.7B', label: 'Qwen3 1.7B (recommended)', size: 'about 1 GB', vram: 2 },
     { key: 'qwen3-4b', base: 'Qwen3-4B', label: 'Qwen3 4B (better answers, computers with a good GPU)', size: 'about 2.3 GB', vram: 3.5 },
@@ -15,12 +15,13 @@
   const PHONE = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || !!(navigator.userAgentData && navigator.userAgentData.mobile) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   // Numbers tokenize densely: about 1.8 characters a token for the data summary, so budgets are set in characters with room to spare.
   const LIM = PHONE ? { ctx: 4096, chars: 3200, turns: 2, out: 350 } : { ctx: 8192, chars: 8000, turns: 6, out: 700 };
-  const CTX = LIM.ctx; // tokens: data summary + chat history + answer
   const PK = 'griffin-localai';
   const prefs = () => { try { return JSON.parse(localStorage.getItem(PK) || '{}'); } catch (e) { return {}; } };
   const setPrefs = p => { try { localStorage.setItem(PK, JSON.stringify({ ...prefs(), ...p })); } catch (e) {} };
   const MODELS_HERE = PHONE ? MODELS.filter(m => m.key === 'qwen3-0.6b') : MODELS;
   const model = () => MODELS_HERE.find(m => m.key === prefs().model) || MODELS_HERE[0];
+  // Once the graphics card has dropped a model mid-work, that model runs with a smaller window here (about 450 MB less memory).
+  const lim = () => !PHONE && prefs().small === model().key ? { ctx: 4096, chars: 3200, turns: 2, out: 500 } : LIM;
   // Crash guard: mark work in progress; if the page comes back with the mark still set, the tab was killed (out of memory).
   const BUSY_K = 'griffin-localai-busy';
   const mark = on => { try { on ? localStorage.setItem(BUSY_K, String(Date.now())) : localStorage.removeItem(BUSY_K); } catch (e) {} };
@@ -42,7 +43,7 @@
   const idFor = async m => { const s = await support(); return m.base + (s.f16 ? '-q4f16_1-MLC' : '-q4f32_1-MLC'); };
 
   // ---------- engine ----------
-  let W = null, engine = null, engineId = null, loading = null, busy = false;
+  let W = null, engine = null, engineId = null, stop = null, gone = null, loading = null, busy = false;
   const lib = async () => W || (W = await import(new URL(VENDOR, document.baseURI).href));
   async function cached(m) { const s = await support(); if (!s.ok) return false; try { const L = await lib(); return await L.hasModelInCache(await idFor(m || model()), L.prebuiltAppConfig); } catch (e) { return false; } }
   // Fill WebLLM's own cache from our copy of the model on GitHub (GriffinConfig.localai), for networks that block Hugging Face.
@@ -68,43 +69,57 @@
       done += f.size; if (onProgress) onProgress({ progress: done / total * 0.9, text: 'Downloading' });
     }
   }
-  async function load(onProgress) {
+  // The graphics card can drop the model at any time. WebLLM then answers every question with "Model not loaded", or not at all.
+  const LOST = 'GpuLost';
+  const isLost = e => !!e && (e.name === LOST || /ModelNotLoaded|DeviceLost|device (was|is) lost|disposed/i.test(String(e.message || e)));
+  const lostError = why => Object.assign(new Error('The graphics card stopped the model' + (why ? ' (' + String(why).slice(0, 200) + ')' : '') + '. Close other programs and tabs that use it, or pick Qwen3 0.6B in Settings > AI coach.'), { name: LOST });
+  async function start(onProgress) {
     const s = await support(); if (!s.ok) throw new Error(s.why);
-    const m = model(), id = await idFor(m);
-    if (engine && engineId === id) return engine;
+    const m = model(), ctx = lim().ctx, id = await idFor(m), key = id + ' ' + ctx;
+    if (engine && engineId === key) return engine;
     if (loading) return loading;
     loading = (async () => {
       const L = await lib();
-      if (engine) { try { await engine.unload(); } catch (e) {} engine = null; engineId = null; }
+      if (stop) stop();
       let from = 0;
       if (!await cached(m)) { try { await fill(L, id, onProgress); from = 0.9; } catch (e) { console.warn('model copy on GitHub', e); } } // WebLLM then tries Hugging Face for what is missing
       const worker = new Worker(new URL(WORKER, document.baseURI), { type: 'module' });
+      let fail; const over = new Promise((_, no) => { fail = no; }); over.catch(() => {});
+      const end = why => { worker.terminate(); if (stop === end) { stop = gone = engine = engineId = null; } fail(lostError(why)); };
+      stop = end; gone = over;
+      worker.addEventListener('message', e => { if (!e.data || e.data.kind !== 'griffin-gpu-lost') return; e.stopImmediatePropagation(); console.warn('on-device model lost', e.data.content); end(e.data.content); });
       mark(true);
       try {
-        engine = await L.CreateWebWorkerMLCEngine(worker, id, { initProgressCallback: p => onProgress && onProgress({ ...p, progress: from + (p.progress || 0) * (1 - from) }) }, { context_window_size: CTX });
-        mark(false); setPrefs({ crashed: 0 });
-      } catch (e) {
-        mark(false); worker.terminate();
-        throw e;
-      }
-      engineId = id; setPrefs({ ready: true }); return engine;
+        const up = await Promise.race([over, L.CreateWebWorkerMLCEngine(worker, id, { initProgressCallback: p => onProgress && onProgress({ ...p, progress: from + (p.progress || 0) * (1 - from) }) }, { context_window_size: ctx })]);
+        engine = up; engineId = key; setPrefs({ crashed: 0, ready: true }); return up;
+      } catch (e) { end(); throw e; } finally { mark(false); }
     })();
     try { return await loading; } finally { loading = null; }
   }
+  // Run something on the model; if the graphics card drops it on the way, load it again with less memory and try once more.
+  async function again(fn) {
+    try { return await fn(); } catch (e) {
+      if (!isLost(e)) throw e;
+      if (stop) stop(); setPrefs({ small: model().key });
+      try { return await fn(); } catch (x) { if (stop && isLost(x)) stop(); throw isLost(x) && x.name !== LOST ? lostError() : x; }
+    }
+  }
+  const load = onProgress => again(() => start(onProgress));
   async function remove() {
-    const L = await lib(); if (engine) { try { await engine.unload(); } catch (e) {} engine = null; engineId = null; }
+    const L = await lib(); if (stop) stop();
     for (const m of MODELS) for (const q of ['-q4f16_1-MLC', '-q4f32_1-MLC']) { try { await L.deleteModelAllInfoInCache(m.base + q, L.prebuiltAppConfig); } catch (e) {} }
     setPrefs({ ready: false });
   }
   const stripThink = t => String(t || '').replace(/<think>[\s\S]*?(<\/think>|$)/g, '').trim();
   async function chat(messages, o = {}) {
     if (busy) throw new Error('Still answering the last question.');
-    const e = await load(o.onProgress); busy = true; mark(true);
+    const e = await start(o.onProgress), over = gone; busy = true; mark(true);
     try {
-      const stream = await e.chat.completions.create({ messages, stream: true, temperature: 0.3, top_p: 0.9, max_tokens: LIM.out, extra_body: { enable_thinking: false } });
-      let out = '';
-      for await (const ch of stream) {
-        if (o.signal && o.signal.aborted) { try { e.interruptGenerate(); } catch (x) {} break; }
+      const stream = await Promise.race([over, e.chat.completions.create({ messages, stream: true, temperature: 0.3, top_p: 0.9, max_tokens: lim().out, extra_body: { enable_thinking: false } })]);
+      const it = stream[Symbol.asyncIterator](); let out = '';
+      for (;;) {
+        const { done, value: ch } = await Promise.race([over, it.next()]); if (done) break;
+        if (o.signal && o.signal.aborted) { try { e.interruptGenerate(); it.return().catch(() => {}); } catch (x) {} break; }
         out += (ch.choices[0] && ch.choices[0].delta && ch.choices[0].delta.content) || '';
         if (o.onText) o.onText(stripThink(out));
       }
@@ -158,7 +173,7 @@
     const coachNotes = (() => { try { const s = window.GriffinStore && GriffinStore.settings(); return s ? [s.coach_notes, s.lift_notes].filter(Boolean).join('\n') : ''; } catch (e) { return ''; } })();
     if (coachNotes) parts.push('## Athlete notes\n' + String(coachNotes).slice(0, 800));
     let txt = parts.filter(Boolean).join('\n\n');
-    const cap = maxChars || LIM.chars; if (txt.length > cap) txt = txt.slice(0, cap) + '\n…'; // ~4.4k tokens on computers, ~1.8k on phones
+    const cap = maxChars || lim().chars; if (txt.length > cap) txt = txt.slice(0, cap) + '\n…'; // ~4.4k tokens on computers, ~1.8k on phones
     return txt;
   }
   const SYSTEM = 'You are Griffin Coach, an experienced running and strength coach inside the Griffin training app. ' +
@@ -168,19 +183,19 @@
     'You are not a doctor; for pain or illness, advise seeing one.';
   function messages(question, history, scale) {
     const k = scale || 1;
-    const h = k < 1 ? [] : (history || []).slice(-LIM.turns).map(m => ({ role: m.role === 'u' ? 'user' : 'assistant', content: String(m.text || '').slice(0, 600) })).filter(m => m.content);
-    return [{ role: 'system', content: SYSTEM + '\n\n# Athlete data\n' + context(Math.round(LIM.chars * k)) }, ...h, { role: 'user', content: String(question).slice(0, 1500) }];
+    const h = k < 1 ? [] : (history || []).slice(-lim().turns).map(m => ({ role: m.role === 'u' ? 'user' : 'assistant', content: String(m.text || '').slice(0, 600) })).filter(m => m.content);
+    return [{ role: 'system', content: SYSTEM + '\n\n# Athlete data\n' + context(Math.round(lim().chars * k)) }, ...h, { role: 'user', content: String(question).slice(0, 1500) }];
   }
   // Ask with the data; if the prompt still overflows the context window, retry with less data and no history.
   async function ask(question, history, o) {
     for (const k of [1, 0.5, 0.25]) {
-      try { return await chat(messages(question, history, k), o); }
+      try { return await again(() => chat(messages(question, history, k), o)); }
       catch (e) { if (k === 0.25 || !/ContextWindowSize|exceed context window/i.test(String(e && (e.name + ' ' + e.message) || e))) throw e; }
     }
   }
 
   window.GriffinLocalAI = {
-    MODELS: MODELS_HERE, PHONE, model, crashed: () => +prefs().crashed || 0, prefs, setPrefs, support, cached, load, remove, chat, ask, context, messages,
+    MODELS: MODELS_HERE, PHONE, model, lim, crashed: () => +prefs().crashed || 0, prefs, setPrefs, support, cached, load, remove, chat, ask, context, messages,
     on: () => !!prefs().on, loaded: () => !!engine, busy: () => busy || !!loading, _fill: fill // for the tests
   };
 })();
