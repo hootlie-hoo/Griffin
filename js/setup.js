@@ -4,8 +4,9 @@
   const S = () => GriffinStore.settings();
   const tz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { return 'UTC'; } };
   let worker = null, tab = 'data';
-  const wk = () => worker || (worker = new Worker('js/import-worker.js?v=1796901200'));
-  function run(msg, onProgress) {
+  const wk = () => worker || (worker = new Worker(GriffinStore.WORKER));
+  async function run(msg, onProgress) {
+    try { await GriffinStore.freshen(['runs', 'reps', 'daily', 'races', 'activities']); } catch (e) { throw new Error('Griffin could not reach your account. Check your connection and try again'); }
     return new Promise((res, rej) => { const w = wk(); w.onmessage = e => { const m = e.data; if (m.type === 'progress') onProgress && onProgress(m); else if (m.type === 'done') { syncUp().finally(() => { window.dispatchEvent(new Event('griffin-data')); res(m.result); }); } else if (m.type === 'error') rej(new Error(m.message)); }; w.postMessage(msg); });
   }
   const rebuild = () => run({ type: 'build', settings: S() });
@@ -94,7 +95,7 @@
     const time = h('input', { type: 'text', placeholder: '1:27:13' });
     const fm = h('input', { type: 'checkbox', checked: true }), goal = h('input', { type: 'checkbox' });
     const msg = note('');
-    const save = async races => { GriffinStore.saveSettings({ races }); msg.textContent = 'Rebuilding…'; await rebuild(); render(); };
+    const save = async races => { GriffinStore.saveSettings({ races }); msg.textContent = 'Rebuilding…'; try { await rebuild(); render(); } catch (e) { msg.textContent = 'Races saved, but the rebuild stopped: ' + (e.message || e) + '.'; } };
     return h('div', { class: 'gf-pane' },
       note('Races calibrate everything: paces, run types (easy, threshold, intervals) and VDOT over time. Tick "all-out" for real efforts; goal races get a build-block breakdown.'),
       h('div', { class: 'gf-grid' }, field('Date', date), field('Name', nm), field('Distance (mi)', h('div', { class: 'gf-row' }, pre, dist)), field('Time', time, 'h:mm:ss or mm:ss')),

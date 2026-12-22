@@ -39,6 +39,12 @@
 
   // ---- cloud mode (js/cloud.js): same API, backed by the signed-in user's Firestore space ----
   const G = {
+    // One address for the import worker. The tag is the first 10 characters of the file's SHA-256, so it changes exactly when
+    // the worker does: sha256sum js/import-worker.js | cut -c1-10
+    WORKER: 'js/import-worker.js?v=1de659d6fd',
+    // Before changing a whole dataset: take the account's copy if another device saved a newer one. True when something came down.
+    freshen: names => G.cloud && window.GriffinCloud ? window.GriffinCloud.freshen(G.uid, names) : Promise.resolve(false),
+    current: names => G.cloud && window.GriffinCloud ? window.GriffinCloud.current(G.uid, names) : Promise.resolve(true),
     get, del, clear, settings, db, uid: 'local', cloud: false,
     idbGet: get, idbSet: set, localSettings: settings, localPlan: () => all(),
     set: async (k, v) => { await set(k, v); if (G.cloud && k.startsWith('ds:') && window.GriffinCloud) { try { await window.GriffinCloud.putDs(G.uid, k.slice(3), v); } catch (e) { console.error('cloud save', e); } } },
