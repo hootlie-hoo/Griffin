@@ -362,7 +362,7 @@
     const next = h('div', { class: 'ss-next' },
       card('This week', n1(done) + (wr && wr.plan ? ' of ' + wr.plan : '') + ' mi', E.curB.title + (sm && sm.wkNo ? ', week ' + sm.wkNo + ' of ' + sm.weeks : '') + (pw ? '. Plan: ' + [pw.q1, pw.q2, pw.long].filter(Boolean).map(t => t.replace(/★/g, '').trim()).join(' · ') : '')),
       nextQ ? card('Next quality', nextQ.title || 'Workout', fmtDay(nextQ.date) + ', ' + dAway(nextQ.date) + (+nextQ.planned_mi ? ' · ' + n1(+nextQ.planned_mi) + ' mi' : '')) : pw && pw.q1 ? card('Next quality', pw.q1.replace(/★/g, '').trim(), 'This week, from the plan') : null,
-      nextGl ? card('Next green light', nextGl.block.gl.session || 'Benchmark', 'Week of ' + fmt(nextGl.win[0]) + ' (' + dAway(nextGl.win[0]) + '). Pass: ' + (nextGl.block.gl.pass || '—')) : null,
+      nextGl ? card('Next green light', nextGl.block.gl.session || 'Benchmark', 'Week of ' + fmt(nextGl.win[0]) + ' (' + (nextGl.win[0] <= td ? 'this week' : dAway(nextGl.win[0])) + '). Pass: ' + (nextGl.block.gl.pass || '—')) : null,
       nextRace ? card('Next race', nextRace.name || nextRace.short, fmt(nextRace.date) + ', ' + dAway(nextRace.date) + (nextRace.target ? '. Target ' + nextRace.target : '')) : null);
     return h('div', { class: 'ss-today' }, h('h2', { text: 'Paces in use' }), paceTiles(E), h('h2', { text: 'This week' }), h('div', { class: 'ss-week' }, days), addBtn, next);
   }

@@ -511,8 +511,12 @@
       GriffinStore.saveSettings({ bw_log: log.slice(-730) });
     } catch (e) { console.warn('coros weight', e); }
   }
+  // The day of this device's last successful check, so the calendar can tell "not synced yet" from "missed".
+  const okKey = () => 'griffin-coros-ok' + uidKey().slice(13);
+  const checked = () => { try { return localStorage.getItem(okKey()) || ''; } catch (e) { return ''; } };
   async function refreshAll() {
-    const r = await refresh(); let s = { ok: true, message: '' }; try { s = await pullSchedule(); } catch (e) { console.warn('coros schedule', e); }
+    const r = await refresh(); if (r.ok && checked() !== P().todayISO()) { try { localStorage.setItem(okKey(), P().todayISO()); } catch (e) {} window.dispatchEvent(new Event('griffin-data')); }
+    let s = { ok: true, message: '' }; try { s = await pullSchedule(); } catch (e) { console.warn('coros schedule', e); }
     await pullWeight();
     return { ok: r.ok && s.ok, message: [r.message, s.message].filter(Boolean).join(' ') };
   }
@@ -584,5 +588,5 @@
     if (!back) await adopt();
     paintHeader(); if (back) { flash('COROS connected. Checking for new activities…'); const r = await refreshAll(); flash(r.message); window.dispatchEvent(new Event('rf-tab')); }
   })();
-  window.GriffinCoros = { connect, call, refresh: refreshAll, pullSchedule, push, parseRecords, parseSchedule, stepsFrom, text: txt, connected: () => !!load() };
+  window.GriffinCoros = { connect, call, refresh: refreshAll, pullSchedule, push, parseRecords, parseSchedule, stepsFrom, text: txt, connected: () => !!load(), checked };
 })();

@@ -157,7 +157,7 @@
     const r = await state.user.reauthenticateWithPopup(p); const c = r && (r.credential || firebase.auth.GoogleAuthProvider.credentialFromResult && firebase.auth.GoogleAuthProvider.credentialFromResult(r)); return c && c.accessToken;
   }
 
-  window.GriffinCloud = { ready, state, signIn, signOut, deleteAccount, localOnly, putDs, driveToken, enabled: () => state.enabled };
+  window.GriffinCloud = { ready, state, signIn, signOut, deleteAccount, localOnly, putDs, driveToken, enabled: () => state.enabled, localMode: LOCAL };
 
   // ---- header + sign-in gate ----
   ready.then(user => {
