@@ -1,5 +1,5 @@
 // On-device AI for the Coach. A small open-weight model (Qwen3, Apache-2.0) runs in this browser through WebLLM on WebGPU,
-// inside a Web Worker so the page stays responsive. No key, no server: the weights download once, from our copy on GitHub or from Hugging Face,
+// inside a Web Worker so the page stays responsive. No key, no server: the weights download once from Hugging Face
 // and stay in the browser's cache. The athlete's data never leaves the device; it is summarized into the prompt here.
 // GriffinLocalAI.chat(messages, { onText, signal }) -> text · .context() -> data summary · .load(onProgress) · .status()
 (function () {
@@ -45,29 +45,6 @@
   let W = null, engine = null, engineId = null, loading = null, busy = false;
   const lib = async () => W || (W = await import(new URL(VENDOR, document.baseURI).href));
   async function cached(m) { const s = await support(); if (!s.ok) return false; try { const L = await lib(); return await L.hasModelInCache(await idFor(m || model()), L.prebuiltAppConfig); } catch (e) { return false; } }
-  // Fill WebLLM's own cache from our copy of the model on GitHub (GriffinConfig.localai), for networks that block Hugging Face.
-  // Files are stored under their Hugging Face addresses, so WebLLM finds them as if it had downloaded them itself; anything
-  // missing it still fetches from Hugging Face. Every file is checked against the copy's manifest. A stopped download carries on
-  // where it left off.
-  const COPY = (window.GriffinConfig || {}).localai || {};
-  async function fill(L, id, onProgress) {
-    if (!COPY.copy || !(COPY.models || []).includes(id)) return;
-    const home = L.prebuiltAppConfig.model_list.find(m => m.model_id === id).model + '/resolve/main/', from = COPY.copy + id + '/';
-    const get = async u => { for (let i = 0; ; i++) { try { const r = await fetch(u); if (!r.ok) throw new Error(r.status + ' for ' + u); return r; } catch (e) { if (i >= 2) throw e; await new Promise(r => setTimeout(r, 1500 * (i + 1))); } } };
-    const all = (await (await get(from + 'manifest.json')).json()).files.filter(f => /^(params_shard_\d+\.bin|tensor-cache\.json|tokenizer\.json|mlc-chat-config\.json)$/.test(f.name));
-    const total = all.reduce((a, f) => a + f.size, 0); let done = 0;
-    for (const f of all) {
-      const c = await caches.open(f.name === 'mlc-chat-config.json' ? 'webllm/config' : 'webllm/model');
-      if (!await c.match(home + f.name)) {
-        const parts = []; for (const p of f.parts) parts.push(await (await get(from + p)).arrayBuffer());
-        const buf = parts.length === 1 ? parts[0] : await new Blob(parts).arrayBuffer();
-        const sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', buf))].map(b => b.toString(16).padStart(2, '0')).join('');
-        if (sha !== f.sha256) throw new Error(f.name + ' did not arrive intact');
-        await c.put(home + f.name, new Response(buf, { headers: { 'Content-Type': /json$/.test(f.name) ? 'application/json' : 'application/octet-stream', 'Content-Length': String(f.size) } }));
-      }
-      done += f.size; if (onProgress) onProgress({ progress: done / total * 0.9, text: 'Downloading' });
-    }
-  }
   async function load(onProgress) {
     const s = await support(); if (!s.ok) throw new Error(s.why);
     const m = model(), id = await idFor(m);
@@ -76,12 +53,10 @@
     loading = (async () => {
       const L = await lib();
       if (engine) { try { await engine.unload(); } catch (e) {} engine = null; engineId = null; }
-      let from = 0;
-      if (!await cached(m)) { try { await fill(L, id, onProgress); from = 0.9; } catch (e) { console.warn('model copy on GitHub', e); } } // WebLLM then tries Hugging Face for what is missing
       const worker = new Worker(new URL(WORKER, document.baseURI), { type: 'module' });
       mark(true);
       try {
-        engine = await L.CreateWebWorkerMLCEngine(worker, id, { initProgressCallback: p => onProgress && onProgress({ ...p, progress: from + (p.progress || 0) * (1 - from) }) }, { context_window_size: CTX });
+        engine = await L.CreateWebWorkerMLCEngine(worker, id, { initProgressCallback: p => onProgress && onProgress(p) }, { context_window_size: CTX });
         mark(false); setPrefs({ crashed: 0 });
       } catch (e) {
         mark(false); worker.terminate();
@@ -181,6 +156,6 @@
 
   window.GriffinLocalAI = {
     MODELS: MODELS_HERE, PHONE, model, crashed: () => +prefs().crashed || 0, prefs, setPrefs, support, cached, load, remove, chat, ask, context, messages,
-    on: () => !!prefs().on, loaded: () => !!engine, busy: () => busy || !!loading, _fill: fill // for the tests
+    on: () => !!prefs().on, loaded: () => !!engine, busy: () => busy || !!loading
   };
 })();
