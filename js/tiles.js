@@ -123,7 +123,7 @@
     document.querySelectorAll('.tl-edit[data-tiles="' + g + '"]').forEach(b => { b.textContent = edit ? 'Done' : 'Customize'; b.setAttribute('aria-pressed', String(edit)); });
   }
   document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('.tl-edit'); if (!b) return; const g = b.dataset.tiles; editing[g] = !editing[g]; render(g); });
-  const all = () => Object.keys(BOX).forEach(render);
+  const all = () => Object.keys(BOX).filter(g => RF.seen(BOX[g])).forEach(render);
   if (window.dash) dash.onData(all);
   window.addEventListener('rf-tab', all); window.addEventListener('griffin-settings', all);
   window.GriffinTiles = { render, all, REG, DEF, ctx };

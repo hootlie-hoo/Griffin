@@ -31,7 +31,9 @@
   const monday = s => { const t = Date.parse(s + 'T00:00:00Z'); return isoT(t - ((new Date(t).getUTCDay() + 6) % 7) * D8); };
   // one-line notice at the bottom of the screen (used when a save fails so it never goes unnoticed)
   let toastT = null; const toast = t => { let el = document.getElementById('rf-toast'); if (!el) { el = h('div', { id: 'rf-toast', class: 'rf-toast', role: 'status', 'aria-live': 'polite' }); document.body.appendChild(el); } el.textContent = t; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, 5000); };
-  window.RF = { toast, today, addDays, monday, fp, pd, cleanAxis, grid, measure, fail, tipFor, showTip, esc, legend, h, fmtD, hms, zc, pill };
+  // False for an element in a tab that is not open. Those are skipped on data changes and draw when their tab opens (rf-tab).
+  const seen = id => { const el = document.getElementById(id); return !!el && !el.closest('.rf-pane[hidden]'); };
+  window.RF = { seen, toast, today, addDays, monday, fp, pd, cleanAxis, grid, measure, fail, tipFor, showTip, esc, legend, h, fmtD, hms, zc, pill };
 
   // Nav: tabs Calendar | Trends | Wellness, plus Nutrition when GriffinConfig.features.nutrition is on. Planning starts from a calendar day. Every other screen opens as a sheet over the current tab.
   const NUTRI = !!(window.GriffinConfig && GriffinConfig.features && GriffinConfig.features.nutrition);
@@ -162,3 +164,6 @@
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
   setTimeout(check, 4000);
 })();
+
+// Offline use: sw.js keeps Griffin's own files on the device.
+if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(e => console.warn('offline copy', e)));

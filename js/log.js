@@ -17,6 +17,7 @@
   }
   const keep = r => { if (kind === 'runs') return r.run; if (kind === 'quality') return ['M', 'T', 'I', 'R'].includes(r.type); if (kind === 'easy') return r.type === 'E'; if (kind === 'long') return r.miles >= 10 && r.run; if (kind === 'race') return r.type === 'Race'; if (kind === 'strength') return r.type === 'Strength'; if (kind === 'other') return r.other && r.type !== 'Strength'; return true; };
   function render() {
+    if (!RF.seen('log')) return;
     const tb = document.querySelector('#lg-table tbody'); const wrap = $('lg-wrap');
     const R = dash.data('runs'), A = dash.data('activities');
     if (R.status === 'error' || A.status === 'error') { fail(wrap); return; }

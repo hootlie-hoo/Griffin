@@ -12,8 +12,14 @@
   const LEGAL = (window.GriffinConfig || {}).legal || {};
   const TERMS_V = LEGAL.version || '1';
   const PENDING = 'griffin-terms-pending'; // set when the box is ticked on the sign-in card, written to the account after sign-in
-  const state = { enabled: !!(cfg && cfg.apiKey), user: null, fs: null, auth: null, needsTerms: false, stage: 'files' };
+  const state = { enabled: !!(cfg && cfg.apiKey), user: null, fs: null, auth: null, needsTerms: false, stage: 'files', offline: false, persist: false, changed: false };
   const consentRef = uid => state.fs.doc('data/users/' + uid + '/prefs_consent');
+  // Which account's copy this browser holds, once that account has accepted the current terms here. js/dash.js shows that copy
+  // straight away, before sign-in answers, and offline use opens from it.
+  const KNOWN = 'griffin-terms-ok', OPEN_OFFLINE = 'griffin-open-offline', PULLED = 'griffin-last-copy';
+  const device = () => { if (!state.enabled || LOCAL()) return null; const uid = localStorage.getItem('griffin-owner'); return uid && localStorage.getItem(KNOWN) === uid + ':' + TERMS_V && localStorage.getItem(PULLED) ? uid : null; };
+  const openOffline = () => { sessionStorage.setItem(OPEN_OFFLINE, '1'); location.reload(); };
+  const askedOffline = !!sessionStorage.getItem(OPEN_OFFLINE);
   async function recordConsent(uid) {
     await consentRef(uid).set({ version: TERMS_V, at: new Date().toISOString(), terms: true, privacy: true, health: true, age: true });
     sessionStorage.removeItem(PENDING);
@@ -31,46 +37,85 @@
       firebase.initializeApp(cfg);
       state.auth = firebase.auth(); state.fs = firebase.firestore();
       stampWrites();
-      try { await state.fs.enablePersistence({ synchronizeTabs: true }); } catch (e) { /* private mode or another tab: online only */ }
+      try { await state.fs.enablePersistence({ synchronizeTabs: true }); state.persist = true; } catch (e) { /* private mode or another tab: online only */ }
       try { await state.auth.getRedirectResult(); } catch (e) { console.warn(e); }
       const user = await new Promise(res => { const off = state.auth.onAuthStateChanged(u => { off(); res(u); }); });
       if (!user) return null;
       state.user = user; state.stage = 'data';
       // Terms first: nothing is read from or written to the account's data until the current version is accepted.
       if (sessionStorage.getItem(PENDING) === TERMS_V) await recordConsent(user.uid);
-      const c = await consentRef(user.uid).get();
-      if (!c.exists || (c.data() || {}).version !== TERMS_V) { state.needsTerms = true; return null; }
+      const known = device() === user.uid;
+      // No connection, or the person chose the copy on this device: open it now and send changes later.
+      if (known && (navigator.onLine === false || askedOffline)) { state.offline = true; GriffinStore.useCloud(state.fs, user.uid); return user; }
+      if (!await accepted(user.uid, known)) { state.needsTerms = true; return null; }
       GriffinStore.useCloud(state.fs, user.uid);
       await pull(user.uid);
       return user;
     } catch (e) { console.error('Griffin cloud', e); state.error = String(e.message || e); return null; }
   })();
 
+  // `live`: ask the server and fail when it can't be reached, instead of answering from Firestore's own offline cache.
+  async function accepted(uid, live) {
+    const c = await (live ? consentRef(uid).get({ source: 'server' }) : consentRef(uid).get());
+    const ok = c.exists && (c.data() || {}).version === TERMS_V;
+    if (ok) localStorage.setItem(KNOWN, uid + ':' + TERMS_V); else localStorage.removeItem(KNOWN);
+    return ok;
+  }
+  // Working offline: Firestore holds the changes and sends them itself. Once the account answers, bring its data down too.
+  let trying = false;
+  async function comeBack() {
+    if (!state.offline || trying || navigator.onLine === false) return; trying = true;
+    try {
+      if (!await accepted(state.user.uid, true)) { sessionStorage.removeItem(OPEN_OFFLINE); location.reload(); return; }
+      state.changed = false; await pull(state.user.uid); state.offline = false; sessionStorage.removeItem(OPEN_OFFLINE);
+      if (state.changed) { window.dispatchEvent(new Event('griffin-data')); window.dispatchEvent(new Event('griffin-settings')); }
+      window.dispatchEvent(new Event('griffin-online'));
+    } catch (e) { console.warn('still offline', e); } finally { trying = false; }
+  }
+  window.addEventListener('online', comeBack); setInterval(comeBack, 60000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') comeBack(); });
+
   // ---- read budget: synced collections carry _u (server time of the last change) and deletes leave a tombstone (_del),
   // so js/dash.js can ask Firestore only for what changed since this browser last looked (see syncColl there). ----
   const SYNCED = ['plan/workouts', 'plan/weeks', 'lift/templates', 'run/favorites', 'nutrition/days', 'nutrition/foods'];
   let rawDeletes = false; // true only while deleting the account: real deletes, no tombstones
   const syncedColl = path => { const m = /^data\/users\/[^/]+\/(.+)\/[^/]+$/.exec(path || ''); return m && SYNCED.includes(m[1]) ? m[1] : null; };
+  // Firestore answers a write only once the server has it, which offline means never. So when there is no connection (or no
+  // answer in 5 seconds) a small write counts as saved once it is in this browser's own queue; Firestore sends it later, also
+  // after a restart. Datasets and the terms record always wait for the server. Without that queue (a private window) it fails.
+  const pause = t => new Promise(r => setTimeout(r, t));
+  function sent(p, refs) {
+    if (rawDeletes || !refs.length || refs.some(r => /\/(ds_[^/]*|prefs_consent)$/.test(r.path))) return p;
+    let queued = false;
+    p.catch(e => { console.error('write', e); if (queued && window.RF && RF.toast) RF.toast('A change you made offline was not accepted by your account: ' + String(e.code || e.message || e)); });
+    const queue = pause(state.offline || navigator.onLine === false ? 0 : 5000).then(async () => {
+      if (!state.persist) throw new Error('No connection, and this browser can\'t hold changes until there is one');
+      try { await refs[0].get({ source: 'cache' }); } catch (e) { /* a deleted document is not in the cache */ } queued = true; // answered after the write is queued
+    });
+    return Promise.race([p, queue]);
+  }
   function stampWrites() {
     const F = firebase.firestore, FV = F.FieldValue;
     const tell = (ref, op, data) => window.dispatchEvent(new CustomEvent('griffin-write', { detail: { coll: syncedColl(ref.path), id: ref.id, op, data } }));
     [[F.DocumentReference.prototype, false], [F.WriteBatch.prototype, true]].forEach(([P, isB]) => {
       const oSet = P.set, oUpd = P.update, oDel = P.delete;
+      const run = (fn, self, ref, a) => { if (isB) { (self._refs = self._refs || []).push(ref); return fn.apply(self, a); } return sent(fn.apply(self, a), [ref]); };
       const args = (self, a) => isB ? { ref: a[0], i: 1 } : { ref: self, i: 0 };
       P.set = function (...a) {
-        const { ref, i } = args(this, a); if (!syncedColl(ref.path)) return oSet.apply(this, a);
+        const { ref, i } = args(this, a); if (!syncedColl(ref.path)) return run(oSet, this, ref, a);
         const merge = !!(a[i + 1] && a[i + 1].merge); tell(ref, merge ? 'merge' : 'set', a[i]);
-        a[i] = { ...a[i], _u: FV.serverTimestamp(), ...(merge ? { _del: FV.delete() } : {}) }; return oSet.apply(this, a);
+        a[i] = { ...a[i], _u: FV.serverTimestamp(), ...(merge ? { _del: FV.delete() } : {}) }; return run(oSet, this, ref, a);
       };
       P.update = function (...a) {
-        const { ref, i } = args(this, a); if (!syncedColl(ref.path) || !a[i] || typeof a[i] !== 'object') return oUpd.apply(this, a);
-        tell(ref, 'merge', a[i]); a[i] = { ...a[i], _u: FV.serverTimestamp() }; return oUpd.apply(this, a);
+        const { ref, i } = args(this, a); if (!syncedColl(ref.path) || !a[i] || typeof a[i] !== 'object') return run(oUpd, this, ref, a);
+        tell(ref, 'merge', a[i]); a[i] = { ...a[i], _u: FV.serverTimestamp() }; return run(oUpd, this, ref, a);
       };
       P.delete = function (...a) {
-        const { ref } = args(this, a); if (rawDeletes || !syncedColl(ref.path)) return oDel.apply(this, a);
-        tell(ref, 'delete'); const t = { _del: true, _u: FV.serverTimestamp() }; return isB ? oSet.call(this, ref, t) : oSet.call(this, t);
+        const { ref } = args(this, a); if (rawDeletes || !syncedColl(ref.path)) return run(oDel, this, ref, a);
+        tell(ref, 'delete'); const t = { _del: true, _u: FV.serverTimestamp() }; return run(oSet, this, ref, isB ? [ref, t] : [t]);
       };
     });
+    const commit = F.WriteBatch.prototype.commit; F.WriteBatch.prototype.commit = function () { return sent(commit.call(this), this._refs || []); };
   }
 
   // ---- datasets: JSON strings, chunked under Firestore's 1 MiB document limit ----
@@ -108,29 +153,30 @@
   const OWNER = 'griffin-owner';
   async function wipeDevice() {
     try { await GriffinStore.clear(); } catch (e) { console.warn('clear device data', e); }
-    Object.keys(localStorage).filter(k => k === 'griffin-settings' || k === OWNER || k.startsWith('griffin-coros') || k === 'griffin-usda-key' || k === 'griffin-nutri-view').forEach(k => localStorage.removeItem(k));
+    Object.keys(localStorage).filter(k => k === 'griffin-settings' || k === OWNER || k === KNOWN || k === PULLED || k.startsWith('griffin-coros') || k === 'griffin-usda-key' || k === 'griffin-nutri-view').forEach(k => localStorage.removeItem(k));
   }
+  // Brings down what changed; state.changed says whether anything did.
   async function pull(uid) {
     const owner = localStorage.getItem(OWNER), foreign = !!owner && owner !== uid;
     if (foreign) await wipeDevice();
     localStorage.setItem(OWNER, uid);
     const prefs = state.fs.doc('data/users/' + uid + '/prefs_settings'); const ps = await prefs.get();
     const local = GriffinStore.localSettings();
-    if (ps.exists) { const c = JSON.parse(ps.data().json || '{}'); localStorage.setItem('griffin-settings', JSON.stringify({ ...c, ai: local.ai || {} })); }
+    if (ps.exists) { const c = JSON.parse(ps.data().json || '{}'), s = JSON.stringify({ ...c, ai: local.ai || {} }); if (s !== localStorage.getItem('griffin-settings')) { localStorage.setItem('griffin-settings', s); state.changed = true; } }
     else if (Object.keys(local).length) { const s = { ...local }; delete s.ai; await prefs.set({ json: JSON.stringify(s) }); }
-    for (const name of DS) {
+    await Promise.all(DS.map(async name => {
       const m = await dsRef(uid, name).get();
       if (m.exists) {
         // Download the chunks only when the cloud copy changed since this browser last saved or fetched it.
-        const at = m.data().at || ''; if (at && at === await GriffinStore.idbGet('dsat:' + name) && await GriffinStore.idbGet('ds:' + name)) continue;
-        const c = await getDs(uid, name, m); if (c) { await GriffinStore.idbSet('ds:' + name, c); await GriffinStore.idbSet('dsat:' + name, at); }
+        const at = m.data().at || ''; if (at && at === await GriffinStore.idbGet('dsat:' + name) && await GriffinStore.idbGet('ds:' + name)) return;
+        const c = await getDs(uid, name, m); if (c) { await GriffinStore.idbSet('ds:' + name, c); await GriffinStore.idbSet('dsat:' + name, at); state.changed = true; }
       } else { const l = await GriffinStore.idbGet('ds:' + name); if (Array.isArray(l) && l.length) await putDs(uid, name, l); }
-    }
+    }));
     const lp = GriffinStore.localPlan(); const keys = Object.keys(lp);
     if (keys.length && !foreign && !localStorage.getItem('griffin-migrated-' + uid)) {
       for (let i = 0; i < keys.length; i += 400) { const b = state.fs.batch(); keys.slice(i, i + 400).forEach(k => b.set(state.fs.doc(k.replace('data/users/local/', 'data/users/' + uid + '/')), lp[k], { merge: true })); await b.commit(); }
     }
-    localStorage.setItem('griffin-migrated-' + uid, '1');
+    localStorage.setItem('griffin-migrated-' + uid, '1'); localStorage.setItem(PULLED, String(Date.now()));
   }
 
   async function signIn() {
@@ -174,10 +220,14 @@
     const r = await state.user.reauthenticateWithPopup(p); const c = r && (r.credential || firebase.auth.GoogleAuthProvider.credentialFromResult && firebase.auth.GoogleAuthProvider.credentialFromResult(r)); return c && c.accessToken;
   }
 
-  window.GriffinCloud = { ready, state, signIn, signOut, deleteAccount, localOnly, putDs, freshen, current, driveToken, enabled: () => state.enabled, localMode: LOCAL };
+  window.GriffinCloud = { ready, state, signIn, signOut, device, deleteAccount, localOnly, putDs, freshen, current, driveToken, enabled: () => state.enabled, localMode: LOCAL };
 
   // ---- what to tell someone when sign-in or loading fails ----
   const BLOCKED = /network|offline|unavailable|timeout|internal-error|could not load|failed to (get|fetch)/i;
+  const copyDate = () => new Date(+localStorage.getItem(PULLED)).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  // Offered wherever Griffin is stuck and this browser holds a copy.
+  const offlineCopy = h => device() ? h('div', { class: 'gc-copy' }, h('strong', { text: 'On this device' }), h('p', { class: 'rf-note', text: 'Last copy: ' + copyDate() + '. You can read it and log a lift now; Griffin sends the lift when you\'re back online.' }),
+    h('button', { class: 'tb-btn gc-big', type: 'button', text: 'Open offline copy', onclick: openOffline })) : null;
   const quota = e => /quota|exhausted/i.test(e);
   const tryAgain = h => h('button', { class: 'tb-btn primary gc-big', type: 'button', text: 'Try again', onclick: () => location.reload() });
   function trouble(h, err) {
@@ -186,18 +236,18 @@
     return [h('h2', { text: state.user ? 'Griffin can\'t load your data' : 'Griffin can\'t reach Google sign\u2011in' }),
       h('p', { class: 'rf-note', text: (state.user ? who + 'Google\'s servers did not answer. ' : '') + 'Your data is safe in your account. Something on this network may be blocking Google, usually a VPN, a work network or an ad blocker.' }),
       h('ol', { class: 'gc-steps' }, h('li', { text: 'Check your connection. If you use a VPN, pause it or exclude ' + location.hostname + ' and googleapis.com.' }), h('li', { text: 'Tap Try again.' })),
-      tryAgain(h), err ? h('details', { class: 'gf-help' }, h('summary', { text: 'Technical detail' }), h('p', { class: 'rf-note', text: err })) : null];
+      tryAgain(h), offlineCopy(h), err ? h('details', { class: 'gf-help' }, h('summary', { text: 'Technical detail' }), h('p', { class: 'rf-note', text: err })) : null];
   }
   const waiting = h => [h('h2', { text: 'This is taking longer than usual' }),
     h('p', { class: 'rf-note', text: (state.stage === 'data' ? 'Griffin is still loading your data. ' : 'Griffin is still waiting for Google sign-in. ') + 'It keeps trying, and this message closes by itself when it gets through. A slow connection, a VPN, a work network or an ad blocker can cause this.' }),
-    tryAgain(h), h('button', { class: 'tb-btn gc-link', type: 'button', text: 'Keep waiting', onclick: () => { if (slow) { slow.remove(); slow = null; } } })];
+    tryAgain(h), h('button', { class: 'tb-btn gc-link', type: 'button', text: 'Keep waiting', onclick: () => { if (slow) { slow.remove(); slow = null; } } }), offlineCopy(h)];
   const dialog = (h, label, kids) => h('div', { class: 'gc-gate', role: 'dialog', 'aria-modal': 'true', 'aria-label': label }, h('div', { class: 'gc-card' }, h('p', { class: 'eyebrow', text: 'Griffin' }), ...kids.filter(Boolean)));
   // This script runs before js/core.js defines RF, so wait for the page's scripts before painting anything.
   const pageReady = document.readyState === 'loading' ? new Promise(res => document.addEventListener('DOMContentLoaded', res, { once: true })) : Promise.resolve();
   // Nothing after 12 seconds: say so instead of showing "Loading" for ever. Loading carries on behind the card, which goes
   // away by itself if the account answers.
   const SLOW_MS = 12000; let slow = null, settled = false;
-  if (state.enabled && !LOCAL()) setTimeout(() => pageReady.then(() => { const { h } = window.RF || {}; if (settled || !h) return; slow = dialog(h, 'Griffin is still waiting', waiting(h)); document.body.appendChild(slow); }), SLOW_MS);
+  if (state.enabled && !LOCAL() && !(device() && (askedOffline || navigator.onLine === false))) setTimeout(() => pageReady.then(() => { const { h } = window.RF || {}; if (settled || !h) return; slow = dialog(h, 'Griffin is still waiting', waiting(h)); document.body.appendChild(slow); }), SLOW_MS);
 
   // ---- header + sign-in gate ----
   ready.then(async user => {
@@ -206,6 +256,10 @@
     if (!state.enabled) return;
     // A failed sign-in says why on the card, not in a browser alert.
     const failed = e => { console.error('sign in', e); const m = String((e && (e.code + ' ' + e.message)) || e); if (/popup-closed|cancelled-popup/.test(m)) return; if (BLOCKED.test(m)) { document.querySelectorAll('.gc-gate').forEach(x => x.remove()); document.body.appendChild(dialog(h, 'Sign-in problem', trouble(h, m))); } else alert(e.message || m); };
+    if (state.offline) {
+      const bar = h('div', { class: 'gc-off', role: 'status' }, h('span', { text: 'Offline. Last copy: ' + copyDate() + '. Lifts you log are sent when you\'re back online.' }), h('button', { class: 'linkish', type: 'button', text: 'Try now', onclick: comeBack }));
+      const sc = document.scrollingElement, at = sc.scrollTop; document.getElementById('top').after(bar); if (at < 5) sc.scrollTop = 0; window.addEventListener('griffin-online', () => { bar.remove(); if (window.RF && RF.toast) RF.toast('Back online. Your changes are being sent.'); }, { once: true });
+    }
     const box = h('div', { class: 'gc-acct' });
     const who = user || state.user;
     if (who && !state.needsTerms) box.append(h('span', { class: 'gc-who', text: who.email || who.displayName || 'Signed in' }), h('button', { class: 'tb-btn', type: 'button', text: 'Sign out', onclick: signOut }));

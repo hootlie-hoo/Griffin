@@ -65,10 +65,10 @@ function coros(ctx, o) {
   }).then(() => calls);
 }
 
-// open({ ds, plan, phone, fb, coros, block }) -> { page, ctx, errors, calls }
+// open({ ds, plan, phone, fb, coros, block, sw }) -> { page, ctx, errors, calls }
 //   no fb: local mode with `ds` in the browser. fb: signed-in (or signed-out) mode on the Firebase stand-in.
 async function open(o = {}) {
-  const ctx = await browser.newContext({ viewport: o.desktop ? { width: 1280, height: 850 } : { width: 390, height: 844 }, timezoneId: 'America/New_York', isMobile: !o.desktop, hasTouch: !o.desktop });
+  const ctx = await browser.newContext({ viewport: o.desktop ? { width: 1280, height: 850 } : { width: 390, height: 844 }, timezoneId: 'America/New_York', isMobile: !o.desktop, hasTouch: !o.desktop, serviceWorkers: o.sw ? 'allow' : 'block' });
   const base = 'http://127.0.0.1:' + server.address().port;
   await ctx.route(u => u.origin !== base, r => r.abort());
   let calls = []; if (o.coros) calls = await coros(ctx, o.coros);

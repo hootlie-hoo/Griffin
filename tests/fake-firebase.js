@@ -9,11 +9,11 @@
   const snap = p => ({ id: p.split('/').pop(), ref: new DocumentReference(p), exists: p in docs, data: () => docs[p], metadata: {} });
   class DocumentReference {
     constructor(p) { this.path = p; this.id = p.split('/').pop(); }
-    async get() { window.__reads++; await gate(); return snap(this.path); }
+    async get(o) { if (o && o.source === 'cache') return snap(this.path); window.__reads++; await gate(); return snap(this.path); }
     async set(d, o) { await gate(); docs[this.path] = clean(d, o && o.merge ? docs[this.path] : null); window.__writes.push(this.path); fire(); }
     async update(d) { await gate(); docs[this.path] = clean(d, docs[this.path]); window.__writes.push(this.path); fire(); }
     async delete() { await gate(); delete docs[this.path]; window.__writes.push(this.path); fire(); }
-    onSnapshot(o, n) { const next = typeof o === 'function' ? o : n; const f = () => next(snap(this.path)); subs.push(f); setTimeout(f, 0); return () => subs.splice(subs.indexOf(f), 1); }
+    onSnapshot(o, n) { const next = typeof o === 'function' ? o : n; const f = () => F.hang || F.fail || next(snap(this.path)); subs.push(f); setTimeout(f, 0); return () => subs.splice(subs.indexOf(f), 1); }
   }
   class WriteBatch {
     constructor() { this.q = []; }
@@ -27,7 +27,7 @@
     _s() { const ds = Object.keys(docs).filter(k => k.slice(0, k.lastIndexOf('/')) === this.path).map(snap); return { docs: ds, size: ds.length, empty: !ds.length, metadata: {}, forEach: f => ds.forEach(f), docChanges: () => ds.map(doc => ({ type: 'added', doc })) }; }
     where() { return this; } orderBy() { return this; } limit() { return this; }
     async get() { window.__reads++; await gate(); return this._s(); }
-    onSnapshot(o, n) { const next = typeof o === 'function' ? o : n; const f = () => next(this._s()); subs.push(f); setTimeout(f, 0); return () => subs.splice(subs.indexOf(f), 1); }
+    onSnapshot(o, n) { const next = typeof o === 'function' ? o : n; const f = () => F.hang || F.fail || next(this._s()); subs.push(f); setTimeout(f, 0); return () => subs.splice(subs.indexOf(f), 1); }
   }
   const fs = { doc: p => new DocumentReference(p), collection: p => new Coll(p), batch: () => new WriteBatch(), enablePersistence: async () => {}, terminate: async () => {}, clearPersistence: async () => {}, runTransaction: async fn => { await gate(); const q = []; const r = await fn({ get: x => x.get(), set: (x, d, o) => q.push(() => { docs[x.path] = clean(d, o && o.merge ? docs[x.path] : null); window.__writes.push(x.path); }) }); q.forEach(f => f()); fire(); return r; } };
   const auth = { currentUser: F.user || null, getRedirectResult: async () => null, onAuthStateChanged: f => { setTimeout(() => f(F.user || null), 0); return () => {}; }, signOut: async () => {}, signInWithPopup: async () => { throw Object.assign(new Error(F.popup || 'auth/network-request-failed'), { code: F.popup || 'auth/network-request-failed' }); }, signInWithRedirect: async () => {} };

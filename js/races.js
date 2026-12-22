@@ -168,6 +168,6 @@
     one('mp-chart', 'pace_s', fp, true); one('mh-chart', 'hr', v => String(Math.round(v)), false);
   }
   $('rb-filter').addEventListener('click', e => { const b = e.target.closest('.chip'); if (!b) return; filt = b.dataset.k; raceCards(); });
-  const all = () => { drawVdot(); raceCards(); blockCards(); drawMarathons(); };
+  const all = () => { if (!RF.seen('races')) return; drawVdot(); raceCards(); blockCards(); drawMarathons(); };
   dash.onData(all); window.addEventListener('rf-tab', all);
 })();

@@ -552,7 +552,7 @@
   const pending = () => { const D = dash.data('plan'); return ((D && D.data) || []).filter(needs).filter(p => { const k = p.id + ':' + hashOf(p); const t = tried.get(k); return !t || Date.now() - t > 6e5; }); };
   function scheduleSync(ms) { if (!load() || !window.Plan) return; clearTimeout(syncT); syncT = setTimeout(sync, ms == null ? 1500 : ms); }
   async function sync() {
-    if (syncing || !load()) return; const list = pending(); if (!list.length) return;
+    if (syncing || !load() || navigator.onLine === false) return; const list = pending(); if (!list.length) return;
     syncing = true; let ok = 0, bad = '';
     try {
       for (const p of list.slice(0, 15)) {
@@ -565,6 +565,7 @@
     if (pending().length) scheduleSync(2000);
   }
   dash.onData(() => scheduleSync());
+  window.addEventListener('online', () => { if (load()) scheduleSync(5000); });
   document.addEventListener('visibilitychange', async () => {
     if (document.visibilityState === 'hidden') { if (load() && pending().length) { clearTimeout(syncT); sync(); } return; }
     const had = !!load(); await adopt(); if (!!load() !== had) paintHeader(); else scheduleSync(500);

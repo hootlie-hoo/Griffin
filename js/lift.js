@@ -377,9 +377,10 @@
 
   // ---------- wiring ----------
   function render() {
+    const on = { h: RF.seen('lift-home'), p: RF.seen('lift-progress'), s: RF.seen('lift-sessions'), r: RF.seen('recap') }; if (!on.h && !on.p && !on.s && !on.r) return;
     const M = model(); if (!M) return;
     if (M.status === 'error') { ['lp-grid', 'ls-chart'].forEach(id => $(id) && fail($(id))); return; }
-    hero(M); progress(M); sessions(M); recap(M);
+    if (on.h) hero(M); if (on.p) progress(M); if (on.s) sessions(M); if (on.r) recap(M);
   }
   document.querySelectorAll('#lp-range .chip').forEach(b => b.addEventListener('click', () => { range = b.dataset.r; const M = model(); if (M) progress(M); }));
   document.querySelectorAll('#rx-mode button').forEach(b => b.addEventListener('click', () => RF.show('recap', b.dataset.m)));
