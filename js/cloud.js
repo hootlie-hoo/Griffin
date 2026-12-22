@@ -87,6 +87,20 @@
     const n = m.data().chunks || 1; const parts = await Promise.all(Array.from({ length: n }, (_, i) => state.fs.doc('data/users/' + uid + '/ds_' + name + '__' + i).get()));
     try { return JSON.parse(parts.map(p => (p.data() || {}).part || '').join('')); } catch (e) { return null; }
   }
+  // Other devices save to the same account. A dataset is written whole, so a tab left open must not save its old copy over a
+  // newer one: freshen() brings down any dataset the account holds in a newer version, current() says whether ours still matches.
+  // Both read from the server, never from Firestore's own offline cache, and throw when it can't be reached.
+  const metas = (uid, names) => Promise.all(names.map(async n => { const m = await dsRef(uid, n).get({ source: 'server' }); return { n, m, at: m.exists ? m.data().at || '' : '', have: await GriffinStore.idbGet('dsat:' + n) || '' }; }));
+  async function freshen(uid, names) {
+    let got = false;
+    for (const x of await metas(uid, names)) {
+      if (!x.at || x.at === x.have) continue;
+      const c = await getDs(uid, x.n, x.m); if (!c) throw new Error('Could not read ' + x.n + ' from your account');
+      await GriffinStore.idbSet('ds:' + x.n, c); await GriffinStore.idbSet('dsat:' + x.n, x.at); got = true;
+    }
+    return got;
+  }
+  const current = async (uid, names) => (await metas(uid, names)).every(x => !x.at || x.at === x.have);
   const DS = ['runs', 'reps', 'daily', 'races', 'blocks', 'marathon_splits', 'activities', 'lifts', 'lift_legs', 'wellness'];
   // On sign-in: cloud wins where it has data; anything only on this device is uploaded (first sign-in migrates local data).
   // Device copies (IndexedDB datasets, settings, AI key) are not per account. Remember which account they belong to,
@@ -160,7 +174,7 @@
     const r = await state.user.reauthenticateWithPopup(p); const c = r && (r.credential || firebase.auth.GoogleAuthProvider.credentialFromResult && firebase.auth.GoogleAuthProvider.credentialFromResult(r)); return c && c.accessToken;
   }
 
-  window.GriffinCloud = { ready, state, signIn, signOut, deleteAccount, localOnly, putDs, driveToken, enabled: () => state.enabled, localMode: LOCAL };
+  window.GriffinCloud = { ready, state, signIn, signOut, deleteAccount, localOnly, putDs, freshen, current, driveToken, enabled: () => state.enabled, localMode: LOCAL };
 
   // ---- what to tell someone when sign-in or loading fails ----
   const BLOCKED = /network|offline|unavailable|timeout|internal-error|could not load|failed to (get|fetch)/i;

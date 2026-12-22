@@ -204,7 +204,7 @@
   const CLS_V = 6, HIST_V = 5, QL_V = '1'; // 6/5: cut-down rep rule; re-classify the last 6 weeks and all history once more
   let wk = null;
   const classify = (items, history, maxHr) => new Promise((res, rej) => {
-    wk = wk || new Worker('js/import-worker.js?v=1796901200'); const w = wk;
+    wk = wk || new Worker(GriffinStore.WORKER); const w = wk;
     const done = e => { const m = e.data; if (m.type === 'done') { w.removeEventListener('message', done); res(m.result); } else if (m.type === 'error') { w.removeEventListener('message', done); rej(new Error(m.message)); } };
     w.addEventListener('message', done); w.postMessage({ type: 'classify', items, history: history || [], maxHr: maxHr || null, settings: GriffinStore.settings() });
   });
@@ -289,8 +289,13 @@
     [...drop].sort((a, b) => b - a).forEach(i => acts.splice(i, 1));
     return n;
   }
+  // Datasets a refresh rewrites whole.
+  const MINE = ['activities', 'runs', 'reps', 'daily'];
   async function refresh() {
-    await GriffinStore.ready(); const acts = ((await GriffinStore.get('ds:activities')) || []).slice();
+    await GriffinStore.ready();
+    try { if (await GriffinStore.freshen(MINE)) window.dispatchEvent(new Event('griffin-data')); }
+    catch (e) { console.warn('freshen', e); return { ok: false, message: 'Griffin could not reach your account to check for newer data, so nothing was changed. Try again.' }; }
+    const acts = ((await GriffinStore.get('ds:activities')) || []).slice();
     const today = P().todayISO(); const lastD = acts.reduce((m, a) => a.date > m ? a.date : m, '') || new Date(Date.parse(today + 'T00:00:00Z') - 60 * 864e5).toISOString().slice(0, 10);
     const runs = (await GriffinStore.get('ds:runs')) || [], reps = (await GriffinStore.get('ds:reps')) || [], daily = (await GriffinStore.get('ds:daily')) || [];
     const isProv = r => /^(From COROS refresh, provisional|Provisional)/.test(r.work || '') && !+r.type_manual;
@@ -313,7 +318,8 @@
     const dayOf = d => { if (!dd.has(d)) dd.set(d, { ...blankDay, date: d }); return dd.get(d); };
     const bump = (d, k, v) => { const o = dayOf(d); o[k] = String(Math.max(0, Math.round(((+o[k] || 0) + v) * 100) / 100)); };
     const fixed = repairDupes(acts, runs, reps, bump, isProv);
-    const save = async () => { runs.sort((x, y) => x.date.localeCompare(y.date)); await GriffinStore.set('ds:activities', acts); await GriffinStore.set('ds:runs', runs); await GriffinStore.set('ds:reps', reps); await GriffinStore.set('ds:daily', [...dd.values()].sort((x, y) => x.date.localeCompare(y.date))); window.dispatchEvent(new Event('griffin-data')); };
+    // Another device saved while this refresh was running: stop here and start again from its copy (see refreshSafe).
+    const save = async () => { if (!(await GriffinStore.current(MINE))) throw { code: 'changed', message: 'Your data changed on another device.' }; runs.sort((x, y) => x.date.localeCompare(y.date)); await GriffinStore.set('ds:activities', acts); await GriffinStore.set('ds:runs', runs); await GriffinStore.set('ds:reps', reps); await GriffinStore.set('ds:daily', [...dd.values()].sort((x, y) => x.date.localeCompare(y.date))); window.dispatchEvent(new Event('griffin-data')); };
     const fixMsg = fixed ? 'Removed ' + fixed + ' duplicate session' + (fixed === 1 ? '' : 's') + '. ' : '';
     // Already have it: same id, or the same session under its watch-file id.
     const actFor = r => acts.find(a => kid(a) === r.id) || acts.find(a => sameAct(a, r));
@@ -514,8 +520,21 @@
   // The day of this device's last successful check, so the calendar can tell "not synced yet" from "missed".
   const okKey = () => 'griffin-coros-ok' + uidKey().slice(13);
   const checked = () => { try { return localStorage.getItem(okKey()) || ''; } catch (e) { return ''; } };
-  async function refreshAll() {
-    const r = await refresh(); if (r.ok && checked() !== P().todayISO()) { try { localStorage.setItem(okKey(), P().todayISO()); } catch (e) {} window.dispatchEvent(new Event('griffin-data')); }
+  async function refreshSafe() {
+    for (let i = 0; ; i++) {
+      try { return await refresh(); }
+      catch (e) { if (!e || e.code !== 'changed') { console.error('coros refresh', e); return { ok: false, message: 'The refresh stopped: ' + String((e && e.message) || e).slice(0, 160) + '. Try again.' }; } if (i >= 2) return { ok: false, message: 'Your data is changing on another device. Try again in a minute.' }; }
+    }
+  }
+  // One refresh at a time: the button, the automatic check and the first check after connecting share the one that is running,
+  // and a second tab waits its turn, then starts from what the first one saved.
+  let running = null;
+  function refreshAll() {
+    if (!running) { const go = () => refreshOnce(); running = (navigator.locks ? navigator.locks.request('griffin-coros-refresh', go) : go()).finally(() => { running = null; }); }
+    return running;
+  }
+  async function refreshOnce() {
+    const r = await refreshSafe(); if (r.ok && checked() !== P().todayISO()) { try { localStorage.setItem(okKey(), P().todayISO()); } catch (e) {} window.dispatchEvent(new Event('griffin-data')); }
     let s = { ok: true, message: '' }; try { s = await pullSchedule(); } catch (e) { console.warn('coros schedule', e); }
     await pullWeight();
     return { ok: r.ok && s.ok, message: [r.message, s.message].filter(Boolean).join(' ') };

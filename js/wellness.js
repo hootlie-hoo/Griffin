@@ -94,6 +94,7 @@
     const SF = ['sleep_min', 'sleep_total', 'sleep_score', 'deep_pct', 'rem_pct', 'awake_min'], HF = ['hrv', 'hrv_eval', 'hrv_lo', 'hrv_hi', 'hrv_base'];
     const n0 = rows.length;
     try {
+      try { if (await GriffinStore.freshen(['wellness'])) { const v = await GriffinStore.get('ds:wellness'); rows = Array.isArray(v) ? v.slice().sort((a, b) => a.date.localeCompare(b.date)) : rows; } } catch (e) { const m = 'Griffin could not reach your account to check for newer data. Try again.'; setErr(m); return { ok: false, message: m }; }
       // each metric on its own so one failure doesn't stop the others
       try { say('Resting heart rate…'); const rd = Math.min(730, gap(from, today()) + 1); await merge(parseRhr(await ask('queryRestingHeartRate', { days: rd })).filter(r => r.date >= from && r.date <= to), ['rhr']); }
       catch (e) { console.error('wellness rhr', e); errs.push('resting HR: ' + emsg(e)); }
