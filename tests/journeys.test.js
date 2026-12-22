@@ -163,7 +163,7 @@ journey('signed in, account out of reach: open the offline copy, log a lift, com
   await page.locator('.gc-off').waitFor(); assert.equal(await page.locator('.gc-gate').count(), 0);
   const w2 = () => page.evaluate(() => dash.data('plan').data.find(p => p.id === 'w2'));
   await page.evaluate(() => Plan.openEditor(dash.data('plan').data.find(p => p.kind === 'lift'))); await page.locator('#cal-sheet').getByRole('button', { name: 'Log it' }).click();
-  await page.locator('#lg').getByRole('button', { name: /Save round/ }).click(); await page.waitForFunction(() => /round 2 of 3/.test(document.getElementById('lg').innerText)); assert.match((await w2()).lift, /"log":\[\{"r":5/);
+  await page.locator('#lg').getByRole('button', { name: /Save round/ }).click(); await page.waitForFunction(() => /round 2 of 3/.test(document.getElementById('lg').innerText)); await page.waitForFunction(() => /"log":\[\{/.test(dash.data('plan').data.find(p => p.id === 'w2').lift)); assert.match((await w2()).lift, /"log":\[\{"r":5/);
   await page.waitForTimeout(1000); await page.reload(); await page.locator('.gc-off').waitFor(); assert.match((await w2()).lift, /"log":\[\{"r":5/, 'still there after closing the app');
   await page.evaluate(() => { window.__fb.hang = null; window.dispatchEvent(new Event('online')); }); await page.locator('.gc-off').waitFor({ state: 'detached' });
 });
