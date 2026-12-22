@@ -124,7 +124,7 @@ journey('desktop calendar: today cards, the more menu, Coach, and focus kept in 
   const { page } = await open(local({ desktop: true }));
   assert.match(await page.locator('#cal-date').innerText(), /Wednesday, 18 March/); assert.match(await page.locator('#cal-top').innerText(), /Today[\s\S]*Easy run, 5 mi[\s\S]*See the workout/); assert.match(await page.locator('#cal-low').innerText(), /Miles by week/);
   const it = page.locator('.cal-it.plan', { hasText: 'Pull day' }), cell = n => page.locator('.cal-day').filter({ has: page.locator('.cal-dn', { hasText: new RegExp('^' + n + '$') }) });
-  assert.equal(await cell(19).locator('.kd.lift').count(), 1); await page.waitForTimeout(100); await it.dragTo(cell(20)); await page.waitForFunction(d => dash.data('plan').data.find(p => p.id === 'w2').date === d, T.day(2));
+  assert.equal(await cell(19).locator('.kd.lift').count(), 1); await cell(20).scrollIntoViewIfNeeded(); await page.waitForTimeout(100); await it.dragTo(cell(20)); await page.waitForFunction(d => dash.data('plan').data.find(p => p.id === 'w2').date === d, T.day(2));
   await page.locator('#cal-v-week').click(); assert.equal(await page.locator('.week .cal-day').count(), 7); assert.match(await page.locator('#cal-prog').innerText(), /of 9 mi/); assert.doesNotMatch(await page.locator('#calendar').innerText(), BAD);
   await page.locator('#cal-more summary').click(); await page.locator('#cal-week-btn').click(); assert.match(await sheet(page), /16 Mar/); await page.keyboard.press('Escape');
   await page.locator('.cal-it', { hasText: 'Pull day' }).hover(); await page.locator('.cal-it', { hasText: 'Pull day' }).locator('.cal-tr').click(); await page.waitForFunction(() => dash.data('plan').data.length === 2); await page.getByRole('button', { name: 'Undo' }).click(); await page.waitForFunction(() => dash.data('plan').data.length === 3);
@@ -213,12 +213,16 @@ journey('the Coach loads the model again when the graphics card drops it', async
     }` }));
   await page.evaluate(() => { Object.defineProperty(navigator, 'gpu', { value: { requestAdapter: async () => ({ features: new Set() }) }, configurable: true }); window.__llm = { loads: [], plan: [] }; });
   const ask = plan => page.evaluate(async plan => { __llm.plan = plan; __llm.loads = []; try { return [await GriffinLocalAI.ask('How am I doing?', []), __llm.loads]; } catch (e) { return [e.message, __llm.loads]; } }, plan);
-  assert.deepEqual(await ask([]), ['Run easy.', [8192]]);
+  assert.deepEqual(await ask([]), ['Run easy.', [4096]]);
   assert.deepEqual(await ask([]), ['Run easy.', []], 'a loaded model is used again');
   await page.evaluate(() => { __llm.worker.postMessage('lose'); }); await page.waitForFunction(() => !GriffinLocalAI.loaded());
-  assert.deepEqual(await ask([]), ['Run easy.', [8192]], 'lost while idle: loads again');
-  assert.deepEqual(await ask(['lose']), ['Run easy.', [4096]], 'lost while answering: loads again with less memory');
-  assert.deepEqual(await ask(['unloaded']), ['Run easy.', [4096]]);
-  const [why, loads] = await ask(['lose', 'lose']); assert.match(why, /graphics card stopped the model/); assert.deepEqual(loads, [4096]);
+  assert.deepEqual(await ask([]), ['Run easy.', [4096]], 'lost while idle: loads again');
+  assert.deepEqual(await ask(['lose']), ['Run easy.', [2048]], 'lost while answering: loads again with less memory');
+  assert.deepEqual(await ask(['unloaded']), ['Run easy.', [2048]]);
+  const [why, loads] = await ask(['lose', 'lose']); assert.match(why, /graphics card stopped the model/); assert.deepEqual(loads, [2048]);
   assert.equal(await page.evaluate(() => GriffinLocalAI.busy()), false);
+  // A graphics card that is missing now may be back later: say what to do, and look again.
+  await page.reload(); await page.waitForFunction(() => window.GriffinLocalAI);
+  const sup = there => page.evaluate(async there => { Object.defineProperty(navigator, 'gpu', { value: { requestAdapter: async () => there ? { features: new Set() } : null }, configurable: true }); return GriffinLocalAI.support(); }, there);
+  assert.match((await sup(false)).why, /close every browser window/); assert.equal((await sup(true)).ok, true);
 });

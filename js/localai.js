@@ -14,14 +14,14 @@
   // context window (~110 KB a token for these models), so phones get a much smaller window, a shorter data summary and less history.
   const PHONE = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || !!(navigator.userAgentData && navigator.userAgentData.mobile) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   // Numbers tokenize densely: about 1.8 characters a token for the data summary, so budgets are set in characters with room to spare.
-  const LIM = PHONE ? { ctx: 4096, chars: 3200, turns: 2, out: 350 } : { ctx: 8192, chars: 8000, turns: 6, out: 700 };
+  const LIM = PHONE ? { ctx: 4096, chars: 3200, turns: 2, out: 350 } : { ctx: 4096, chars: 4800, turns: 3, out: 600 };
   const PK = 'griffin-localai';
   const prefs = () => { try { return JSON.parse(localStorage.getItem(PK) || '{}'); } catch (e) { return {}; } };
   const setPrefs = p => { try { localStorage.setItem(PK, JSON.stringify({ ...prefs(), ...p })); } catch (e) {} };
   const MODELS_HERE = PHONE ? MODELS.filter(m => m.key === 'qwen3-0.6b') : MODELS;
   const model = () => MODELS_HERE.find(m => m.key === prefs().model) || MODELS_HERE[0];
-  // Once the graphics card has dropped a model mid-work, that model runs with a smaller window here (about 450 MB less memory).
-  const lim = () => !PHONE && prefs().small === model().key ? { ctx: 4096, chars: 3200, turns: 2, out: 500 } : LIM;
+  // Once the graphics card has dropped a model mid-work, that model runs with a smaller window here (less memory for the conversation).
+  const lim = () => prefs().small === model().key ? { ctx: 2048, chars: 1500, turns: 1, out: 300 } : LIM;
   // Crash guard: mark work in progress; if the page comes back with the mark still set, the tab was killed (out of memory).
   const BUSY_K = 'griffin-localai-busy';
   const mark = on => { try { on ? localStorage.setItem(BUSY_K, String(Date.now())) : localStorage.removeItem(BUSY_K); } catch (e) {} };
@@ -34,10 +34,13 @@
     sup = (async () => {
       if (!('gpu' in navigator)) return { ok: false, why: 'This browser has no WebGPU. Use a recent Chrome or Edge on a computer, or Safari 26 or later.' };
       try {
-        const a = await navigator.gpu.requestAdapter(); if (!a) return { ok: false, why: 'WebGPU is present but no graphics adapter is available on this device.' };
+        const a = await navigator.gpu.requestAdapter();
+        // Browsers stop offering the graphics card to every page after it has failed a few times, until the browser itself restarts.
+        if (!a) return { ok: false, why: 'The browser is not offering a graphics card right now. If this worked before, close every browser window and open it again; reloading the page is not enough. If it never worked, turn on graphics acceleration in the browser settings.' };
         return { ok: true, f16: a.features.has('shader-f16') };
       } catch (e) { return { ok: false, why: 'WebGPU failed to start: ' + (e.message || e) }; }
     })();
+    sup.then(s => { if (!s.ok) sup = null; }); // look again next time
     return sup;
   }
   const idFor = async m => { const s = await support(); return m.base + (s.f16 ? '-q4f16_1-MLC' : '-q4f32_1-MLC'); };
@@ -173,7 +176,7 @@
     const coachNotes = (() => { try { const s = window.GriffinStore && GriffinStore.settings(); return s ? [s.coach_notes, s.lift_notes].filter(Boolean).join('\n') : ''; } catch (e) { return ''; } })();
     if (coachNotes) parts.push('## Athlete notes\n' + String(coachNotes).slice(0, 800));
     let txt = parts.filter(Boolean).join('\n\n');
-    const cap = maxChars || lim().chars; if (txt.length > cap) txt = txt.slice(0, cap) + '\n…'; // ~4.4k tokens on computers, ~1.8k on phones
+    const cap = maxChars || lim().chars; if (txt.length > cap) txt = txt.slice(0, cap) + '\n…'; // about 1.8 characters a token
     return txt;
   }
   const SYSTEM = 'You are Griffin Coach, an experienced running and strength coach inside the Griffin training app. ' +
