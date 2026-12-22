@@ -392,7 +392,7 @@ td.muted{color:var(--color-fg-muted)}
 .rf-toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(24px + env(safe-area-inset-bottom));z-index:90;max-width:min(92vw,420px);padding:10px 14px;border-radius:10px;background:#1f2328;color:#fff;font-size:14px;box-shadow:0 4px 16px rgba(0,0,0,.2)}
 .rf-toast[hidden]{display:none}
 @media (max-width:640px){.rf-toast{bottom:calc(84px + env(safe-area-inset-bottom))}}
-.rf-how{margin:4px 0 8px}.rf-how summary{cursor:pointer;font-size:13px;color:var(--mut,#6b7280);padding:6px 0;list-style:none}.rf-how summary::before{content:'ⓘ ';}.rf-how[open] summary{margin-bottom:2px}
+.rf-how{margin:4px 0 8px}.rf-how summary{cursor:pointer;font-size:13px;color:var(--color-fg-muted);padding:6px 0;list-style:none}.rf-how summary::before{content:'ⓘ ';}.rf-how[open] summary{margin-bottom:2px}
 .hm-row.hm-today{border-left:3px solid var(--gr);padding-left:10px;background:color-mix(in srgb,var(--gr) 7%,transparent)}
 .hm-row.hm-click{cursor:pointer}.hm-row.hm-click:hover{background:rgba(0,0,0,.03)}
 /* phone: copy / delete live in the workout sheet (tap the workout); bigger add-to-day and week buttons */
@@ -524,7 +524,7 @@ body.gs-on{overflow:hidden}
 html,body,.rf,button,input,select,textarea,svg text{font-family:var(--font-anthropic-sans)}
 body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;font-feature-settings:'cv11','ss01'}
 .hx-word{font-weight:650;letter-spacing:-.02em}
-.cal-nav h3,.gf-head h2,.gf-empty h2,.dt-head h2,.rx-head h2,.hm-t,.co-h b,.lr-row b,.rx-race .t{font-weight:650;letter-spacing:-.02em}
+.cal-nav h3,.gf-head h2,.dt-head h2,.rx-head h2,.hm-t,.co-h b,.lr-row b,.rx-race .t{font-weight:650;letter-spacing:-.02em}
 .st .val,.rf-kpi .val,.rc .tm,.bc .tm,.lp-v span,.rx-num,.sd-kv{font-weight:650;letter-spacing:-.025em;font-variant-numeric:tabular-nums}
 .sd-typerow{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:0 0 var(--cds-gap-sm)}
 .sd-typerow label{display:flex;align-items:center;gap:8px;font-weight:600}

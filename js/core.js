@@ -84,7 +84,7 @@
   const closeTop = () => { const id = state.stack.pop(); if (id) unpark(id); apply(); };
   const closeAll = () => { while (state.stack.length) unpark(state.stack.pop()); apply(); };
   const show = (id, sport) => {
-    if (!id) return;
+    if (!id) return; if (id === 'integrations' && window.GriffinSetup) { GriffinSetup.open('connections'); return; } // lives in Settings
     if (sport === 'run' || sport === 'lift') state.sport = sport; else if (SPORT_OF[id]) state.sport = SPORT_OF[id];
     if (TAB_OF[id]) { if (state.stack.length) closeAll(); state.tab = TAB_OF[id]; apply(); return; }
     if (isSub(id, state.sport) || (sport == null && !SPORT_OF[id] && isSub(id, state.sport === 'run' ? 'lift' : 'run') && (state.sport = state.sport === 'run' ? 'lift' : 'run'))) { if (state.stack.length) closeAll(); state.tab = 'trends-home'; state.sub[state.sport] = id; apply(); (document.scrollingElement && (document.scrollingElement.scrollTop = 0)); return; }
@@ -136,7 +136,6 @@
 (function () {
   const btn = document.getElementById('hx-acct-btn'), pop = document.getElementById('hx-actions'); if (!btn || !pop) return;
   const close = () => { pop.hidden = true; btn.setAttribute('aria-expanded', 'false'); };
-  const ib = document.createElement('button'); ib.type = 'button'; ib.className = 'tb-btn'; ib.textContent = 'Integrations'; ib.addEventListener('click', () => window.RF && RF.show('integrations')); pop.appendChild(ib);
   btn.addEventListener('click', e => { e.stopPropagation(); pop.hidden = !pop.hidden; btn.setAttribute('aria-expanded', String(!pop.hidden)); });
   document.addEventListener('click', e => { if (!pop.hidden && !pop.contains(e.target) && e.target !== btn) close(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });

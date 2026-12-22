@@ -238,7 +238,7 @@
     if (last && last.sleep_min != null) { if (last.sleep_min < 390) flags.push('only ' + hm(last.sleep_min) + ' sleep'); else good.push(hm(last.sleep_min) + ' sleep'); }
     const rr = avg('rhr', 28); if (last && last.rhr != null && rr) { if (last.rhr >= rr + 4) flags.push('resting HR ' + last.rhr + ', ' + r0(last.rhr - rr) + ' above your 4-week average'); else good.push('resting HR ' + last.rhr); }
     if (f) { if (f.tsb < -25) flags.push('form ' + r0(f.tsb) + ' (heavy recent load)'); else good.push('form ' + (f.tsb > 0 ? '+' : '') + r0(f.tsb)); }
-    if (!last && !f) return [say('I need wellness data from COROS or activities with heart rate to judge readiness. Connect COROS on the Integrations tab.')];
+    if (!last && !f) return [say('I need wellness data from COROS or activities with heart rate to judge readiness. Connect COROS in Settings > Connections.')];
     const day = /tomorrow/i.test(text) ? addD(T, 1) : T;
     const next = plans().filter(p => p.date === day && isRun(p)).sort((a, b) => (+b.planned_pts || 0) - (+a.planned_pts || 0))[0];
     const hard = next && P().parseSteps(next.steps).some(s => s.zone && s.zone !== 'E');

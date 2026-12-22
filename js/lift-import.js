@@ -290,7 +290,7 @@
     const close = () => { X.close(); };
     if (!R.sessions.length) {
       sh.append(h('div', { class: 'cal-sh-head' }, h('h3', { text: 'Import lift history' })),
-        h('p', { class: 'rf-note', text: R.fmt === 'unknown' ? 'Griffin couldn\'t find a date column, an exercise column and a reps or weight column in that file. Its columns are: ' + (R.header || []).join(', ') + '. Rename them to match the template (Settings > Lifting log), or paste the sets into Lift > Log.' : 'No sets found in that file.' }),
+        h('p', { class: 'rf-note', text: R.fmt === 'unknown' ? 'Griffin couldn\'t find a date column, an exercise column and a reps or weight column in that file. Its columns are: ' + (R.header || []).join(', ') + '. Rename them to match the template (Settings > Import and export), or paste the sets into Lift > Log.' : 'No sets found in that file.' }),
         h('div', { class: 'cal-acts' }, h('button', { class: 'tb-btn', type: 'button', text: 'Close', onclick: close })));
       X.modal().hidden = false; return;
     }

@@ -115,5 +115,5 @@
         h('button', { class: 'tb-btn primary', type: 'button', text: 'Back up now', onclick: async () => { msg.textContent = 'Working…'; try { const r = await backupNow(); msg.textContent = r.how === 'drive' ? 'Saved "' + r.name + '" to Google Drive \u203a Griffin Backups.' : (r.why ? r.why + '. ' : '') + 'Backup ' + r.how + (r.how === 'shared' ? ' (pick Save to Files > Google Drive).' : '.'); } catch (e) { msg.textContent = (e && e.name === 'AbortError') ? 'Cancelled.' : 'Backup failed: ' + (e.message || e); } } })),
       st, msg);
   }
-  window.GriffinBackup = { backupNow, section, payload, paintBar };
+  window.GriffinBackup = { last, backupNow, section, payload, paintBar };
 })();

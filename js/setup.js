@@ -19,16 +19,43 @@
   const modal = h('div', { class: 'gf-modal', id: 'gf-modal', hidden: true, onclick: e => { if (e.target === modal) close(); } });
   const sheet = h('div', { class: 'gf-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Settings' });
   modal.appendChild(sheet); document.body.appendChild(modal);
-  const TABS = [['data', 'Your data'], ['profile', 'Profile'], ['races', 'Races'], ['lifts', 'Lifting log'], ['ai', 'AI coach'], ['backup', 'Backup']];
-  function open(t) { tab = t || tab; render(); modal.hidden = false; }
-  function close() { modal.hidden = true; }
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !modal.hidden) close(); });
-  function render() {
-    sheet.replaceChildren(
-      h('div', { class: 'gf-head' }, h('div', null, h('p', { class: 'eyebrow', text: 'Griffin' }), h('h2', { text: 'Settings' })), h('button', { class: 'tb-btn', type: 'button', text: 'Close', onclick: close })),
-      h('div', { class: 'seg gf-tabs', role: 'tablist' }, ...TABS.map(([k, l]) => h('button', { type: 'button', 'aria-pressed': String(k === tab), text: l, onclick: () => { tab = k; render(); } }))),
-      ({ data: dataPane, profile: profilePane, races: racesPane, lifts: liftsPane, ai: aiPane, backup: backupPane })[tab]());
+  // Settings: a short grouped list; each line opens its own page with a way back. open(page) goes straight to one.
+  const PAGE = { profile: ['Profile', () => profilePane()], races: ['Races', () => racesPane()], connections: ['Connections', () => connectionsPane()], data: ['Import and export', () => importPane()], backup: ['Backup', () => backupPane()], ai: ['Coach and AI', () => aiPane()], remove: ['Delete my data', () => deletePane()] };
+  const signedIn = () => !!(GriffinStore.cloud && window.GriffinCloud);
+  const races = () => (Array.isArray(S().races) ? S().races : (dash.data('races').data || [])).length;
+  const day = d => new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  function homePane() {
+    const AI = window.GriffinAI && GriffinAI.ready(), L = window.GriffinLocalAI, last = window.GriffinBackup && GriffinBackup.last();
+    const li = (t, sub, go, cls) => h('button', { type: 'button', class: 'gl-i' + (cls ? ' ' + cls : ''), onclick: typeof go === 'string' ? () => { tab = go; render(); } : go }, h('span', null, h('b', { text: t }), sub ? h('small', { text: sub }) : null), h('i', { 'aria-hidden': 'true', text: '\u203a' }));
+    const group = (t, ...k) => h('section', { class: 'gl-g' }, h('h3', { text: t }), h('div', { class: 'gl' }, k));
+    return h('div', { class: 'gl-all' },
+      group('Training', li('Profile', 'Heart rate, bodyweight, notes', 'profile'), li('Races', races() ? races() + ' on file' : 'None yet; one sets your paces', 'races')),
+      group('Data', li('Connections', window.GriffinCoros && GriffinCoros.connected() ? 'COROS connected' : 'COROS not connected', 'connections'), li('Import and export', 'Watch files, lift history, CSV', 'data'), li('Backup', last ? 'Last: ' + day(last) : 'No backup yet', 'backup')),
+      group('Coach', li('Coach and AI', L && L.prefs().on ? 'On-device model' : AI ? 'Your own AI key' : 'Built-in answers', 'ai')),
+      signedIn() ? group('Account', li('Sign out', 'Your data stays in your account', () => GriffinCloud.signOut()), li('Delete my account', 'Removes everything Griffin stores', 'remove', 'bad')) : group('This browser', li('Delete all data', 'Removes everything kept in this browser', 'remove', 'bad')));
   }
+  let from = null;
+  function open(t) { tab = t === 'lifts' ? 'data' : PAGE[t] ? t : 'home'; if (modal.hidden) from = document.activeElement; modal.hidden = false; render(); }
+  function close() { modal.hidden = true; if (from && from.isConnected) from.focus({ preventScroll: true }); from = null; }
+  const stops = () => [...sheet.querySelectorAll('button,input,select,textarea,a[href],summary,[tabindex="0"]')].filter(x => !x.disabled && x.offsetParent);
+  document.addEventListener('keydown', e => {
+    if (modal.hidden || document.querySelector('.cal-modal:not([hidden])')) return;
+    if (e.key === 'Escape') { if (tab === 'home') close(); else { tab = 'home'; render(); } return; }
+    if (e.key !== 'Tab') return; const f = stops(), i = f.indexOf(document.activeElement); if (!f.length) return;
+    if (i < 0 || (e.shiftKey ? i === 0 : i === f.length - 1)) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus(); }
+  });
+  function render() {
+    shelve(); const p = PAGE[tab];
+    const back = p ? h('button', { class: 'tb-btn gl-back', type: 'button', 'aria-label': 'Back to Settings', text: '\u2039', onclick: () => { tab = 'home'; render(); } }) : null;
+    const title = h('h2', { tabindex: '-1', text: p ? p[0] : 'Settings' });
+    sheet.replaceChildren(h('div', { class: 'gf-head' }, back, title, h('button', { class: 'tb-btn', type: 'button', text: 'Close', onclick: close })), p ? p[1]() : homePane());
+    modal.scrollTop = 0; if (!modal.hidden) title.focus({ preventScroll: true });
+  }
+  // The COROS and Garmin cards are kept up to date by coros.js, so they are moved in and out rather than drawn twice.
+  const cards = () => ['int-coros', 'int-garmin'].map(id => document.getElementById(id)).filter(Boolean);
+  function shelve() { const home = document.getElementById('integrations'); if (home) cards().forEach(c => home.appendChild(c)); }
+  const connectionsPane = () => h('div', { class: 'gf-pane' }, ...cards());
+  const importPane = () => h('div', { class: 'gf-pane' }, h('h3', { class: 'gf-h3', text: 'Watch files' }), dataPane(), liftsPane());
   const field = (label, input, hint) => h('label', { class: 'gf-f' }, h('span', { text: label }), input, hint ? h('small', { text: hint }) : null);
   const note = (t, cls) => h('p', { class: 'rf-note' + (cls ? ' ' + cls : ''), text: t });
 
@@ -36,22 +63,23 @@
   const KEPT = () => window.GriffinCloud && GriffinCloud.enabled() && !(GriffinCloud.localMode && GriffinCloud.localMode()) ? 'What you add is saved to your private Griffin account.' : 'What you add stays in this browser on this device.';
 
   // ---------- data ----------
+  // Read watch files; true when they went in. say(text) and bar(0 to 1) show progress.
+  async function importFiles(files, say, bar) {
+    files = [...files].filter(f => /\.(zip|fit)$/i.test(f.name)); if (!files.length) { say('Choose a .zip or .fit files.'); return false; }
+    say('Reading files\u2026');
+    try {
+      const r = await run({ type: 'import', files, tz: tz(), settings: S() }, m => { bar(m.done / Math.max(1, m.total)); say(m.phase === 'build' ? 'Classifying runs and building your history\u2026' : 'Parsed ' + m.done + ' of ' + m.total + ' files'); });
+      say('Done. ' + r.added + ' new activities (' + r.activities + ' total, ' + r.runs + ' runs' + (r.from ? ', ' + fmtD(r.from) + ' to ' + fmtD(r.to) : '') + ').' + (r.skipped ? ' ' + r.skipped + ' files could not be read.' : '') + (S().races && S().races.length ? '' : ' Next, add a recent race so paces and run types are calibrated to you.'));
+      GriffinStore.saveSettings({ last_import: new Date().toISOString() }); return true;
+    } catch (e) { say('Import failed: ' + e.message); return false; }
+  }
   function dataPane() {
     const status = h('p', { class: 'rf-note', id: 'gf-status' });
     const bar = h('div', { class: 'gf-bar' }, h('i'));
     const inp = h('input', { type: 'file', accept: '.zip,.fit', multiple: true, hidden: true });
     const drop = h('div', { class: 'gf-drop', tabindex: '0', onclick: () => inp.click(), onkeydown: e => { if (e.key === 'Enter') inp.click(); } },
       h('b', { text: 'Drop your watch export here' }), h('span', { text: 'A COROS export .zip, a Garmin export, or any .fit files. Click to choose.' }));
-    const go = async files => {
-      files = [...files].filter(f => /\.(zip|fit)$/i.test(f.name)); if (!files.length) { status.textContent = 'Choose a .zip or .fit files.'; return; }
-      drop.classList.add('busy'); status.textContent = 'Reading files…';
-      try {
-        const r = await run({ type: 'import', files, tz: tz(), settings: S() }, m => { bar.firstChild.style.width = Math.round(m.done / Math.max(1, m.total) * 100) + '%'; status.textContent = m.phase === 'build' ? 'Classifying runs and building your history…' : 'Parsed ' + m.done + ' of ' + m.total + ' files'; });
-        status.textContent = 'Done. ' + r.added + ' new activities (' + r.activities + ' total, ' + r.runs + ' runs' + (r.from ? ', ' + fmtD(r.from) + ' to ' + fmtD(r.to) : '') + ').' + (r.skipped ? ' ' + r.skipped + ' files could not be read.' : '') + (S().races && S().races.length ? '' : ' Next, add a recent race so paces and run types are calibrated to you.');
-        GriffinStore.saveSettings({ last_import: new Date().toISOString() });
-      } catch (e) { status.textContent = 'Import failed: ' + e.message; }
-      drop.classList.remove('busy');
-    };
+    const go = async files => { drop.classList.add('busy'); await importFiles(files, t => { status.textContent = t; }, f => { bar.firstChild.style.width = Math.round(f * 100) + '%'; }); drop.classList.remove('busy'); };
     inp.addEventListener('change', () => go(inp.files));
     drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
     drop.addEventListener('dragleave', () => drop.classList.remove('over'));
@@ -85,9 +113,10 @@
 
   // ---------- races ----------
   const PRESET = [['5K', 3.107], ['10K', 6.214], ['10 mi', 10], ['Half', 13.109], ['Marathon', 26.219]];
+  // Your races list: Settings once saved, else the races dataset (races carried over from the original hub live there).
+  const base = () => Array.isArray(S().races) ? S().races : (((window.dash && dash.data('races')) || {}).data || []).map(r => ({ date: r.date, race: r.race, distance_mi: +r.distance_mi, time_s: +r.time_s, fitness_marker: +r.fitness_marker ? 1 : 0, goal: +r.goal ? 1 : 0 }));
+  async function addRace(r) { GriffinStore.saveSettings({ races: [...base(), r] }); await rebuild(); }
   function racesPane() {
-    // Your races list: Settings once saved, else the races dataset (races carried over from the original hub live there).
-    const base = () => Array.isArray(S().races) ? S().races : (((window.dash && dash.data('races')) || {}).data || []).map(r => ({ date: r.date, race: r.race, distance_mi: +r.distance_mi, time_s: +r.time_s, fitness_marker: +r.fitness_marker ? 1 : 0, goal: +r.goal ? 1 : 0 }));
     const list = base().slice().sort((a, b) => a.date < b.date ? 1 : -1);
     const date = h('input', { type: 'date' }), nm = h('input', { type: 'text', placeholder: 'Brooklyn Half 26' });
     const dist = h('input', { type: 'number', step: '0.001', min: '0.5', placeholder: '13.109' });
@@ -197,21 +226,19 @@
       h('div', { class: 'cal-acts' },
         h('button', { class: 'tb-btn primary', type: 'button', text: 'Download backup', onclick: async () => { const out = await window.GriffinBackup.payload(); const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(out)], { type: 'application/json' })), download: 'griffin-backup-' + new Date().toISOString().slice(0, 10) + '.json' }); a.click(); } }),
         h('button', { class: 'tb-btn', type: 'button', text: 'Restore backup', onclick: () => inp.click() }), inp),
-      window.GriffinBackup ? window.GriffinBackup.section() : null,
+      window.GriffinBackup ? window.GriffinBackup.section() : null, msg);
+  }
+  function deletePane() {
+    const msg = note('');
+    return h('div', { class: 'gf-pane' },
       GriffinStore.cloud && window.GriffinCloud ? h('div', { class: 'cal-acts' },
         note('Delete my account removes everything Griffin stores for you: plan, logs, run history, settings and connections, then your Griffin sign-in. It cannot be undone. Download a backup first if you want a copy. Google asks you to sign in once more to confirm.'),
         h('button', { class: 'tb-btn danger', type: 'button', text: 'Delete my account and data', onclick: async e => { const b = e.target; if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Click again to delete your account for good'; return; } b.disabled = true; msg.textContent = 'Deleting…'; try { await GriffinCloud.deleteAccount(); } catch (err) { console.error('delete account', err); b.disabled = false; b.dataset.armed = ''; b.textContent = 'Delete my account and data'; msg.textContent = 'Not deleted: ' + (err.message || err); } } }))
-      : h('div', { class: 'cal-acts' }, h('button', { class: 'tb-btn danger', type: 'button', text: 'Delete all data in this browser', onclick: async e => { if (e.target.dataset.armed !== '1') { e.target.dataset.armed = '1'; e.target.textContent = 'Click again to delete everything'; return; } await GriffinStore.clear(); localStorage.removeItem('griffin-db'); localStorage.removeItem('griffin-settings'); location.reload(); } })), msg);
+      : h('div', { class: 'cal-acts left' }, note('Removes your plan, logs, run history and settings from this browser. It cannot be undone. Download a backup first if you want a copy.'), h('button', { class: 'tb-btn danger', type: 'button', text: 'Delete all data in this browser', onclick: async e => { if (e.target.dataset.armed !== '1') { e.target.dataset.armed = '1'; e.target.textContent = 'Click again to delete everything'; return; } await GriffinStore.clear(); localStorage.removeItem('griffin-db'); localStorage.removeItem('griffin-settings'); location.reload(); } })), msg);
   }
 
   // ---------- header button + empty state ----------
   const btn = h('button', { class: 'tb-btn gf-gear', type: 'button', text: 'Settings', onclick: () => open() });
   const top = document.getElementById('hx-actions') || document.querySelector('.hx'); if (top) top.appendChild(btn);
-  const empty = h('div', { class: 'gf-empty', hidden: true },
-    h('div', null, h('p', { class: 'eyebrow', text: 'Welcome to Griffin' }), h('h2', { text: 'Load your training history to get started' }),
-      h('p', { class: 'rf-note', text: 'Drop in a watch export (COROS, Garmin or any .fit files), add a recent race, and Griffin builds your calendar, fitness curve, race history and lifting progress. Watch files are read on this device. ' + KEPT() })),
-    h('div', { class: 'cal-acts' }, h('button', { class: 'tb-btn primary', type: 'button', text: 'Load my data', onclick: () => open('data') }), h('button', { class: 'tb-btn', type: 'button', text: 'Add a race', onclick: () => open('races') })));
-  const head = document.getElementById('top'); if (head) head.after(empty);
-  dash.onData(() => { const A = dash.data('activities'), L = dash.data('lifts'), PL = dash.data('plan'); const any = (A.data || []).length || (L.data || []).length || ((PL.data || []).length); empty.hidden = !(A.status === 'ok' && !any) || document.documentElement.dataset.sport === 'lift'; });
-  window.GriffinSetup = { open, rebuild };
+  window.GriffinSetup = { open, rebuild, importFiles, addRace, PRESET, toSec, KEPT };
 })();
