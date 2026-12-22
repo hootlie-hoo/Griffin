@@ -146,3 +146,30 @@ journey('the header says when the watch was last checked', async open => {
   const { page } = await open(local({ coros: {} })); await page.locator('#sync-bar .sync-on').click();
   await page.locator('#sync-bar').getByText('Synced just now').waitFor();
 });
+journey('no connection: the app opens from the device and a lift can be logged', async open => {
+  const { page, ctx } = await open(local({ sw: true }));
+  await page.evaluate(async () => { const home = new URL('./', location.href).href; while (!navigator.serviceWorker.controller || !await caches.match(home)) await new Promise(r => setTimeout(r, 50)); }); // the app's files are kept
+  await ctx.setOffline(true); await page.reload(); await page.waitForFunction(() => window.dash && dash.data('runs').data.length > 20);
+  assert.match(await page.locator('#calendar').innerText(), /Easy run/);
+  await page.evaluate(() => Plan.openEditor(dash.data('plan').data.find(p => p.kind === 'lift'))); await page.locator('#cal-sheet').getByRole('button', { name: 'Log it' }).click();
+  await page.locator('#lg').getByRole('button', { name: /Save round/ }).click(); await page.waitForFunction(() => /round 2 of 3/.test(document.getElementById('lg').innerText));
+  assert.equal(await page.evaluate(() => fetch('/?b=1').then(() => 'answered', () => 'failed')), 'failed', 'the update check always asks the site');
+});
+journey('signed in, account out of reach: open the offline copy, log a lift, come back', async open => {
+  const { page } = await open({ fb: { user: T.USER, docs: T.cloudDocs() } }); await page.waitForTimeout(1000); // the plan copy is written a moment after it arrives
+  await page.addInitScript(() => { window.__fb[sessionStorage.getItem('griffin-open-offline') ? 'hang' : 'fail'] = 'unavailable'; });
+  await page.reload(); await page.waitForFunction(() => dash.data('runs').data.length > 20 && dash.data('plan').data.length === 3);
+  assert.match(await page.locator('.gc-gate').innerText(), /can't load your data[\s\S]*Last copy/); await page.getByRole('button', { name: 'Open offline copy' }).click();
+  await page.locator('.gc-off').waitFor(); assert.equal(await page.locator('.gc-gate').count(), 0);
+  const w2 = () => page.evaluate(() => dash.data('plan').data.find(p => p.id === 'w2'));
+  await page.evaluate(() => Plan.openEditor(dash.data('plan').data.find(p => p.kind === 'lift'))); await page.locator('#cal-sheet').getByRole('button', { name: 'Log it' }).click();
+  await page.locator('#lg').getByRole('button', { name: /Save round/ }).click(); await page.waitForFunction(() => /round 2 of 3/.test(document.getElementById('lg').innerText)); await page.waitForFunction(() => /"log":\[\{/.test(dash.data('plan').data.find(p => p.id === 'w2').lift)); assert.match((await w2()).lift, /"log":\[\{"r":5/);
+  await page.waitForTimeout(1000); await page.reload(); await page.locator('.gc-off').waitFor(); assert.match((await w2()).lift, /"log":\[\{"r":5/, 'still there after closing the app');
+  await page.evaluate(() => { window.__fb.hang = null; window.dispatchEvent(new Event('online')); }); await page.locator('.gc-off').waitFor({ state: 'detached' });
+});
+journey('signed in: the device copy shows before the account answers', async open => {
+  const { page } = await open({ fb: { user: T.USER, docs: T.cloudDocs() } }); await page.waitForTimeout(1000);
+  await page.addInitScript(() => { window.__fb.hang = true; }); await page.reload(); await page.waitForFunction(() => dash.data('runs').data.length > 20 && dash.data('plan').data.length === 3, null, { timeout: 3000 });
+  await page.addInitScript(() => { window.__fb.hang = false; window.__fb.user = null; }); await page.reload(); await page.locator('.gc-gate').waitFor(); await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => dash.data('runs').data.length), 0, 'signed out: nothing is shown');
+});

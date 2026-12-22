@@ -7,6 +7,7 @@
   const { monday } = window.RF;
   const tile = (lab, text, unit, det) => h('div', { class: 'st' }, h('span', { class: 'lab', text: lab }), h('span', { class: 'val' }, h('span', { text }), unit ? h('small', { text: unit }) : null), h('span', { class: 'det', text: det || '' }));
   function render() {
+    if (!RF.seen('recap')) return;
     if (window.RF.sport() === 'lift') return;
     const A = dash.data('annual');
     if (A.status === 'error') { ['rx-month', 'rx-heat'].forEach(id => fail($(id))); return; }

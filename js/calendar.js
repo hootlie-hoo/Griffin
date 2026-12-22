@@ -99,7 +99,7 @@
   function range() { if (view === 'week') { const a = monday(anchor); return { a, z: addDays(a, 6) }; } const f = anchor.slice(0, 8) + '01'; const lastDay = iso(new Date(Date.UTC(+anchor.slice(0, 4), +anchor.slice(5, 7), 0))); return { a: monday(f), z: addDays(monday(lastDay), 6) }; }
 
   function renderCal() {
-    const wrap = $('cal-grid'); if (!wrap) return;
+    const wrap = $('cal-grid'); if (!wrap || !RF.seen('calendar')) return;
     const R = dash.data('runs');
     if (R.status === 'error') { fail(wrap); return; }
     if (R.status !== 'ok') return;
@@ -512,10 +512,9 @@
     else { const e = $('fx-proj'); if (e) { e.textContent = '—'; e.classList.remove('dash-skeleton'); } const dd = $('fx-proj-d'); if (dd) dd.textContent = 'Plan workouts after ' + fmtD(a.date) + ' to project form.'; }
   }
   function drawFit() {
-    const el = $('fx-chart'); if (!el) return; const F = dash.data('fitness');
+    const el = $('fx-chart'); if (!el || !RF.seen('fitness')) return; const F = dash.data('fitness');
     if (F.status === 'error') { fail(el); return; } if (F.status !== 'ok') return;
     el.classList.remove('dash-skeleton'); fitKpis(F.data);
-    if ($('fitness').hidden) return;
     const C = dash.colors;
     legend('fx-legend', [['Fitness (42-day)', C[0], 'line'], ['Fatigue (7-day)', C[1], 'line'], ['Form', C[2], 'band'], ['Dashed: projected from plan', 'var(--color-fg-muted)', 'line']]);
     const rows = F.data.map(r => ({ date: r.date, d: pd(r.date), ctl: +r.ctl, atl: +r.atl, tsb: +r.tsb, load: +r.load, pr: +r.projected === 1 }));

@@ -47,8 +47,9 @@
     current: names => G.cloud && window.GriffinCloud ? window.GriffinCloud.current(G.uid, names) : Promise.resolve(true),
     get, del, clear, settings, db, uid: 'local', cloud: false,
     idbGet: get, idbSet: set, localSettings: settings, localPlan: () => all(),
-    set: async (k, v) => { await set(k, v); if (G.cloud && k.startsWith('ds:') && window.GriffinCloud) { try { await window.GriffinCloud.putDs(G.uid, k.slice(3), v); } catch (e) { console.error('cloud save', e); } } },
-    saveSettings: patch => { const s = saveSettings(patch); if (G.cloud) { const c = { ...s }; delete c.ai; G.db.doc('data/users/' + G.uid + '/prefs_settings').set({ json: JSON.stringify(c) }).catch(e => console.error(e)); } return s; },
+    set: async (k, v) => { if (k.startsWith('ds:')) await G.ready(); await set(k, v); if (G.cloud && k.startsWith('ds:') && window.GriffinCloud) { try { await window.GriffinCloud.putDs(G.uid, k.slice(3), v); } catch (e) { console.error('cloud save', e); } } },
+    saveSettings: patch => { const s = saveSettings(patch); if (!G.cloud && window.GriffinCloud && GriffinCloud.device()) { G.ready().then(() => { if (G.cloud) G.saveSettings(patch); }); return s; } // changed on the device copy before sign-in answered
+      if (G.cloud) { const c = { ...s }; delete c.ai; G.db.doc('data/users/' + G.uid + '/prefs_settings').set({ json: JSON.stringify(c) }).catch(e => console.error(e)); } return s; },
     useCloud: (fs, uid) => { G.db = fs; G.uid = uid; G.cloud = true; },
     exportPlan: () => { const m = all(); return Object.fromEntries(Object.entries(m).filter(([k]) => !/prefs_(garmin|coros)/.test(k))); },
     importPlan: async m => {

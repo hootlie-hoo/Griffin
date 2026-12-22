@@ -136,3 +136,8 @@ cd tests && npm install && npx playwright install chromium && npm test
 ```
 
 If `js/import-worker.js` changes, update its tag in `js/store.js` (the last test prints the new one).
+
+## Offline use
+`sw.js` keeps Griffin's own files on the device. The page always comes from the network first, so a new version wins; without a connection the kept copy opens. Bump the `?v=` tags and `griffin-build` in `index.html` with every change to a script or style, as before. When the Firebase SDK version changes in `js/cloud.js`, change it in `sw.js` too.
+
+Signed in, the copy on the device shows before the account answers (`GriffinCloud.device()` in `js/cloud.js`, `early` in `js/dash.js`). Offline, small changes such as a logged lift wait in Firestore's own queue and are sent when the connection is back. Whole datasets (run history) are only changed online.

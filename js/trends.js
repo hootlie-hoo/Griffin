@@ -167,6 +167,7 @@
     return [];
   }
   function draw() {
+    if (!RF.seen('fitness')) return;
     const el = $('tb-chart');
     if (!cache || cacheVer !== dash.version()) { cache = build(); cacheVer = dash.version(); }
     if (!cache) return; if (cache.error) return fail(el);

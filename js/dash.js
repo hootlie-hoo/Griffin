@@ -7,8 +7,23 @@ window.dash = (function () {
   Object.keys(STORE).forEach(k => { src[k] = { status: 'loading', data: [] }; });
   const emit = () => { ver++; Object.keys(memo).forEach(k => delete memo[k]); if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; subs.forEach(fn => { try { fn(); } catch (e) { console.error(e); } }); }); };
   // Datasets live in the browser (IndexedDB), written by the importer. Reload them whenever an import finishes.
-  const loadAll = () => GriffinStore.ready().then(() => Promise.all(Object.keys(FILES).map(k => GriffinStore.get('ds:' + k).then(rows => { const r = Array.isArray(rows) ? rows : []; r.columns = r.length ? Object.keys(r[0]) : []; src[k] = { status: 'ok', data: r, columns: r.columns }; }).catch(() => { src[k] = { status: 'ok', data: [] }; })))).then(emit);
-  loadAll(); window.addEventListener('griffin-data', loadAll); window.addEventListener('griffin-settings', () => emit());
+  let out = false; // signed out while the device copy was being read
+  const loadNow = () => Promise.all(Object.keys(FILES).map(k => GriffinStore.get('ds:' + k).then(rows => { const r = Array.isArray(rows) && !out ? rows : []; r.columns = r.length ? Object.keys(r[0]) : []; src[k] = { status: 'ok', data: r, columns: r.columns }; }).catch(() => { src[k] = { status: 'ok', data: [] }; }))).then(emit);
+  const loadAll = () => GriffinStore.ready().then(loadNow);
+  // The account's copy on this device shows at once. When sign-in answers, load again only if something newer came down.
+  const Cl = window.GriffinCloud, early = Cl ? Cl.device() : null;
+  if (!early) loadAll();
+  else {
+    loadNow();
+    Object.entries(STORE).forEach(([k, s]) => GriffinStore.idbGet((s.coll ? 'sync:' : 'doc:') + (s.coll || k)).then(C => {
+      if (out || !C || C.uid !== early || src[k].status !== 'loading') return; src[k] = { status: 'ok', data: s.coll ? C.docs.filter(d => !d._del) : C.data }; emit();
+    }).catch(() => {}));
+    GriffinStore.ready().then(u => {
+      if (u) { if (Cl.state.changed) { window.dispatchEvent(new Event('griffin-settings')); return loadNow(); } return; }
+      if (!Cl.state.error) { out = true; Object.keys(src).forEach(k => { src[k] = { status: 'ok', data: [] }; }); emit(); } // signed out, or new terms to accept: show nothing
+    });
+  }
+   window.addEventListener('griffin-data', loadAll); window.addEventListener('griffin-settings', () => emit());
   let uidP = null;
   const ctx = () => { if (!uidP) uidP = GriffinStore.ready().then(() => ({ db: GriffinStore.db, uid: GriffinStore.uid })); return uidP; };
   // Signed in, collections sync by change time: this browser keeps its own copy (IndexedDB) and Firestore sends only the
@@ -22,11 +37,12 @@ window.dash = (function () {
     const key = 'sync:' + coll; const ref = c.db.collection('data/users/' + c.uid + '/' + coll);
     const L = live[k] = { docs: new Map(), at: 0, fullAt: 0 }; let t = 0;
     const save = () => { clearTimeout(t); t = setTimeout(() => GriffinStore.idbSet(key, { v: SYNC_V, uid: c.uid, at: L.at, fullAt: L.fullAt, docs: [...L.docs.values()] }).catch(() => {}), 800); };
-    const take = d => { const x = { id: d.id, ...d.data() }; x._u = ms(x._u); if (x._u > L.at) L.at = x._u; L.docs.set(d.id, x); };
+    L.save = save; const take = d => { const x = { id: d.id, ...d.data() }; x._u = ms(x._u); if (x._u > L.at) L.at = x._u; L.docs.set(d.id, x); };
     (async () => {
       const C = await GriffinStore.idbGet(key).catch(() => null);
-      if (C && C.v === SYNC_V && C.uid === c.uid && Date.now() - C.fullAt < FULL_EVERY) { C.docs.forEach(x => L.docs.set(x.id, x)); L.at = C.at; L.fullAt = C.fullAt; publish(k); }
-      else { const snap = await ref.get(); L.docs.clear(); L.at = 0; snap.docs.forEach(take); L.fullAt = Date.now(); publish(k); save(); }
+      if (C && C.v === SYNC_V && C.uid === c.uid && (GriffinCloud.state.offline || Date.now() - C.fullAt < FULL_EVERY)) { C.docs.forEach(x => L.docs.set(x.id, x)); L.at = C.at; L.fullAt = C.fullAt; publish(k); }
+      else { const snap = await ref.get({ source: 'server' }); // never from Firestore's partial offline cache
+        L.docs.clear(); L.at = 0; snap.docs.forEach(take); L.fullAt = Date.now(); publish(k); save(); }
       ref.where('_u', '>', firebase.firestore.Timestamp.fromMillis(Math.max(0, L.at - OVERLAP))).onSnapshot(snap => {
         let n = 0; snap.docChanges().forEach(ch => { if (ch.type !== 'removed') { take(ch.doc); n++; } }); if (n) { publish(k); save(); }
       }, err);
@@ -37,9 +53,10 @@ window.dash = (function () {
     const { coll, id, op, data: d } = e.detail || {}; const k = Object.keys(live).find(x => STORE[x].coll === coll); if (!k) return;
     const L = live[k], prev = L.docs.get(id);
     if (op === 'delete') L.docs.delete(id); else L.docs.set(id, { ...(op === 'merge' && prev ? prev : {}), ...d, id });
-    publish(k);
+    publish(k); L.save();
   });
   ctx().then(c => {
+    if (early && !GriffinStore.cloud) return; // no account yet: the block above decides what shows
     if (!c) { Object.keys(STORE).forEach(k => { src[k] = { status: 'ok', data: [], offline: true }; }); emit(); return; }
     Object.entries(STORE).forEach(([k, s]) => {
       const base = 'data/users/' + c.uid + '/';
@@ -48,7 +65,10 @@ window.dash = (function () {
       if (k === 'season' && !(((window.GriffinConfig || {}).features || {}).season)) { src[k] = { status: 'ok', data: [] }; return; } // Season tab is off
       if (s.coll && GriffinStore.cloud) syncColl(c, k, s.coll, err);
       else if (s.coll) c.db.collection(base + s.coll).onSnapshot(snap => { src[k] = { status: 'ok', data: snap.docs.map(d => ({ id: d.id, ...d.data() })) }; emit(); }, err);
-      else c.db.doc(base + s.doc).onSnapshot(d => { src[k] = { status: 'ok', data: d.exists ? [{ id: d.id, ...d.data() }] : [] }; emit(); }, err);
+      else c.db.doc(base + s.doc).onSnapshot(d => {
+        if (!d.exists && d.metadata && d.metadata.fromCache && src[k].data.length) return; // offline and not in Firestore's cache: keep our copy
+        src[k] = { status: 'ok', data: d.exists ? [{ id: d.id, ...d.data() }] : [] }; emit(); if (GriffinStore.cloud) GriffinStore.idbSet('doc:' + k, { uid: c.uid, data: src[k].data }).catch(() => {});
+      }, err);
     });
   }).catch(() => { Object.keys(STORE).forEach(k => { src[k] = { status: 'ok', data: [], offline: true }; }); emit(); });
 
