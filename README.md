@@ -16,9 +16,9 @@ A training hub for people who run and lift. Load your watch history and Griffin 
 
 ## How people use it
 
-1. Open the site and click **Load my data**.
-2. Drop in a watch export: a COROS bulk export `.zip`, a Garmin export, or any `.fit` files.
-3. Add a recent race or two under **Settings > Races**. Races calibrate paces and run types.
+1. Open the site. The first visit asks for a watch (connect COROS, or drop in a COROS or Garmin export or any `.fit` files), then a recent race, then which days to run. Each step can be skipped.
+2. More files later: **Settings > Import and export**.
+3. Add more races under **Settings > Races**. Races calibrate paces and run types.
 4. Optional: set resting / max HR, coach notes, a lifting log CSV, and an AI provider key.
 
 **Privacy.** FIT files are parsed in a Web Worker on the user's device. Signed in with Google, data lives in that person's own Firestore space, locked to them by `firestore.rules`, and syncs across phone and computer (see Accounts). Without Firebase config (a self-hosted copy), everything stays in the browser (IndexedDB plus localStorage). The site owner never sees anyone's data. The AI key stays on the device and is sent only to the provider the user picks (Anthropic, OpenAI, Google Gemini, or OpenRouter). Users can download a backup under **Settings > Backup**; AI keys and watch sign-ins are never included.
