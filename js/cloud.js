@@ -12,19 +12,22 @@
   const LEGAL = (window.GriffinConfig || {}).legal || {};
   const TERMS_V = LEGAL.version || '1';
   const PENDING = 'griffin-terms-pending'; // set when the box is ticked on the sign-in card, written to the account after sign-in
-  const state = { enabled: !!(cfg && cfg.apiKey), user: null, fs: null, auth: null, needsTerms: false };
+  const state = { enabled: !!(cfg && cfg.apiKey), user: null, fs: null, auth: null, needsTerms: false, stage: 'files' };
   const consentRef = uid => state.fs.doc('data/users/' + uid + '/prefs_consent');
   async function recordConsent(uid) {
     await consentRef(uid).set({ version: TERMS_V, at: new Date().toISOString(), terms: true, privacy: true, health: true, age: true });
     sessionStorage.removeItem(PENDING);
   }
+  // The SDK is served from Griffin's own address, so a network that blocks Google's file host can't stop the page from starting.
+  const SDK = f => 'js/vendor/firebase/firebase-' + f + '-compat.js?v=' + V;
   const load = src => new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('Could not load ' + src)); document.head.appendChild(s); });
 
   const ready = (async () => {
     if (!state.enabled || LOCAL()) return null;
     try {
-      await load('https://www.gstatic.com/firebasejs/' + V + '/firebase-app-compat.js');
-      await Promise.all([load('https://www.gstatic.com/firebasejs/' + V + '/firebase-auth-compat.js'), load('https://www.gstatic.com/firebasejs/' + V + '/firebase-firestore-compat.js')]);
+      await load(SDK('app'));
+      await Promise.all([load(SDK('auth')), load(SDK('firestore'))]);
+      state.stage = 'account';
       firebase.initializeApp(cfg);
       state.auth = firebase.auth(); state.fs = firebase.firestore();
       stampWrites();
@@ -32,7 +35,7 @@
       try { await state.auth.getRedirectResult(); } catch (e) { console.warn(e); }
       const user = await new Promise(res => { const off = state.auth.onAuthStateChanged(u => { off(); res(u); }); });
       if (!user) return null;
-      state.user = user;
+      state.user = user; state.stage = 'data';
       // Terms first: nothing is read from or written to the account's data until the current version is accepted.
       if (sessionStorage.getItem(PENDING) === TERMS_V) await recordConsent(user.uid);
       const c = await consentRef(user.uid).get();
@@ -159,15 +162,44 @@
 
   window.GriffinCloud = { ready, state, signIn, signOut, deleteAccount, localOnly, putDs, driveToken, enabled: () => state.enabled, localMode: LOCAL };
 
+  // ---- what to tell someone when sign-in or loading fails ----
+  const BLOCKED = /network|offline|unavailable|timeout|internal-error|could not load|failed to (get|fetch)/i;
+  const quota = e => /quota|exhausted/i.test(e);
+  const tryAgain = h => h('button', { class: 'tb-btn primary gc-big', type: 'button', text: 'Try again', onclick: () => location.reload() });
+  function trouble(h, err) {
+    const who = state.user ? 'You are signed in as ' + (state.user.email || 'your Google account') + ', but ' : '';
+    if (quota(err)) return [h('h2', { text: 'Griffin is over its daily limit' }), h('p', { class: 'rf-note', text: who + (who ? 'the' : 'The') + ' database has hit its limit for today. Nothing was changed or lost. Try again later.' }), tryAgain(h)];
+    return [h('h2', { text: state.user ? 'Griffin can\'t load your data' : 'Griffin can\'t reach Google sign\u2011in' }),
+      h('p', { class: 'rf-note', text: (state.user ? who + 'Google\'s servers did not answer. ' : '') + 'Your data is safe in your account. Something on this network may be blocking Google, usually a VPN, a work network or an ad blocker.' }),
+      h('ol', { class: 'gc-steps' }, h('li', { text: 'Check your connection. If you use a VPN, pause it or exclude ' + location.hostname + ' and googleapis.com.' }), h('li', { text: 'Tap Try again.' })),
+      tryAgain(h), err ? h('details', { class: 'gf-help' }, h('summary', { text: 'Technical detail' }), h('p', { class: 'rf-note', text: err })) : null];
+  }
+  const waiting = h => [h('h2', { text: 'This is taking longer than usual' }),
+    h('p', { class: 'rf-note', text: (state.stage === 'data' ? 'Griffin is still loading your data. ' : 'Griffin is still waiting for Google sign-in. ') + 'It keeps trying, and this message closes by itself when it gets through. A slow connection, a VPN, a work network or an ad blocker can cause this.' }),
+    tryAgain(h), h('button', { class: 'tb-btn gc-link', type: 'button', text: 'Keep waiting', onclick: () => { if (slow) { slow.remove(); slow = null; } } })];
+  const dialog = (h, label, kids) => h('div', { class: 'gc-gate', role: 'dialog', 'aria-modal': 'true', 'aria-label': label }, h('div', { class: 'gc-card' }, h('p', { class: 'eyebrow', text: 'Griffin' }), ...kids.filter(Boolean)));
+  // This script runs before js/core.js defines RF, so wait for the page's scripts before painting anything.
+  const pageReady = document.readyState === 'loading' ? new Promise(res => document.addEventListener('DOMContentLoaded', res, { once: true })) : Promise.resolve();
+  // Nothing after 12 seconds: say so instead of showing "Loading" for ever. Loading carries on behind the card, which goes
+  // away by itself if the account answers.
+  const SLOW_MS = 12000; let slow = null, settled = false;
+  if (state.enabled && !LOCAL()) setTimeout(() => pageReady.then(() => { const { h } = window.RF || {}; if (settled || !h) return; slow = dialog(h, 'Griffin is still waiting', waiting(h)); document.body.appendChild(slow); }), SLOW_MS);
+
   // ---- header + sign-in gate ----
-  ready.then(user => {
+  ready.then(async user => {
+    settled = true; await pageReady; if (slow) { slow.remove(); slow = null; }
     const top = document.getElementById('hx-actions') || document.querySelector('.hx'); const { h } = window.RF || {}; if (!top || !h) return;
     if (!state.enabled) return;
+    // A failed sign-in says why on the card, not in a browser alert.
+    const failed = e => { console.error('sign in', e); const m = String((e && (e.code + ' ' + e.message)) || e); if (/popup-closed|cancelled-popup/.test(m)) return; if (BLOCKED.test(m)) { document.querySelectorAll('.gc-gate').forEach(x => x.remove()); document.body.appendChild(dialog(h, 'Sign-in problem', trouble(h, m))); } else alert(e.message || m); };
     const box = h('div', { class: 'gc-acct' });
-    if (user) box.append(h('span', { class: 'gc-who', text: user.email || user.displayName || 'Signed in' }), h('button', { class: 'tb-btn', type: 'button', text: 'Sign out', onclick: signOut }));
-    else if (!state.needsTerms) box.append(h('button', { class: 'tb-btn primary', type: 'button', text: 'Sign in with Google', onclick: () => signIn().catch(e => alert(e.message)) }));
+    const who = user || state.user;
+    if (who && !state.needsTerms) box.append(h('span', { class: 'gc-who', text: who.email || who.displayName || 'Signed in' }), h('button', { class: 'tb-btn', type: 'button', text: 'Sign out', onclick: signOut }));
+    else if (!state.needsTerms) box.append(h('button', { class: 'tb-btn primary', type: 'button', text: 'Sign in with Google', onclick: () => signIn().catch(failed) }));
     top.appendChild(box);
     if (user || LOCAL()) return;
+    // Sign-in or loading failed: explain it. Signing in again would not help, so the card offers Try again instead.
+    if (state.error && !state.needsTerms) { document.body.appendChild(dialog(h, 'Sign-in problem', trouble(h, state.error))); return; }
     // Agreement box: links open the policy pages in a new tab; the button stays disabled until it is ticked.
     const link = (href, text) => h('a', { href, target: '_blank', rel: 'noopener', text });
     const chk = h('input', { type: 'checkbox', id: 'gc-agree' });
@@ -183,8 +215,8 @@
     } else {
       card.append(h('h2', { text: 'Your training, on every device' }),
         h('p', { class: 'rf-note', text: 'Sign in with your Google account to keep your logs, plans and watch history in your own private space, synced between your phone and computer. Only you can read it.' }),
-        state.error ? h('p', { class: 'rf-note cal-warn', text: state.user ? 'Signed in as ' + (state.user.email || 'your Google account') + ', but your data could not be loaded right now (' + (/quota|exhausted/i.test(state.error) ? 'the database hit its daily limit' : state.error) + '). Nothing was changed or lost. Reload in a while.' : 'Could not reach the sign-in service: ' + state.error }) : null, agree,
-        go = h('button', { class: 'tb-btn primary gc-big', type: 'button', text: 'Sign in with Google', disabled: true, onclick: () => { sessionStorage.setItem(PENDING, TERMS_V); signIn().catch(e => alert(e.message)); } }),
+        agree,
+        go = h('button', { class: 'tb-btn primary gc-big', type: 'button', text: 'Sign in with Google', disabled: true, onclick: () => { sessionStorage.setItem(PENDING, TERMS_V); signIn().catch(failed); } }),
         DEV ? h('button', { class: 'tb-btn gc-link', type: 'button', text: 'Use on this device only (local development)', onclick: localOnly }) : null);
     }
     chk.addEventListener('change', () => { go.disabled = !chk.checked; });
