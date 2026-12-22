@@ -209,6 +209,8 @@
 .gc-gate{position:fixed;inset:0;z-index:100;background:color-mix(in srgb,var(--color-bg) 92%,transparent);backdrop-filter:blur(6px);display:grid;place-items:center;padding:20px}
 .gc-card{max-width:26rem;width:100%;background:var(--color-panel);border:1px solid var(--color-border-line);border-radius:16px;padding:26px;display:flex;flex-direction:column;gap:12px;box-shadow:var(--cds-shadow-popover)}
 .gc-card h2{margin:0;font-size:22px}
+.gc-steps{margin:0;padding-left:1.2em;font-size:var(--cds-font-size-caption);line-height:1.5}
+.gc-steps li+li{margin-top:4px}
 .gc-big{text-align:center;padding:13px 18px;font-size:16px}
 .gc-link{border:0;background:transparent;color:var(--color-fg-muted);text-align:center;text-decoration:underline}
 .gc-agree{display:flex;gap:10px;align-items:flex-start;font-size:var(--cds-font-size-caption);line-height:1.45;color:var(--color-fg-muted);cursor:pointer}
