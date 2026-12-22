@@ -2,8 +2,6 @@
 // firebase: paste your Firebase web app config here to turn on Google sign-in and per-user cloud storage (see README, "Accounts").
 //           Leave null for local-only mode (data stays in each browser).
 // googleClientId: optional, one-tap Drive backups for people who use Griffin without signing in.
-// localai: a copy of the on-device model files on GitHub, tried before Hugging Face (some networks block that). `copy` names an exact commit of
-// the griffin-models repo, so the files can't change under us; `models` lists what it holds. Remove localai to use Hugging Face only.
 // coros: COROS sync / watch push needs a server and a COROS developer app; see README.
 window.GriffinConfig = {
   firebase: {
@@ -25,7 +23,6 @@ window.GriffinConfig = {
   features: { nutrition: false, avatar: false, season: true },
   // premium: { unlockAll: true } unlocks Premium features for everyone (testing only).
   premium: { unlockAll: false },
-  localai: { copy: 'https://raw.githubusercontent.com/hootlie-hoo/griffin-models/215083ddcba1f59b749252c307efdbbd3673874e/', models: ['Qwen3-1.7B-q4f16_1-MLC', 'Qwen3-1.7B-q4f32_1-MLC'] },
   // COROS: self-service MCP + OAuth (no approval). clientId was registered for this address; other addresses register themselves.
   coros: { clientId: '8c93e895-f3d1-4935-96c8-bf7c8e943842', redirect: 'https://hootlie-hoo.github.io/Griffin/' }
 };

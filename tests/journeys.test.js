@@ -173,16 +173,3 @@ journey('signed in: the device copy shows before the account answers', async ope
   await page.addInitScript(() => { window.__fb.hang = false; window.__fb.user = null; }); await page.reload(); await page.locator('.gc-gate').waitFor(); await page.waitForTimeout(300);
   assert.equal(await page.evaluate(() => dash.data('runs').data.length), 0, 'signed out: nothing is shown');
 });
-journey('the on-device model comes from the copy on GitHub, checked and joined', async open => {
-  const { page, ctx } = await open(local()); const id = 'Qwen3-1.7B-q4f16_1-MLC', sha = b => crypto.createHash('sha256').update(b).digest('hex');
-  const big = Buffer.from('first half, second half'), F = { 'params_shard_0.bin': big, 'tensor-cache.json': Buffer.from('{}'), 'tokenizer.json': Buffer.from('{"t":1}'), 'mlc-chat-config.json': Buffer.from('{"c":1}') };
-  const files = Object.entries(F).map(([name, b]) => ({ name, size: b.length, sha256: sha(b), parts: name === 'params_shard_0.bin' ? [name + '.part0', name + '.part1'] : [name] })); let bad = true;
-  await ctx.route(/raw\.githubusercontent\.com\/hootlie-hoo\/griffin-models/, r => {
-    const n = r.request().url().split('/').pop(), H = { 'access-control-allow-origin': '*' };
-    const body = n === 'manifest.json' ? JSON.stringify({ files }) : n.endsWith('.part0') ? big.subarray(0, 10) : n.endsWith('.part1') ? big.subarray(bad ? 11 : 10) : F[n]; return r.fulfill({ status: 200, headers: H, body });
-  });
-  const run = () => page.evaluate(async id => { const P = []; try { await GriffinLocalAI._fill({ prebuiltAppConfig: { model_list: [{ model_id: id, model: 'https://huggingface.co/mlc-ai/' + id }] } }, id, p => P.push(p.progress)); } catch (e) { return e.message; } return P.at(-1); }, id);
-  assert.match(await run(), /did not arrive intact/); bad = false; assert.equal(await run(), 0.9);
-  const got = await page.evaluate(async id => { const u = 'https://huggingface.co/mlc-ai/' + id + '/resolve/main/'; const t = async (c, n) => (await (await caches.open(c)).match(u + n)).text(); return [await t('webllm/model', 'params_shard_0.bin'), await t('webllm/model', 'tokenizer.json'), await t('webllm/config', 'mlc-chat-config.json')]; }, id);
-  assert.deepEqual(got, [String(big), '{"t":1}', '{"c":1}']);
-});
