@@ -211,7 +211,7 @@
     refresh();
     return h('div', null,
       h('h4', { text: 'On-device AI (free, no key)' }),
-      note('A small open model (Qwen3, Apache-2.0) runs in this browser on your graphics card. Your data stays on this device and nothing is billed. It downloads once from Hugging Face. Answers are basic next to large cloud models, and phones are slow. Needs WebGPU: recent Chrome or Edge on a computer, or Safari 26 or later.'),
+      note('A small open model (Qwen3, Apache-2.0) runs in this browser on your graphics card. Your data stays on this device and nothing is billed. It downloads once, from GitHub or Hugging Face. Answers are basic next to large cloud models, and phones are slow. Needs WebGPU: recent Chrome or Edge on a computer, or Safari 26 or later.'),
       h('div', { class: 'gf-grid' }, field('Model', sel), h('label', { class: 'gf-f' }, h('span', { text: 'Use in the Coach' }), on)),
       stat, h('div', { class: 'cal-acts' }, dl, rm), msg);
   }
