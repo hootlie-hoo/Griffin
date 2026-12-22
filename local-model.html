@@ -1,0 +1,7 @@
+<!doctype html>
+<!-- Runs the Coach's on-device model on the processor (js/localai-cpu.js). Griffin opens this page in a hidden frame of its own because using
+     several processor cores needs an isolated page, and isolating Griffin itself could get in the way of Google sign-in. -->
+<html lang="en"><head><meta charset="utf-8"><title>Griffin model</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' blob: 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' blob: https://raw.githubusercontent.com; base-uri 'none'; form-action 'none'">
+<script type="module" src="js/localai-cpu.js?v=4.1.0-1"></script>
+</head><body></body></html>

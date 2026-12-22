@@ -211,7 +211,7 @@ journey('the Coach loads the model again when the graphics card drops it', async
         return (async function* () { yield { choices: [{ delta: { content: 'Run ' } }] }; if (how === 'lose') { worker.postMessage('lose'); await new Promise(() => {}); } yield { choices: [{ delta: { content: 'easy.' } }] }; })();
       } } } };
     }` }));
-  await page.evaluate(() => { Object.defineProperty(navigator, 'gpu', { value: { requestAdapter: async () => ({ features: new Set() }) }, configurable: true }); window.__llm = { loads: [], plan: [] }; });
+  await page.evaluate(() => { GriffinLocalAI.setPrefs({ run: 'card' }); Object.defineProperty(navigator, 'gpu', { value: { requestAdapter: async () => ({ features: new Set() }) }, configurable: true }); window.__llm = { loads: [], plan: [] }; });
   const ask = plan => page.evaluate(async plan => { __llm.plan = plan; __llm.loads = []; try { return [await GriffinLocalAI.ask('How am I doing?', []), __llm.loads]; } catch (e) { return [e.message, __llm.loads]; } }, plan);
   assert.deepEqual(await ask([]), ['Run easy.', [4096]]);
   assert.deepEqual(await ask([]), ['Run easy.', []], 'a loaded model is used again');
@@ -225,4 +225,21 @@ journey('the Coach loads the model again when the graphics card drops it', async
   await page.reload(); await page.waitForFunction(() => window.GriffinLocalAI);
   const sup = there => page.evaluate(async there => { Object.defineProperty(navigator, 'gpu', { value: { requestAdapter: async () => there ? { features: new Set() } : null }, configurable: true }); return GriffinLocalAI.support(); }, there);
   assert.match((await sup(false)).why, /close every browser window/); assert.equal((await sup(true)).ok, true);
+});
+journey('the on-device model runs on the processor: download, resume, answer, settings', async open => {
+  const { page, ctx } = await open(local({ desktop: true })); const sha = b => crypto.createHash('sha256').update(b).digest('hex');
+  const P = ['part one ', 'part two'].map(x => Buffer.from(x)), name = 'm.gguf', files = [{ name, size: 17, parts: [name + '.part0', name + '.part1'], part_sha256: P.map(sha) }]; let bad = true; const asked = [];
+  await ctx.route(/raw\.githubusercontent\.com\/hootlie-hoo\/griffin-models/, r => { const n = r.request().url().split('/').pop(); asked.push(n); return r.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, body: n === 'manifest.json' ? JSON.stringify({ files }) : n.endsWith('.part0') ? P[0] : bad ? 'part bad' : P[1] }); });
+  // Stand-in for llama.cpp; the frame, the messages between it and Griffin, and the storage are the real ones.
+  await ctx.route(/js\/vendor\/wllama\/wllama\.js/, r => r.fulfill({ contentType: 'text/javascript', body: `export const LoggerWithoutDebug = {}; export class Wllama { setCompat() {} async loadModel([b], p) { this.text = await b.text(); this.p = p; } getNumThreads() { return 2; } async exit() {}
+    async createChatCompletion(o) { const t = this.text; return (async function* () { yield { choices: [{ delta: { content: '<think></think>Read: ' } }] }; yield { choices: [{ delta: { content: t + (/# Athlete data/.test(o.messages[0].content) ? ', with data' : '') } }] }; })(); } }` }));
+  const load = () => page.evaluate(() => GriffinLocalAI.load().then(() => 'ok', e => e.message));
+  assert.match(await load(), /Part 2 of the model did not arrive intact/); assert.equal(await page.evaluate(() => GriffinLocalAI.cached()), false);
+  bad = false; asked.length = 0; assert.equal(await load(), 'ok'); assert.deepEqual(asked, [name + '.part1'], 'carries on where it left off');
+  await page.evaluate(() => GriffinLocalAI.setPrefs({ on: true })); await page.locator('#co-nav').click();
+  await page.getByPlaceholder(/^Ask, plan a run/).fill('Is my mileage building sensibly?'); await page.keyboard.press('Enter');
+  await page.waitForFunction(() => /Read: part one part two, with data/.test([...document.querySelectorAll('.co-m.a')].at(-1).innerText));
+  await page.evaluate(() => GriffinLocalAI.remove()); assert.equal(await page.evaluate(() => GriffinLocalAI.cached()), false); assert.equal(await page.locator('iframe[title="On-device model"]').count(), 0);
+  // An earlier version turned the model off after a graphics card crash.
+  await page.evaluate(() => GriffinLocalAI.setPrefs({ on: false, crashed: 5 })); await page.reload(); await page.waitForFunction(() => window.GriffinLocalAI); assert.equal(await page.evaluate(() => GriffinLocalAI.on()), true);
 });
