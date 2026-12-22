@@ -163,7 +163,7 @@
       const det = await fetchDetail(a, opt.force, t => { if (cur && cur.a === a) paint(null, t); });
       if (!cur || cur.a !== a) return;
       if (det && det.none) return paint(null, 'COROS has no watch recording for this session, so there\'s no heart rate or laps.');
-      paint(det, det ? '' : (window.GriffinCoros && GriffinCoros.connected() ? '' : 'Connect COROS on the Integrations tab to load heart rate, pace and laps for this session.'));
+      paint(det, det ? '' : (window.GriffinCoros && GriffinCoros.connected() ? '' : 'Connect COROS in Settings > Connections to load heart rate, pace and laps for this session.'));
     } catch (e) { if (cur && cur.a === a) paint(null, 'Couldn\'t load the detail: ' + (e.message || e) + '.'); }
   }
   function openLift(date, plan) {

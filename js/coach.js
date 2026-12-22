@@ -64,7 +64,7 @@
         const sys = msgs[0].role === 'system' ? msgs.shift().content : '';
         const r = await GriffinAI.sample(sys ? [{ role: 'user', content: sys + '\n\n# Question\n' + msgs.map(m => (m.role === 'user' ? 'Athlete: ' : 'Coach: ') + m.content).join('\n') }] : msgs, { modelTier: 'default' });
         fin(String(r.text || '').trim() || 'No answer came back.');
-      } else fin(L() && L().crashed() ? 'The on-device model ran out of memory on this device last time and the page reloaded, so I turned it off. Phones have little memory for it; try it on a computer.' : 'Turn on the free on-device AI in Settings > AI coach to ask open questions.');
+      } else fin(L() && L().crashed() ? 'The on-device model ran out of memory on this device last time and the page reloaded, so I turned it off. Phones have little memory for it; try it on a computer.' : 'Turn on the free on-device AI in Settings > Coach and AI to ask open questions.');
     } catch (e) { console.error('coach ai', e); fin('The AI model could not answer: ' + (e.message || e.code || e)); }
   }
   let from = null;

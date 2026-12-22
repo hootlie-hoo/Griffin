@@ -502,13 +502,13 @@
     const a = A[A.length - 1], z = data[data.length - 1], prev = A[Math.max(0, A.length - 29)];
     const set = (id, field, row, det) => { const e = $(id); if (!e) return; e.textContent = n1(row[field]); e.classList.remove('dash-skeleton'); const dd = $(id + '-d'); if (dd) dd.textContent = det; };
     const dc = +a.ctl - +prev.ctl;
-    set('fx-ctl', 'ctl', a, 'As of ' + fmtD(a.date) + ' · ' + (dc >= 0 ? '+' : '') + n1(dc) + ' vs 4 weeks earlier');
-    set('fx-atl', 'atl', a, '7-day load as of ' + fmtD(a.date));
-    set('fx-tsb', 'tsb', a, 'Fitness minus fatigue as of ' + fmtD(a.date));
+    set('fx-ctl', 'ctl', a, (dc >= 0 ? '+' : '') + n1(dc) + ' in 4 weeks');
+    set('fx-atl', 'atl', a, '7-day load');
+    set('fx-tsb', 'tsb', a, 'As of ' + fmtD(a.date, '%-d %b'));
     if (+z.projected === 1) set('fx-proj', 'tsb', z, 'Form on ' + fmtD(z.date) + ' if you run the plan · fitness ' + n1(z.ctl));
     // VDOT the run classifier is using, worked out per run from your races and workouts (see classCtx in the pipeline).
     const lv = curVdot(); const ve = $('fx-vdot');
-    if (ve) { ve.classList.remove('dash-skeleton'); ve.textContent = lv ? n1(+lv.vdot) : '—'; const vd = $('fx-vdot-d'); if (vd) vd.textContent = lv ? 'As of ' + fmtD(lv.date) + ' · from ' + lv.vdot_src : 'Appears after your next COROS refresh or watch-file import'; }
+    if (ve) { ve.classList.remove('dash-skeleton'); ve.textContent = lv ? n1(+lv.vdot) : '—'; const vd = $('fx-vdot-d'); if (vd) vd.textContent = lv ? 'From ' + String(lv.vdot_src).replace(/\d{4}-\d\d-\d\d/g, d => fmtD(d, '%-d %b')) : 'Appears after your next COROS refresh or watch-file import'; }
     else { const e = $('fx-proj'); if (e) { e.textContent = '—'; e.classList.remove('dash-skeleton'); } const dd = $('fx-proj-d'); if (dd) dd.textContent = 'Plan workouts after ' + fmtD(a.date) + ' to project form.'; }
   }
   function drawFit() {

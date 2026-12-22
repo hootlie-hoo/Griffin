@@ -1,4 +1,4 @@
-// Lift log export: the lifting log as the two CSVs it was first loaded from (Settings > Lifting log):
+// Lift log export: the lifting log as the two CSVs it was first loaded from (Settings > Import and export):
 //   lifts.csv      date,lift,series,total,weighted,detail,form_note   (one row per lift per session, working sets only)
 //   lift_legs.csv  date,legs_trained,leg_detail
 // Rows from the loaded CSVs come out exactly as they went in, in the same order. Sessions logged in Griffin since then are

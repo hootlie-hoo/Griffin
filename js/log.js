@@ -32,7 +32,7 @@
     $('lg-sum').replaceChildren(h('b', { text: d3.format(',')(rows.length) }), ' activities · ', h('b', { text: d3.format(',')(Math.round(mi)) }), ' mi · ', h('b', { text: d3.format(',')(Math.round(sec / 3600)) }), ' h');
     tb.replaceChildren();
     rows.slice(0, limit).forEach(r => {
-      const tr = h('tr', { class: 'click' + (openKey === r.key ? ' open' : ''), tabindex: '0', 'aria-expanded': String(openKey === r.key) },
+      const tr = h('tr', { class: 'click' + (openKey === r.key ? ' open' : ''), tabindex: '0' },
         h('td', { text: fmtD(r.date, '%a %-d %b %Y') }), h('td', null, pill(r.type)),
         h('td', { class: 'num', text: r.miles > 0.05 ? r.miles.toFixed(2) + ' mi' : '' }), h('td', { class: 'num', text: r.sec ? hms(r.sec) : '' }),
         h('td', { class: 'num', text: r.pace ? r.pace + '/mi' : '' }), h('td', { class: 'num', text: r.hr ? String(r.hr) : '' }),

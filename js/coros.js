@@ -74,13 +74,13 @@
     const t = load(); if (!t) throw { code: 'not_connected', message: 'Connect COROS first.' };
     if (Date.now() < t.exp - 60e3) return t.access;
     // another device may have refreshed already (refresh tokens can rotate): take the account's copy first
-    const c = await getCloud(); if (c === 'off') { keepLocal(null); paintHeader(); throw { code: 'not_connected', message: 'COROS was disconnected. Connect again on the Integrations tab.' }; } if (c && c.refresh !== t.refresh) { keepLocal(c); if (Date.now() < c.exp - 60e3) return c.access; }
-    const cur = load(); if (!cur || !cur.refresh) { store(null); paintHeader(); throw { code: 'expired', message: 'COROS sign-in expired. Connect again on the Integrations tab.' }; }
+    const c = await getCloud(); if (c === 'off') { keepLocal(null); paintHeader(); throw { code: 'not_connected', message: 'COROS was disconnected. Connect again in Settings > Connections.' }; } if (c && c.refresh !== t.refresh) { keepLocal(c); if (Date.now() < c.exp - 60e3) return c.access; }
+    const cur = load(); if (!cur || !cur.refresh) { store(null); paintHeader(); throw { code: 'expired', message: 'COROS sign-in expired. Connect again in Settings > Connections.' }; }
     const tryRefresh = async x => { const j = await token({ grant_type: 'refresh_token', refresh_token: x.refresh, client_id: x.cid, resource: RESOURCE }); const n = { ...x, access: j.access_token, refresh: j.refresh_token || x.refresh, exp: Date.now() + (+j.expires_in || 3600) * 1000 }; store(n); return n.access; };
     try { return await tryRefresh(cur); }
     catch (e) {
       const c2 = await getCloud(); if (c2 && c2 !== 'off' && c2.refresh !== cur.refresh) { keepLocal(c2); try { return Date.now() < c2.exp - 60e3 ? c2.access : await tryRefresh(c2); } catch (e2) {} }
-      store(null); paintHeader(); throw { code: 'expired', message: 'COROS sign-in expired. Connect again on the Integrations tab.' };
+      store(null); paintHeader(); throw { code: 'expired', message: 'COROS sign-in expired. Connect again in Settings > Connections.' };
     }
   }
 
@@ -581,7 +581,7 @@
   }
   setTimeout(autoPull, 4000);
 
-  // ---- UI: sync status in the header; Connect / Disconnect on the Integrations page ----
+  // ---- UI: sync status in the header; Connect / Disconnect in Settings > Connections ----
   let msgT = null; const flash = t => { document.querySelectorAll('.cx-msg').forEach(m => { m.textContent = t || ''; }); clearTimeout(msgT); if (/^(Up to date|\d+ runs? synced)/.test(t || '')) msgT = setTimeout(() => flash(''), 8000); };
   const doConnect = async e => { const b = e.currentTarget; b.disabled = true; try { await connect(); } catch (er) { flash('COROS: ' + (er.message || er)); b.disabled = false; } };
   const ago = t => { const m = Math.floor((Date.now() - t) / 6e4); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.floor(m / 60) + ' h ago' : new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }); };

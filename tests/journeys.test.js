@@ -10,7 +10,7 @@ const sheet = p => p.locator('#cal-sheet').innerText();
 
 journey('every tab opens and prints no broken values', async open => {
   for (const o of [local(), local({ desktop: true }), {}]) {
-    const { page } = await open(o);
+    const { page } = await open(o); const skip = page.getByRole('button', { name: 'Skip set-up' }); if (!o.ds) await skip.click();
     for (const t of ['calendar', 'trends-home', 'run-home', 'lift-home', 'wellness', 'season', 'run-plan', 'lift-plan', 'lift-log', 'races', 'recap', 'log', 'integrations']) {
       await page.evaluate(x => RF.show(x), t); await page.waitForTimeout(150);
       const txt = await page.evaluate(() => [...document.querySelectorAll('.rf-pane:not([hidden])')].map(x => x.innerText).join('\n'));
@@ -114,6 +114,25 @@ journey('desktop calendar: today cards, the more menu, Coach, and focus kept in 
   for (let i = 0; i < 60; i++) { await page.keyboard.press(i % 7 ? 'Tab' : 'Shift+Tab'); assert.ok(await page.evaluate(() => document.getElementById('cal-sheet').contains(document.activeElement)), 'focus left the editor'); }
   await page.keyboard.press('Escape'); assert.ok(await plan.evaluate(e => e === document.activeElement));
   await page.locator('#co-btn').click(); assert.ok(await page.locator('#co').isVisible()); await page.locator('#co-x').click(); assert.ok(await page.locator('#co').isHidden());
+});
+journey('first visit: watch, race and first week, then the calendar', async open => {
+  const { page } = await open({}); const h2 = () => page.locator('#st-up h2').innerText(), ok = t => page.locator('#st-up').getByRole('button', { name: t, exact: true });
+  assert.equal(await h2(), 'Connect your watch'); assert.doesNotMatch(await page.locator('#st-up').innerText(), BAD); await ok('Skip').click();
+  assert.equal(await h2(), 'Add a recent race'); await ok('Save and continue').click(); assert.match(await page.locator('#st-up').innerText(), /Enter the date/);
+  await page.locator('#st-up input[type=date]').fill(T.day(-20)); await page.locator('#st-up input[type=text]').fill('24:30'); await ok('Save and continue').click();
+  await page.waitForFunction(() => document.querySelector('#st-up h2').textContent === 'Plan your first week'); assert.equal(await page.evaluate(() => GriffinStore.settings().races.length), 1);
+  await page.reload(); await page.waitForFunction(() => (document.querySelector('#st-up h2') || {}).textContent === 'Plan your first week');
+  await page.locator('.st-days button').nth(1).click(); await page.locator('.st-days button').nth(3).click(); await ok('Add to my calendar').click();
+  await page.waitForFunction(() => document.getElementById('st-up').hidden && dash.data('plan').data.length === 2); assert.match(await page.locator('#cal-top').innerText(), /Easy run, 3 mi/);
+});
+journey('settings: every page opens and goes back, and COROS is inside', async open => {
+  const { page } = await open(local({ coros: {} })); const s = page.locator('.gf-sheet');
+  await page.evaluate(() => GriffinSetup.open());
+  for (const [name, text] of [['Profile', /Resting HR/], ['Races', /All-out/], ['Connections', /Connected on this device[\s\S]*Garmin/], ['Import and export', /Drop your watch export[\s\S]*Hevy/], ['Backup', /Restore backup/], ['Coach and AI', /On-device AI/], ['Delete all data', /cannot be undone/]]) {
+    await s.locator('.gl-i', { hasText: name }).first().click(); assert.match(await s.innerText(), text, name); assert.doesNotMatch(await s.innerText(), BAD, name); await page.getByRole('button', { name: 'Back to Settings' }).click();
+  }
+  assert.equal(await page.locator('#integrations #int-coros').count(), 1); await page.keyboard.press('Escape'); assert.ok(await s.isHidden());
+  await page.evaluate(() => RF.show('integrations')); assert.match(await s.innerText(), /^[\s\S]*Connections[\s\S]*COROS/);
 });
 journey('the header says when the watch was last checked', async open => {
   const { page } = await open(local({ coros: {} })); await page.locator('#sync-bar .sync-on').click();
