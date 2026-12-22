@@ -169,7 +169,7 @@
   function trouble(h, err) {
     const who = state.user ? 'You are signed in as ' + (state.user.email || 'your Google account') + ', but ' : '';
     if (quota(err)) return [h('h2', { text: 'Griffin is over its daily limit' }), h('p', { class: 'rf-note', text: who + (who ? 'the' : 'The') + ' database has hit its limit for today. Nothing was changed or lost. Try again later.' }), tryAgain(h)];
-    return [h('h2', { text: state.user ? 'Griffin can\'t load your data' : 'Griffin can\'t reach Google sign-in' }),
+    return [h('h2', { text: state.user ? 'Griffin can\'t load your data' : 'Griffin can\'t reach Google sign\u2011in' }),
       h('p', { class: 'rf-note', text: (state.user ? who + 'Google\'s servers did not answer. ' : '') + 'Your data is safe in your account. Something on this network may be blocking Google, usually a VPN, a work network or an ad blocker.' }),
       h('ol', { class: 'gc-steps' }, h('li', { text: 'Check your connection. If you use a VPN, pause it or exclude ' + location.hostname + ' and googleapis.com.' }), h('li', { text: 'Tap Try again.' })),
       tryAgain(h), err ? h('details', { class: 'gf-help' }, h('summary', { text: 'Technical detail' }), h('p', { class: 'rf-note', text: err })) : null];
