@@ -35,6 +35,7 @@ journey('log a planned lift', async open => {
   await page.waitForTimeout(400); const box = await lg.getByRole('button', { name: /Save round/ }).boundingBox(); assert.ok(box.y + box.height <= 844 && box.y > 700, 'Save round sits at the bottom of the screen');
   await lg.getByRole('button', { name: /^One more rep/ }).click(); await lg.getByRole('button', { name: /^More weight/ }).click();
   await lg.getByRole('button', { name: /Save round/ }).click(); await page.waitForFunction(() => /round 2 of 3/.test(document.getElementById('lg').innerText));
+  await page.waitForFunction(() => /"log":\[\{/.test(dash.data('plan').data.find(p => p.id === 'w2').lift)); // the save lands a moment after the next round shows
   assert.deepEqual((await it()).log, [{ r: 6, l: '+5 lb' }]);
   const menu = async t => { await lg.locator('.lg-menu summary').click(); await lg.getByRole('button', { name: t }).click(); };
   await menu('Add a round'); assert.match(await lg.innerText(), /round 4 of 4/); await menu('Remove round 4'); assert.match(await lg.innerText(), /round 3 of 3/);
