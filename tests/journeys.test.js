@@ -124,7 +124,7 @@ journey('desktop calendar: today cards, the more menu, Coach, and focus kept in 
   const { page } = await open(local({ desktop: true }));
   assert.match(await page.locator('#cal-date').innerText(), /Wednesday, 18 March/); assert.match(await page.locator('#cal-top').innerText(), /Today[\s\S]*Easy run, 5 mi[\s\S]*See the workout/); assert.match(await page.locator('#cal-low').innerText(), /Miles by week/);
   const it = page.locator('.cal-it.plan', { hasText: 'Pull day' }), cell = n => page.locator('.cal-day').filter({ has: page.locator('.cal-dn', { hasText: new RegExp('^' + n + '$') }) });
-  assert.equal(await cell(19).locator('.kd.lift').count(), 1); await page.waitForTimeout(100); await it.dragTo(cell(20)); await page.waitForFunction(d => dash.data('plan').data.find(p => p.id === 'w2').date === d, T.day(2));
+  assert.equal(await cell(19).locator('.kd.lift').count(), 1); await cell(20).scrollIntoViewIfNeeded(); await page.waitForTimeout(100); await it.dragTo(cell(20)); await page.waitForFunction(d => dash.data('plan').data.find(p => p.id === 'w2').date === d, T.day(2));
   await page.locator('#cal-v-week').click(); assert.equal(await page.locator('.week .cal-day').count(), 7); assert.match(await page.locator('#cal-prog').innerText(), /of 9 mi/); assert.doesNotMatch(await page.locator('#calendar').innerText(), BAD);
   await page.locator('#cal-more summary').click(); await page.locator('#cal-week-btn').click(); assert.match(await sheet(page), /16 Mar/); await page.keyboard.press('Escape');
   await page.locator('.cal-it', { hasText: 'Pull day' }).hover(); await page.locator('.cal-it', { hasText: 'Pull day' }).locator('.cal-tr').click(); await page.waitForFunction(() => dash.data('plan').data.length === 2); await page.getByRole('button', { name: 'Undo' }).click(); await page.waitForFunction(() => dash.data('plan').data.length === 3);
@@ -196,4 +196,33 @@ journey('the on-device model comes from the copy on GitHub, checked and joined',
   assert.match(await run(), /did not arrive intact/); bad = false; assert.equal(await run(), 0.9);
   const got = await page.evaluate(async id => { const u = 'https://huggingface.co/mlc-ai/' + id + '/resolve/main/'; const t = async (c, n) => (await (await caches.open(c)).match(u + n)).text(); return [await t('webllm/model', 'params_shard_0.bin'), await t('webllm/model', 'tokenizer.json'), await t('webllm/config', 'mlc-chat-config.json')]; }, id);
   assert.deepEqual(got, [String(big), '{"t":1}', '{"c":1}']);
+});
+journey('the Coach loads the model again when the graphics card drops it', async open => {
+  const { page, ctx } = await open(local());
+  // Stand-in for WebLLM: the worker loses its graphics card when told to, and the engine then behaves as the real one does.
+  await ctx.route(/js\/localai-worker\.js/, r => r.fulfill({ contentType: 'text/javascript', body: "self.onmessage = e => { if (e.data === 'lose') self.postMessage({ kind: 'griffin-gpu-lost', content: 'test' }); };" }));
+  await ctx.route(/js\/vendor\/web-llm\.js/, r => r.fulfill({ contentType: 'text/javascript', body: `
+    export const prebuiltAppConfig = { model_list: [] }; export const hasModelInCache = async () => true; export const deleteModelAllInfoInCache = async () => {};
+    export async function CreateWebWorkerMLCEngine(worker, id, o, c) {
+      const F = window.__llm; F.loads.push(c.context_window_size); F.worker = worker;
+      return { interruptGenerate() {}, chat: { completions: { create: async () => {
+        const how = F.plan.shift();
+        if (how === 'unloaded') throw 'ModelNotLoadedError: Model not loaded before trying to complete ChatCompletionRequest.';
+        return (async function* () { yield { choices: [{ delta: { content: 'Run ' } }] }; if (how === 'lose') { worker.postMessage('lose'); await new Promise(() => {}); } yield { choices: [{ delta: { content: 'easy.' } }] }; })();
+      } } } };
+    }` }));
+  await page.evaluate(() => { Object.defineProperty(navigator, 'gpu', { value: { requestAdapter: async () => ({ features: new Set() }) }, configurable: true }); window.__llm = { loads: [], plan: [] }; });
+  const ask = plan => page.evaluate(async plan => { __llm.plan = plan; __llm.loads = []; try { return [await GriffinLocalAI.ask('How am I doing?', []), __llm.loads]; } catch (e) { return [e.message, __llm.loads]; } }, plan);
+  assert.deepEqual(await ask([]), ['Run easy.', [4096]]);
+  assert.deepEqual(await ask([]), ['Run easy.', []], 'a loaded model is used again');
+  await page.evaluate(() => { __llm.worker.postMessage('lose'); }); await page.waitForFunction(() => !GriffinLocalAI.loaded());
+  assert.deepEqual(await ask([]), ['Run easy.', [4096]], 'lost while idle: loads again');
+  assert.deepEqual(await ask(['lose']), ['Run easy.', [2048]], 'lost while answering: loads again with less memory');
+  assert.deepEqual(await ask(['unloaded']), ['Run easy.', [2048]]);
+  const [why, loads] = await ask(['lose', 'lose']); assert.match(why, /graphics card stopped the model/); assert.deepEqual(loads, [2048]);
+  assert.equal(await page.evaluate(() => GriffinLocalAI.busy()), false);
+  // A graphics card that is missing now may be back later: say what to do, and look again.
+  await page.reload(); await page.waitForFunction(() => window.GriffinLocalAI);
+  const sup = there => page.evaluate(async there => { Object.defineProperty(navigator, 'gpu', { value: { requestAdapter: async () => there ? { features: new Set() } : null }, configurable: true }); return GriffinLocalAI.support(); }, there);
+  assert.match((await sup(false)).why, /close every browser window/); assert.equal((await sup(true)).ok, true);
 });

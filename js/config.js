@@ -25,7 +25,7 @@ window.GriffinConfig = {
   features: { nutrition: false, avatar: false, season: true },
   // premium: { unlockAll: true } unlocks Premium features for everyone (testing only).
   premium: { unlockAll: false },
-  localai: { copy: 'https://raw.githubusercontent.com/hootlie-hoo/griffin-models/215083ddcba1f59b749252c307efdbbd3673874e/', models: ['Qwen3-1.7B-q4f16_1-MLC', 'Qwen3-1.7B-q4f32_1-MLC'] },
+  localai: { copy: 'https://raw.githubusercontent.com/hootlie-hoo/griffin-models/fc8d138150e4a6c04e8b2a193065a6e72fca0479/', models: ['Qwen3-1.7B-q4f16_1-MLC', 'Qwen3-1.7B-q4f32_1-MLC', 'Qwen3-0.6B-q4f16_1-MLC', 'Qwen3-0.6B-q4f32_1-MLC'] },
   // COROS: self-service MCP + OAuth (no approval). clientId was registered for this address; other addresses register themselves.
   coros: { clientId: '8c93e895-f3d1-4935-96c8-bf7c8e943842', redirect: 'https://hootlie-hoo.github.io/Griffin/' }
 };
