@@ -126,3 +126,13 @@ Integrations > Connect COROS signs each person into their own COROS account (OAu
 ## Wellness
 
 The Wellness tab (Run and Lift menus) trends nightly sleep, sleep HRV and resting heart rate pulled from COROS through the same browser connection. The first pull takes a year of history (sleep HRV comes 7 days per call, so about a minute); after that it pulls new days automatically every 6 hours while Griffin is open, or on "Update from COROS". "Pull another year" goes further back. Data is stored as the `wellness` dataset and included in backups.
+
+## Tests
+
+`tests/` opens Griffin in a real browser with invented data and runs the main journeys: every tab, sign-in (including when it is blocked), planning, lift logging, COROS refresh and backup restore. Google and COROS are replaced by local stand-ins. GitHub runs them on every pull request.
+
+```
+cd tests && npm install && npx playwright install chromium && npm test
+```
+
+If `js/import-worker.js` changes, update its tag in `js/store.js` (the last test prints the new one).
