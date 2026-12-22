@@ -1,0 +1,94 @@
+// The main journeys, run in a real browser with invented data. Run: cd tests && npm install && npx playwright install chromium && npm test
+const { test, before, after } = require('node:test'); const assert = require('node:assert/strict');
+const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
+const T = require('./helpers');
+before(T.start); after(T.stop);
+const BAD = /\b(null|undefined|NaN)\b|in -\d+ days/;
+const journey = (name, fn) => test(name, async () => { const open = []; try { await fn(async o => { const x = await T.open(o); open.push(x); return x; }); for (const x of open) assert.deepEqual(x.errors, [], 'page errors'); } finally { for (const x of open) await x.ctx.close(); } });
+const local = o => ({ ds: T.data(), plan: T.plan(), ...o });
+const sheet = p => p.locator('#cal-sheet').innerText();
+
+journey('every tab opens and prints no broken values', async open => {
+  for (const o of [local(), local({ desktop: true }), {}]) {
+    const { page } = await open(o);
+    for (const t of ['calendar', 'trends-home', 'run-home', 'lift-home', 'wellness', 'season', 'run-plan', 'lift-plan', 'lift-log', 'races', 'recap', 'log', 'integrations']) {
+      await page.evaluate(x => RF.show(x), t); await page.waitForTimeout(150);
+      const txt = await page.evaluate(() => [...document.querySelectorAll('.rf-pane:not([hidden])')].map(x => x.innerText).join('\n'));
+      assert.doesNotMatch(txt, BAD, t);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), t + ' scrolls sideways');
+    }
+  }
+});
+journey('plan a run, edit it and delete it', async open => {
+  const { page } = await open(local());
+  const n = () => page.evaluate(() => dash.data('plan').data.length);
+  await page.evaluate(d => Plan.openEditor(null, d), T.day(3)); assert.doesNotMatch(await sheet(page), BAD);
+  await page.locator('#cal-sheet').getByRole('button', { name: 'Save', exact: true }).click(); await page.waitForFunction(() => dash.data('plan').data.length === 4);
+  await page.evaluate(d => Plan.openEditor(dash.data('plan').data.find(p => p.date === d)), T.day(3)); assert.doesNotMatch(await sheet(page), BAD);
+  const del = page.locator('#cal-sheet').getByRole('button', { name: /delete/i }).first(); await del.click(); await del.click(); await page.waitForFunction(() => dash.data('plan').data.length === 3);
+  assert.equal(await n(), 3);
+});
+journey('log a planned lift', async open => {
+  const { page } = await open(local());
+  await page.evaluate(() => Plan.openEditor(dash.data('plan').data.find(p => p.kind === 'lift'))); assert.doesNotMatch(await sheet(page), BAD);
+  await page.locator('#cal-sheet').getByRole('button', { name: 'Log it' }).click();
+  await page.getByRole('button', { name: /Save round/ }).first().click();
+  await page.waitForFunction(() => /"r":/.test((dash.data('plan').data.find(p => p.id === 'w2') || {}).lift || ''));
+});
+journey('a day is "not synced yet" until Griffin has data that covers it', async open => {
+  const { page } = await open({ ds: T.data(3), plan: T.plan() });
+  const chips = () => page.evaluate(() => [document.querySelectorAll('.cal-chip.plan.unsynced').length, document.querySelectorAll('.cal-chip.plan.missed').length]);
+  assert.deepEqual(await chips(), [1, 0]);
+  await page.evaluate(t => { GriffinCoros.checked = () => t; window.dispatchEvent(new Event('griffin-data')); }, T.TODAY); await page.waitForTimeout(500);
+  assert.deepEqual(await chips(), [0, 1]);
+});
+journey('sign-in: the card shows for a new visitor', async open => {
+  const { page } = await open({ fb: { user: null } });
+  assert.match(await page.locator('.gc-gate').innerText(), /Sign in with Google/);
+});
+journey('sign-in: blocked or failing services are explained', async open => {
+  const a = await open({ fb: { user: null }, block: 'abort' }); assert.match(await a.page.locator('.gc-gate').innerText(), /can't reach Google[\s\S]*Try again/);
+  const b = await open({ fb: { user: null } }); await b.page.check('#gc-agree'); await b.page.locator('.gc-gate .gc-big').click();
+  await b.page.getByText("can't reach Google", { exact: false }).waitFor();
+  const c = await open({ fb: { user: T.USER, fail: 'unavailable' } }); assert.match(await c.page.locator('.gc-gate').innerText(), /can't load your data/);
+  const d = await open({ fb: { user: T.USER, fail: 'resource-exhausted' } }); assert.match(await d.page.locator('.gc-gate').innerText(), /daily limit/);
+});
+journey('sign-in: no answer after 12 seconds is said out loud', async open => {
+  const { page } = await open({ fb: { user: null }, block: 'stall' });
+  await page.getByText('taking longer than usual').waitFor({ timeout: 15000 });
+});
+journey('signed in: data loads and a COROS refresh saves a new run once', async open => {
+  const { page, calls } = await open({ fb: { user: T.USER, docs: T.cloudDocs() }, coros: { records: T.record('77', T.TODAY, '8.05', 45), delay: 150 } });
+  const n = await page.evaluate(() => dash.data('runs').data.length); assert.ok(n > 20);
+  await page.evaluate(() => Promise.all([GriffinCoros.refresh(), GriffinCoros.refresh()]));
+  assert.equal(await page.evaluate(() => JSON.parse(__docs['data/users/u1/ds_runs__0'].part).length), n + 1);
+  assert.equal(await page.evaluate(() => JSON.parse(__docs['data/users/u1/ds_runs__0'].part).filter(r => r.id === '77').length), 1);
+  assert.equal(calls.filter(c => c === 'querySportRecords').filter((_, i) => i === 0).length, 1);
+  assert.equal(await page.evaluate(() => __writes.filter(w => w === 'data/users/u1/ds_runs').length), 1, 'two refreshes at once share one save');
+});
+// Another device sets run 1005 to Threshold, before the refresh starts or while it is running.
+const otherDevice = page => page.evaluate(() => { const k = 'data/users/u1/ds_runs', rows = JSON.parse(__docs[k + '__0'].part); const r = rows.find(x => x.id === '1005'); r.type = 'T'; r.type_manual = '1'; __docs[k + '__0'] = { part: JSON.stringify(rows) }; __docs[k] = { ...__docs[k], at: '2026-03-18T14:00:00Z' }; });
+for (const when of ['before', 'during']) journey('a refresh keeps a change made on another device ' + when + ' it', async open => {
+  let page, done = false;
+  const x = await open({ fb: { user: T.USER, docs: T.cloudDocs() }, coros: { records: T.record('77', T.TODAY, '8.05', 45), on: async tool => { if (when === 'during' && tool === 'querySportRecords' && !done) { done = true; await otherDevice(page); } } } });
+  page = x.page; if (when === 'before') await otherDevice(page);
+  await page.evaluate(() => GriffinCoros.refresh());
+  const rows = await page.evaluate(() => JSON.parse(__docs['data/users/u1/ds_runs__0'].part));
+  assert.equal(rows.find(r => r.id === '1005').type, 'T'); assert.equal(rows.filter(r => r.id === '77').length, 1);
+});
+journey('a refresh changes nothing when the account cannot be reached', async open => {
+  const { page } = await open({ fb: { user: T.USER, docs: T.cloudDocs() }, coros: { records: T.record('77', T.TODAY, '8.05', 45) } });
+  const r = await page.evaluate(async () => { __fb.fail = 'unavailable'; return GriffinCoros.refresh(); });
+  assert.equal(r.ok, false); assert.equal(await page.evaluate(() => JSON.parse(__docs['data/users/u1/ds_runs__0'].part).some(x => x.id === '77')), false);
+});
+journey('a backup restores into an empty browser', async open => {
+  const a = await open(local()); const file = await a.page.evaluate(async () => JSON.stringify(await GriffinBackup.payload()));
+  const b = await open({}); await b.page.evaluate(() => GriffinSetup.open('backup'));
+  await b.page.locator('#gf-modal input[type=file][accept=".json"]').setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(file) });
+  await b.page.getByText(/^Restored /).waitFor(); await b.page.waitForTimeout(300);
+  for (const k of ['runs', 'plan']) assert.equal(await b.page.evaluate(x => dash.data(x).data.length, k), await a.page.evaluate(x => dash.data(x).data.length, k), k);
+});
+test('the import worker address matches the file', () => {
+  const sha = crypto.createHash('sha256').update(fs.readFileSync(path.join(T.ROOT, 'js/import-worker.js'))).digest('hex').slice(0, 10);
+  assert.ok(fs.readFileSync(path.join(T.ROOT, 'js/store.js'), 'utf8').includes('import-worker.js?v=' + sha), 'update WORKER in js/store.js to ?v=' + sha);
+});
