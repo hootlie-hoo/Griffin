@@ -98,7 +98,7 @@
 .cal-head h2{margin:0;font-size:32px;line-height:1.15}.cal-head p{margin:4px 0 0;color:var(--color-fg-muted)}.cal-head p:empty{display:none}
 .cal-plan{display:inline-flex;align-items:center;gap:8px;min-height:46px;padding:0 20px!important;font-size:15px!important;font-weight:700!important;white-space:nowrap}
 /* cards */
-.ct{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:20px}.ct:empty{display:none}.ct>:only-child{grid-column:1/-1}
+.ct{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px}.ct:empty{display:none}.ct>:only-child{grid-column:1/-1}
 .ct-card,.cal-box{box-sizing:border-box;border:1px solid var(--color-border-line);border-radius:20px;background:var(--color-bg);color:var(--color-fg)}
 .ct-card{display:flex;flex-direction:column;gap:12px;padding:22px 26px}.ct-card h3{margin:0;font-size:21px}
 .ct-link{all:unset;cursor:pointer}.ct-link:hover{text-decoration:underline;text-underline-offset:4px}
@@ -110,13 +110,13 @@ position:relative;isolation:isolate;overflow:hidden;box-sizing:border-box;displa
 .ct-hero h2{margin:8px 0 4px;font-size:27px;line-height:1.14;max-width:15em;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .ct-sub{margin:0;line-height:1.4;font-weight:600;max-width:34em}.ct-hero .ct-sub{max-width:min(34em,82%)}.ct-card .ct-sub{font-weight:500;color:var(--color-fg-muted)}
 .ct-hero .ct-btns{margin-top:14px}
-.ct-hero.big{min-height:300px;padding:34px 36px;border-radius:22px;justify-content:center}.ct-hero.big h2{font-size:clamp(32px,3.6vw,46px);margin:18px 0 12px}.ct-hero.big .ct-btns{margin-top:24px}
+.ct-hero.big{min-height:196px;padding:22px 28px;justify-content:center}.ct-hero.big h2{font-size:29px;margin:8px 0 7px}.ct-hero.big .ct-btns{margin-top:16px}.ct-hero.big .tb-btn{min-height:40px;padding:0 15px;font-size:14.5px}
 .ct-facts{display:flex;flex-wrap:wrap;gap:6px 20px;font-weight:650;max-width:75%}.ct-facts span{display:inline-flex;align-items:center;gap:7px}
 .ct-btns{display:flex;flex-wrap:wrap;gap:8px}.ct-btns .tb-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 17px;font-size:15px;font-weight:700}
 .tb-btn.sq{display:inline-grid;place-items:center;width:44px;padding:0}.tb-btn.sq svg{display:block}
 /* recovery */
-.ct-recov{gap:0;padding-bottom:12px}.ct-recov h3{margin-bottom:12px}
-.ct-rec{display:flex;align-items:center;gap:10px;flex:1;min-height:52px;border-top:1px solid var(--color-border-line)}.ct-rec .n{flex:1;white-space:nowrap;color:var(--color-fg-muted)}.ct-rec .n small{margin-left:6px;font-size:12.5px}
+.ct-recov{gap:0;padding:16px 22px 8px}.ct-recov h3{margin-bottom:8px;font-size:18px}
+.ct-rec{display:flex;align-items:center;gap:10px;flex:1;min-height:36px;font-size:14.5px;border-top:1px solid var(--color-border-line)}.ct-rec .n{flex:1;white-space:nowrap;color:var(--color-fg-muted)}.ct-rec .n small{margin-left:6px;font-size:12.5px}
 .ct-rec b{width:78px;text-align:right;font-weight:750;white-space:nowrap}.ct-spark svg{display:block}
 .ct-rec.sleep .ico,.ct-rec.sleep .ct-spark{color:var(--lift)}.ct-rec.hrv .ico,.ct-rec.hrv .ct-spark{color:var(--color-ok)}.ct-rec.rhr .ico,.ct-rec.rhr .ct-spark{color:var(--run)}.ct-rec.form .ico,.ct-rec.form .ct-spark{color:var(--rest)}
 /* miles by week */
@@ -163,7 +163,7 @@ button.ct-row:hover b{text-decoration:underline;text-underline-offset:3px}
 .clip-on .cal-day,.clip-on .cal-it{cursor:copy!important}.clip-on .cal-day:hover{outline:2px dashed var(--gr);outline-offset:-2px}
 #cal-asof{margin:0;font-size:13px}
 .cal-seg button:focus-visible,.cal-it:focus-visible,.ct-row:focus-visible,.ct-link:focus-visible,.ct-bars button:focus-visible,.ct-li:focus-visible,.ct-dc:focus-visible,.ct-strip button:focus-visible,.cal-more button:focus-visible,.cal-add:focus-visible{outline:2px solid var(--color-fg);outline-offset:1px}
-@media (max-width:1080px){.ct{grid-template-columns:minmax(0,1fr) 320px}.cal-pbar{width:90px}.week .cal-day{padding:10px}.week .cal-day.today{padding:9px}.cal-g.week{gap:8px}.ct-hero.big{padding:26px}}
+@media (max-width:1080px){.ct{grid-template-columns:minmax(0,1fr) 320px}.cal-pbar{width:90px}.week .cal-day{padding:10px}.week .cal-day.today{padding:9px}.cal-g.week{gap:8px}.ct-hero.big{padding:20px 24px}}
 @media (max-width:900px){.ct{grid-template-columns:minmax(0,1fr)}.cal-pbar{display:none}}
 
 /* phones: day selector, the chosen day, then the week or the month */
@@ -176,6 +176,7 @@ button.ct-row:hover b{text-decoration:underline;text-underline-offset:3px}
   .cal-wrap{gap:10px;min-height:0}.cal-more-pop button{padding:12px}
   .cal-clip{position:fixed;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom));top:auto;z-index:45;margin:0;box-shadow:0 10px 30px -10px rgba(0,0,0,.45)}
   .ct-card{padding:16px 18px}
+  .ct-hero{padding:13px 16px;border-radius:18px}.ct-hero h2{margin:3px 0 2px;font-size:21px}.ct-hero .ct-sub{font-size:14px;text-wrap:balance;max-width:min(34em,88%)}.ct-hero .ct-ey{font-size:13px}.ct-hero .ct-btns{margin-top:10px}.ct-hero .tb-btn{min-height:40px;padding:0 14px;font-size:14px}
 }
 .ct-strip{display:flex;gap:4px;margin:0 calc(-1 * max(3vw,14px));padding:6px 0;background:var(--color-bg);border-block:1px solid var(--color-border-line);overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;-webkit-overflow-scrolling:touch}.ct-strip::-webkit-scrollbar{display:none}
 .ct-strip button{all:unset;box-sizing:border-box;cursor:pointer;flex:none;width:46px;min-height:72px;padding:7px 0 8px;border-radius:14px;display:flex;flex-direction:column;align-items:center}
