@@ -31,6 +31,9 @@
   const field = (label, input, hint) => h('label', { class: 'gf-f' }, h('span', { text: label }), input, hint ? h('small', { text: hint }) : null);
   const note = (t, cls) => h('p', { class: 'rf-note' + (cls ? ' ' + cls : ''), text: t });
 
+  // Where data is kept, said as it is: signed in, it is saved to the account.
+  const KEPT = () => window.GriffinCloud && GriffinCloud.enabled() && !(GriffinCloud.localMode && GriffinCloud.localMode()) ? 'What you add is saved to your private Griffin account.' : 'What you add stays in this browser on this device.';
+
   // ---------- data ----------
   function dataPane() {
     const status = h('p', { class: 'rf-note', id: 'gf-status' });
@@ -54,7 +57,7 @@
     drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); go(e.dataTransfer.files); });
     const A = dash.data('activities'); const n = (A.data || []).length;
     return h('div', { class: 'gf-pane' },
-      note(n ? 'Loaded: ' + n + ' activities' + (S().last_import ? ', last import ' + fmtD(S().last_import.slice(0, 10)) : '') + '. Import a newer export any time; duplicates are skipped.' : 'Nothing loaded yet. Everything you add stays in this browser on this device. Nothing is uploaded to a server.'),
+      note(n ? 'Loaded: ' + n + ' activities' + (S().last_import ? ', last import ' + fmtD(S().last_import.slice(0, 10)) : '') + '. Import a newer export any time; duplicates are skipped.' : 'Nothing loaded yet. ' + KEPT()),
       drop, inp, bar, status,
       h('details', { class: 'gf-help' }, h('summary', { text: 'How to get your export' }),
         h('p', { text: 'COROS: in the COROS app or Training Hub, request a bulk export of your activity data (Settings > Account / Privacy, "Export data"). You get an email with a .zip of .fit files.' }),
@@ -205,7 +208,7 @@
   const top = document.getElementById('hx-actions') || document.querySelector('.hx'); if (top) top.appendChild(btn);
   const empty = h('div', { class: 'gf-empty', hidden: true },
     h('div', null, h('p', { class: 'eyebrow', text: 'Welcome to Griffin' }), h('h2', { text: 'Load your training history to get started' }),
-      h('p', { class: 'rf-note', text: 'Drop in a watch export (COROS, Garmin or any .fit files), add a recent race, and Griffin builds your calendar, fitness curve, race history and lifting progress. It all runs in your browser; nothing is uploaded.' })),
+      h('p', { class: 'rf-note', text: 'Drop in a watch export (COROS, Garmin or any .fit files), add a recent race, and Griffin builds your calendar, fitness curve, race history and lifting progress. Watch files are read on this device. ' + KEPT() })),
     h('div', { class: 'cal-acts' }, h('button', { class: 'tb-btn primary', type: 'button', text: 'Load my data', onclick: () => open('data') }), h('button', { class: 'tb-btn', type: 'button', text: 'Add a race', onclick: () => open('races') })));
   const nav = document.querySelector('.rf-nav'); if (nav) nav.parentNode.insertBefore(empty, nav);
   dash.onData(() => { const A = dash.data('activities'), L = dash.data('lifts'), PL = dash.data('plan'); const any = (A.data || []).length || (L.data || []).length || ((PL.data || []).length); empty.hidden = !(A.status === 'ok' && !any) || document.documentElement.dataset.sport === 'lift'; });
