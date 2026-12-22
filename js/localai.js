@@ -217,8 +217,11 @@
       const eq = last && secs(last.marathon_equiv), gap = eq - g.time_s; if (eq > 0 && Math.abs(g.dist_mi - 26.2) < 0.3) t += ' The latest race, ' + last.race + ' in ' + last.time + ', is worth a ' + last.marathon_equiv + ' marathon on paper, ' + (gap > 0 ? clock(gap) + ' slower than the goal' : gap < 0 ? clock(-gap) + ' faster than the goal' : 'exactly the goal') + ': ' + (gap <= 0 ? 'on track' : gap / g.time_s < 0.02 ? 'close, and on track if training goes on as planned' : gap / g.time_s < 0.06 ? 'within reach, but it needs clear progress' : 'a long way off for now') + '.';
       out.push(t);
     }
+    const next = ((S && S.races) || []).map(r => ({ date: r.date, name: r.name || r.short, target: r.target })).concat(D('plan').filter(p => p.kind === 'race').map(p => ({ date: p.date, name: p.title }))).filter(r => r.date >= T && r.name).sort((x, y) => x.date.localeCompare(y.date))[0];
+    if (next) out.unshift('Next race: ' + next.name + ' on ' + next.date + ', in ' + Math.round((Date.parse(next.date) - Date.parse(T)) / DAY / 7) + ' weeks' + (next.target ? ', target ' + next.target : '') + '.'); else out.unshift('Next race: nothing on the calendar.');
     const mon = addD(T, -((new Date(T + 'T12:00:00Z').getUTCDay() + 6) % 7)), W = D('weekly').filter(r => r.week < mon && r.week >= addD(mon, -84)).sort((x, y) => x.week.localeCompare(y.week)).map(r => +r.actual_mi || 0), a = avg(W.slice(-4)), b = W.length >= 8 ? avg(W.slice(-8, -4)) : null;
     if (a != null) { const d = b ? (a / b - 1) * 100 : null; out.push('Mileage: the last 4 full weeks average ' + n1(a) + ' mi a week' + (d == null ? '' : ', ' + (Math.abs(d) < 5 ? 'about the same as' : Math.round(Math.abs(d)) + '% ' + (d > 0 ? 'more' : 'less') + ' than') + ' the 4 weeks before (' + n1(b) + ')') + '. Biggest week of the last 12: ' + Math.round(Math.max(...W)) + ' mi.'); }
+    const far = D('runs').filter(q => q.date <= T && q.date > addD(T, -70) && +q.miles >= 10).slice(-3); if (far.length) out.push('Last long runs: ' + far.map(q => q.date + ' ' + n1(q.miles) + ' mi at ' + (q.avg_pace || pace(q.avg_pace_s)) + '/mi').join(', ') + '.');
     const X = D('wellness'), win = (n, k) => avg(X.filter(r => r.date > addD(T, -n) && r.date <= T && r[k] != null && r[k] !== '').map(r => +r[k]).filter(v => !isNaN(v)));
     const cmp = (name, k, unit, f, good) => { const v = win(7, k), u = win(60, k); if (v == null || u == null || !u) return; const d = (v / u - 1) * 100; out.push(name + ': ' + f(v) + unit + ' over 7 days against ' + f(u) + ' normally, ' + (Math.abs(d) < 4 ? 'normal' : (d > 0) === (good > 0) ? 'better than usual' : 'worse than usual') + '.'); };
     cmp('Sleep', 'sleep_min', ' h', v => n1(v / 60), 1); cmp('HRV', 'hrv', ' ms', Math.round, 1); cmp('Resting heart rate', 'rhr', ' bpm', Math.round, -1);
@@ -253,7 +256,7 @@
       const wt = N.filter(d => +d.weight > 0).sort((a, b) => (a.date || a.id).localeCompare(b.date || b.id)); if (wt.length) out.push('Weigh-ins: ' + wt.map(d => (d.date || d.id).slice(5) + ' ' + n1(d.weight) + ' lb').join(', '));
       return out;
     }));
-    parts.push(safe('Planned, next 7 days', () => D('plan').filter(p => p.date >= T && p.date <= addD(T, 7) && (p.kind || 'run') !== 'note').sort((a, b) => a.date.localeCompare(b.date)).slice(0, 20).map(p => '- ' + p.date + ' ' + (p.kind || 'run') + ': ' + (p.title || '') + (+p.planned_mi ? ' ' + n1(p.planned_mi) + ' mi' : ''))));
+    parts.push(safe('Planned, next 7 days (not done yet)', () => D('plan').filter(p => p.date >= T && p.date <= addD(T, 7) && (p.kind || 'run') !== 'note').sort((a, b) => a.date.localeCompare(b.date)).slice(0, 20).map(p => '- ' + p.date + ' ' + (p.kind || 'run') + ': ' + (p.title || '') + (+p.planned_mi ? ' ' + n1(p.planned_mi) + ' mi' : ''))));
     const coachNotes = (() => { try { const s = window.GriffinStore && GriffinStore.settings(); return s ? [s.coach_notes, s.lift_notes].filter(Boolean).join('\n') : ''; } catch (e) { return ''; } })();
     if (coachNotes) parts.push('## Athlete notes\n' + String(coachNotes).slice(0, 800));
     let txt = parts.filter(Boolean).join('\n\n');
