@@ -37,7 +37,7 @@ journey('log a planned lift', async open => {
 });
 journey('a day is "not synced yet" until Griffin has data that covers it', async open => {
   const { page } = await open({ ds: T.data(3), plan: T.plan() });
-  const chips = () => page.evaluate(() => [document.querySelectorAll('.cal-chip.plan.unsynced').length, document.querySelectorAll('.cal-chip.plan.missed').length]);
+  const chips = () => page.evaluate(() => [document.querySelectorAll('.ct-li.unsynced').length, document.querySelectorAll('.ct-li.missed').length]);
   assert.deepEqual(await chips(), [1, 0]);
   await page.evaluate(t => { GriffinCoros.checked = () => t; window.dispatchEvent(new Event('griffin-data')); }, T.TODAY); await page.waitForTimeout(500);
   assert.deepEqual(await chips(), [0, 1]);
@@ -91,4 +91,31 @@ journey('a backup restores into an empty browser', async open => {
 test('the import worker address matches the file', () => {
   const sha = crypto.createHash('sha256').update(fs.readFileSync(path.join(T.ROOT, 'js/import-worker.js'))).digest('hex').slice(0, 10);
   assert.ok(fs.readFileSync(path.join(T.ROOT, 'js/store.js'), 'utf8').includes('import-worker.js?v=' + sha), 'update WORKER in js/store.js to ?v=' + sha);
+});
+journey('phone calendar: opens on today, and the month shows and opens every day', async open => {
+  const { page } = await open(local()); const t = s => page.locator(s).innerText();
+  assert.equal(await page.evaluate(() => scrollY), 0);
+  assert.match(await t('#ct-day'), /Today, Wed 18 Mar[\s\S]*Easy run, 5 mi/); assert.match(await t('#cal-top'), /Next, tomorrow[\s\S]*Pull day/);
+  await page.locator('.ct-strip button').nth(3).click(); assert.match(await t('#ct-day'), /Thu 19 Mar[\s\S]*Pull day/);
+  await page.getByRole('button', { name: 'Month', exact: true }).click(); assert.equal(await page.locator('.ct-dc:not(.out)').count(), 31);
+  await page.locator('.ct-dc', { hasText: /^17/ }).click(); assert.match(await t('#ct-day'), /Tue 17 Mar[\s\S]*Yesterday easy/); assert.doesNotMatch(await t('#calendar'), BAD);
+  await page.locator('#cal-next').click(); assert.equal(await t('#cal-label'), 'April 2026'); await page.locator('#cal-today').click(); assert.equal(await t('#cal-label'), 'March 2026');
+});
+journey('phone calendar: copy a week and paste it into another', async open => {
+  const { page } = await open(local());
+  await page.getByRole('button', { name: 'Copy week', exact: true }).click(); await page.locator('#cal-next').click(); await page.locator('.ct-li').first().click();
+  await page.waitForFunction(() => dash.data('plan').data.length === 6);
+});
+journey('desktop calendar: today cards, the more menu, Coach, and focus kept in the editor', async open => {
+  const { page } = await open(local({ desktop: true }));
+  assert.match(await page.locator('#cal-top').innerText(), /Today, Wed 18 Mar[\s\S]*Tomorrow[\s\S]*Pull day[\s\S]*This week/);
+  await page.locator('#cal-more summary').click(); await page.locator('#cal-paces-btn').click(); assert.match(await sheet(page), /Training paces/); await page.keyboard.press('Escape');
+  const plan = page.locator('.cal-plan'); await plan.click();
+  for (let i = 0; i < 60; i++) { await page.keyboard.press(i % 7 ? 'Tab' : 'Shift+Tab'); assert.ok(await page.evaluate(() => document.getElementById('cal-sheet').contains(document.activeElement)), 'focus left the editor'); }
+  await page.keyboard.press('Escape'); assert.ok(await plan.evaluate(e => e === document.activeElement));
+  await page.locator('#co-btn').click(); assert.ok(await page.locator('#co').isVisible()); await page.locator('#co-x').click(); assert.ok(await page.locator('#co').isHidden());
+});
+journey('the header says when the watch was last checked', async open => {
+  const { page } = await open(local({ coros: {} })); await page.locator('#sync-bar .sync-on').click();
+  await page.locator('#sync-bar').getByText('Synced just now').waitFor();
 });

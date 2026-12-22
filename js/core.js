@@ -48,7 +48,7 @@
   const HASH = { season: 'season', nutrition: 'nutrition', calendar: 'calendar', 'trends-home': 'trends', wellness: 'wellness' };
   const state = { tab: 'calendar', sport: 'run', stack: [], sub: { run: 'fitness', lift: 'lift-progress' } };
   const trView = document.getElementById('tr-view');
-  const mainBtns = [...document.querySelectorAll('.rf-main button')];
+  const mainBtns = [...document.querySelectorAll('.rf-main [data-top]')];
   const gs = document.getElementById('gs'), gsBody = document.getElementById('gs-body'), gsTitle = document.getElementById('gs-title'), gsPrev = document.getElementById('gs-prev');
   const homes = new Map(); // pane id -> placeholder comment where it lives in the page
   const pane = id => document.getElementById(id);

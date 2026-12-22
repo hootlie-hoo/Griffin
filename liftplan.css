@@ -196,7 +196,7 @@
 @media (max-width:700px){.rp-step{grid-template-columns:auto 1fr}.rp-x{grid-column:1/-1;justify-content:flex-start}.rp-fields input,.rp-fields select{font-size:16px}}
 
 /* backup banner */
-.gb-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 14px;margin:0 0 var(--cds-gap-md);border:1px solid var(--c0);border-radius:12px;background:color-mix(in srgb,var(--c0) 8%,var(--color-bg));font-size:14px}
+.gb-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 14px;margin:0;border:1px solid var(--c0);border-radius:12px;background:color-mix(in srgb,var(--c0) 8%,var(--color-bg));font-size:14px}
 .gb-bar span{flex:1;min-width:12rem}
 .gb-sec{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--color-border-line);padding-top:12px;margin-top:6px}
 .gb-sec h4{margin:0;font-size:15px}

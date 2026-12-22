@@ -211,7 +211,7 @@
     h('div', null, h('p', { class: 'eyebrow', text: 'Welcome to Griffin' }), h('h2', { text: 'Load your training history to get started' }),
       h('p', { class: 'rf-note', text: 'Drop in a watch export (COROS, Garmin or any .fit files), add a recent race, and Griffin builds your calendar, fitness curve, race history and lifting progress. Watch files are read on this device. ' + KEPT() })),
     h('div', { class: 'cal-acts' }, h('button', { class: 'tb-btn primary', type: 'button', text: 'Load my data', onclick: () => open('data') }), h('button', { class: 'tb-btn', type: 'button', text: 'Add a race', onclick: () => open('races') })));
-  const nav = document.querySelector('.rf-nav'); if (nav) nav.parentNode.insertBefore(empty, nav);
+  const head = document.getElementById('top'); if (head) head.after(empty);
   dash.onData(() => { const A = dash.data('activities'), L = dash.data('lifts'), PL = dash.data('plan'); const any = (A.data || []).length || (L.data || []).length || ((PL.data || []).length); empty.hidden = !(A.status === 'ok' && !any) || document.documentElement.dataset.sport === 'lift'; });
   window.GriffinSetup = { open, rebuild };
 })();
