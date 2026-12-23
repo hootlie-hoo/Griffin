@@ -10,7 +10,6 @@
   const addDays = (s, n) => iso(new Date(Date.parse(s + 'T00:00:00Z') + n * 864e5));
   const dow = s => (new Date(s + 'T00:00:00Z').getUTCDay() + 6) % 7;
   const monday = s => addDays(s, -dow(s));
-  const shiftMonth = (s, k) => iso(new Date(Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1 + k, 1)));
   const todayISO = window.RF.today;
   const fmtD = (s, f) => d3.utcFormat(f || '%-d %b %Y')(pd(s));
   const n1 = v => (Math.round((+v || 0) * 10) / 10).toFixed(1);
@@ -80,7 +79,7 @@
 
   // Phones (up to 760 px) open on this week with today on top; wider screens open on the month.
   const phone = matchMedia('(max-width:760px)');
-  let view = phone.matches ? 'week' : 'month', anchor = todayISO(), sel = todayISO(), S = null, ed = null;
+  let view = phone.matches ? 'week' : 'month', anchor = todayISO(), sel = todayISO(), top = null, S = null, ed = null; // top: the first week in the month view, null for where it opens
   function prep() {
     const R = dash.data('runs'), D = dash.data('daily'), PL = dash.data('plan'), WK = dash.data('weekly'), WS = dash.data('weeks'), A = dash.data('activities');
     const push = (m, k, v) => { if (!m.has(k)) m.set(k, []); m.get(k).push(v); };
@@ -97,7 +96,18 @@
     return { actBy, runsBy, dayBy, planBy, wk, wmeta, otherBy, last, wlBy };
   }
   const findPlan = id => { for (const v of S.planBy.values()) { const p = v.find(x => x.id === id); if (p) return p; } return null; };
-  function range() { if (view === 'week') { const a = monday(anchor); return { a, z: addDays(a, 6) }; } const f = anchor.slice(0, 8) + '01'; const lastDay = iso(new Date(Date.UTC(+anchor.slice(0, 4), +anchor.slice(5, 7), 0))); return { a: monday(f), z: addDays(monday(lastDay), 6) }; }
+  // The month view is a run of weeks, not a calendar month: last week, this week and the weeks after, until it is scrolled.
+  const span = () => (phone.matches ? 5 : 6), topWeek = () => top || addDays(monday(todayISO()), -7);
+  function range() { const a = view === 'week' ? monday(anchor) : topWeek(); return { a, z: addDays(a, view === 'week' ? 6 : span() * 7 - 1) }; }
+  const inView = d => { const { a, z } = range(); return d >= a && d <= z; };
+  // Bring a day into the month view, with the week before it on top.
+  const reveal = d => { if (view === 'month' && !inView(d)) top = addDays(monday(d), -7); };
+  // Scroll the month view by whole weeks. The button pressed stays under the pointer although the weeks differ in height.
+  function roll(n) {
+    const f = document.activeElement, k = f && f.dataset ? f.dataset.roll : '', y = k && f.getBoundingClientRect().top; top = addDays(topWeek(), 7 * n); if (top === addDays(monday(todayISO()), -7)) top = null;
+    if (!phone.matches && !inView(sel)) sel = inView(todayISO()) ? todayISO() : topWeek(); anchor = sel; renderCal();
+    const e = k && document.querySelector('[data-roll="' + k + '"]'); if (e) { e.focus({ preventScroll: true }); window.scrollBy(0, e.getBoundingClientRect().top - y); }
+  }
 
   function renderCal() {
     const wrap = $('cal-grid'); if (!wrap || !RF.seen('calendar')) return;
@@ -109,22 +119,23 @@
     $('cal-asof').textContent = (S.last ? 'Completed activities through ' + fmtD(S.last) + '. ' : '') + 'Click a day to plan. Drag a planned workout to move it, or hold Alt (Option) as you drop to copy it. Point at a date for that night\'s sleep and HRV.';
     if ($('calendar').hidden) return;
     const P = paces(), { a, z } = range(), today = todayISO(), ph = phone.matches, c = ui(P), mw = menuWeek(), wkName = 'week of ' + fmtD(mw, '%-d %b');
-    $('cal-label').textContent = view === 'month' ? fmtD(anchor.slice(0, 8) + '15', ph ? '%b %Y' : '%B %Y') : ph && a === monday(today) ? 'This week' : ph || a.slice(0, 7) === z.slice(0, 7) ? fmtD(a, a.slice(0, 7) === z.slice(0, 7) ? '%-d' : '%-d %b') + ' to ' + fmtD(z, ph ? '%-d %b' : '%-d %B') : fmtD(a, '%-d %b') + ' to ' + fmtD(z, '%-d %b %Y');
+    $('cal-label').textContent = view === 'month' ? fmtD(a, ph ? '%-d %b' : '%-d %B') + ' to ' + fmtD(z, ph ? '%-d %b' : z.slice(0, 4) === today.slice(0, 4) ? '%-d %B' : '%-d %B %Y') : ph && a === monday(today) ? 'This week' : ph || a.slice(0, 7) === z.slice(0, 7) ? fmtD(a, a.slice(0, 7) === z.slice(0, 7) ? '%-d' : '%-d %b') + ' to ' + fmtD(z, ph ? '%-d %b' : '%-d %B') : fmtD(a, '%-d %b') + ' to ' + fmtD(z, '%-d %b %Y');
     $('cal-v-month').setAttribute('aria-pressed', String(view === 'month')); $('cal-v-week').setAttribute('aria-pressed', String(view === 'week'));
-    $('cal-today').hidden = ph || (view === 'week' ? monday(anchor) === monday(today) : anchor.slice(0, 7) === today.slice(0, 7));
+    $('cal-today').hidden = ph || (view === 'week' ? monday(anchor) === monday(today) : !top);
+    $('cal-prev').setAttribute('aria-label', view === 'week' ? 'Week before' : 'Back four weeks'); $('cal-next').setAttribute('aria-label', view === 'week' ? 'Next week' : 'On four weeks');
     $('cal-copy-btn').textContent = 'Copy ' + wkName; $('cal-week-btn').textContent = 'Plan ' + wkName; $('cal-del-btn').textContent = 'Delete planned, ' + wkName;
     $('cal-copy-btn').disabled = !weekRows(mw).length; $('cal-del-btn').disabled = !plannedOnly(weekOf(mw)).length; $('calendar').dataset.view = view;
-    paintClip(); paintUndo(); CalToday.progress(c);
+    paintClip(); paintUndo();
     if (ph) { CalToday.phone(c); return; }
     CalToday.wide(c);
-    const g = h('div', { class: 'cal-g ' + view }), curM = anchor.slice(0, 7);
+    const g = h('div', { class: 'cal-g ' + view + (a <= today && today <= z ? ' has-now' : '') });
     if (view === 'month') ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Week'].forEach(d => g.appendChild(h('div', { class: 'cal-h', text: d })));
-    for (let d = a; d <= z; d = addDays(d, 1)) { g.appendChild(dayCell(d, c, view === 'month' && d.slice(0, 7) !== curM, d === today)); if (view === 'month' && monday(d) === addDays(d, -6)) g.appendChild(CalToday.weekEnd(addDays(d, -6), c)); }
+    for (let d = a; d <= z; d = addDays(d, 1)) { g.appendChild(dayCell(d, c)); if (view === 'month' && monday(d) === addDays(d, -6)) g.appendChild(CalToday.weekEnd(addDays(d, -6), c)); }
     const sum = view === 'week' && CalToday.summary(a, c); if (sum) { g.classList.add('with-sum'); g.appendChild(sum); }
-    wrap.replaceChildren(...(view === 'week' ? CalToday.note(a, c) : []), g);
+    wrap.replaceChildren(...(view === 'week' ? [...CalToday.note(a, c), g] : [CalToday.roller(c, -1), g, CalToday.roller(c, 1)]));
   }
   // What js/calendar-today.js (today cards and the phone views) needs from here.
-  const ui = P => ({ small: phone.matches, memo: new Map(), stepCalc, goWeek: d => { view = 'week'; go(d); const b = document.querySelector('.cal-box'); if (b) b.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, S, P, view, anchor, sel, clip, today: todayISO(), range: range(), matchDay: d => matchDay(d, P), select: d => { sel = anchor = d; renderCal(); }, pasteTo, runLine, otherLine, planMin, totals, parseSteps, stepText, autoTitle, openEditor, openRun, openOther, openWeek, openDay, plannedOnly, removePlans, copyWeek, weekRows });
+  const ui = P => ({ small: phone.matches, memo: new Map(), stepCalc, goWeek: d => { view = 'week'; go(d); const b = document.querySelector('.cal-box'); if (b) b.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, S, P, view, sel, clip, away: !!top, roll, home: () => go(todayISO()), today: todayISO(), range: range(), matchDay: d => matchDay(d, P), select: d => { sel = anchor = d; reveal(d); renderCal(); }, pasteTo, runLine, otherLine, planMin, totals, parseSteps, stepText, autoTitle, openEditor, openRun, openOther, openWeek, openDay, plannedOnly, removePlans, copyWeek, weekRows });
   const weekOf = mon => Array.from({ length: 7 }, (_, i) => addDays(mon, i));
   const weekRows = mon => { const out = []; for (let i = 0; i < 7; i++) (S.planBy.get(addDays(mon, i)) || []).forEach(p => out.push(p)); return out; };
   function copyWeek(mon) { const rows = weekRows(mon); if (!rows.length) return; clipNote = ''; clip = { kind: 'week', label: 'week of ' + fmtD(mon, '%-d %b') + ' (' + rows.length + ' workouts)', mon, rows }; renderCal(); }
@@ -230,8 +241,8 @@
     if (plan) el.addEventListener('dragstart', e => { e.dataTransfer.setData('text/plain', p.id); e.dataTransfer.effectAllowed = 'copyMove'; });
     return el;
   }
-  function dayCell(d, c, out, isToday) {
-    const cell = h('div', { class: 'cal-day' + (out ? ' out' : '') + (isToday ? ' today' : ''), tabindex: '0', 'aria-label': fmtD(d, '%A %-d %B %Y') });
+  function dayCell(d, c) {
+    const cell = h('div', { class: 'cal-day' + CalToday.when(d, c) + (d === c.today ? ' today' : ''), tabindex: '0', 'aria-label': fmtD(d, '%A %-d %B %Y') });
     const wr = S.wlBy.get(d) || {}, body = [wr.hrv != null ? 'HRV ' + wr.hrv + ' ms' : '', wr.rhr != null ? 'resting HR ' + wr.rhr + ' bpm' : '', wr.sleep_min != null ? 'asleep ' + Math.floor(wr.sleep_min / 60) + ' h ' + wr.sleep_min % 60 + ' min' : ''].filter(Boolean).join(', ');
     cell.appendChild(h('div', { class: 'cal-dh', title: body || null }, view === 'week' ? h('span', { class: 'cal-dn' }, fmtD(d, '%a '), h('b', { text: String(+d.slice(8)) })) : h('span', { class: 'cal-dn', text: d.endsWith('-01') ? fmtD(d, '%-d %b') : String(+d.slice(8)) }), h('button', { class: 'cal-add', type: 'button', 'aria-label': 'Plan a workout on ' + fmtD(d), onclick: e => { e.stopPropagation(); if (clip) { pasteTo(d); return; } openEditor(null, d); } }, CalToday.icon('plus', 15))));
     const its = CalToday.day(d, c).its;
@@ -498,13 +509,13 @@
     }).on('pointerleave', () => { tip.hidden = true; cross.style('display', 'none'); });
   }
 
-  window.Plan = { openEditor, paces, totals, stepText, rowFor, parseSteps, autoTitle, newId, wPath, write, todayISO, stepCalc, calRange: () => ({ view, anchor, ...range() }), sheet, showModal, closeModal, forgetOnCoros };
+  window.Plan = { openEditor, paces, totals, stepText, rowFor, parseSteps, autoTitle, newId, wPath, write, todayISO, stepCalc, calRange: () => ({ view, anchor: view === 'month' && top ? addDays(top, 17) : anchor, ...range() }), sheet, showModal, closeModal, forgetOnCoros };
   const on = (id, ev, fn) => { const e = $(id); if (e) e.addEventListener(ev, fn); };
-  // Moving to another week or month selects a day in it: today if it is there, else the first day.
-  const go = d => { anchor = d; const t = todayISO(), a = view === 'week' ? monday(d) : d.slice(0, 8) + '01'; sel = view === 'week' ? (monday(t) === a ? t : a) : (t.slice(0, 7) === d.slice(0, 7) ? t : a); renderCal(); };
-  const setView = v => { view = v; anchor = sel; renderCal(); };
-  on('cal-prev', 'click', () => go(view === 'week' ? addDays(anchor, -7) : shiftMonth(anchor, -1)));
-  on('cal-next', 'click', () => go(view === 'week' ? addDays(anchor, 7) : shiftMonth(anchor, 1)));
+  // Moving to another week selects a day in it: today if it is there, else the first day.
+  const go = d => { const t = todayISO(); anchor = d; sel = view === 'week' && monday(t) !== monday(d) ? monday(d) : view === 'week' ? t : d; if (view === 'month') { top = null; reveal(d); } renderCal(); };
+  const setView = v => { view = v; anchor = sel; if (v === 'month') { top = null; reveal(sel); } renderCal(); };
+  on('cal-prev', 'click', () => (view === 'week' ? go(addDays(anchor, -7)) : roll(-4)));
+  on('cal-next', 'click', () => (view === 'week' ? go(addDays(anchor, 7)) : roll(4)));
   on('cal-today', 'click', () => go(todayISO()));
   on('cal-v-month', 'click', () => setView('month'));
   on('cal-v-week', 'click', () => setView('week'));

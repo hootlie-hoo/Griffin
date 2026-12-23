@@ -144,9 +144,7 @@ button.ct-row:hover b{text-decoration:underline;text-underline-offset:3px}
 .cal-box{display:flex;flex-direction:column;gap:16px;padding:20px 24px 22px}
 .cal-bar{display:flex;align-items:center;gap:12px}.cal-bar h2{margin:0;font-size:21px;line-height:1.2;white-space:nowrap}
 .cal-nav{display:flex;gap:8px}.cal-nav .tb-btn,.cal-more summary{min-height:36px}.cal-nav .sq,.cal-more summary{width:36px;color:var(--color-fg-muted)}
-.cal-prog{display:flex;align-items:center;gap:14px;margin-left:auto;color:var(--color-fg-muted);white-space:nowrap}.cal-prog b{font-weight:750;color:var(--color-fg)}
-.cal-pbar{display:block;width:170px;height:6px;border-radius:9px;background:var(--rest-t);overflow:hidden}.cal-pbar i{display:block;height:100%;border-radius:9px;background:var(--run-s)}
-.cal-seg{display:flex;padding:3px;border-radius:11px;background:var(--rest-t)}
+.cal-seg{display:flex;margin-left:auto;padding:3px;border-radius:11px;background:var(--rest-t)}
 .cal-seg button{all:unset;box-sizing:border-box;cursor:pointer;text-align:center;padding:7px 14px;border-radius:9px;font-size:14px;font-weight:650;color:var(--color-fg-muted)}
 .cal-seg button[aria-pressed=true]{background:light-dark(#fff,#3b3d49);color:var(--color-fg);box-shadow:0 1px 2px rgba(0,0,0,.1)}
 .cal-more{position:relative}.cal-more summary{list-style:none}.cal-more summary::-webkit-details-marker{display:none}
@@ -161,7 +159,10 @@ button.ct-row:hover b{text-decoration:underline;text-underline-offset:3px}
 .week .cal-day.today{background:var(--today);border:2px solid var(--gr);padding:13px}.week .today .cal-dn,.week .today .cal-dn b{color:var(--gr-t)}
 .month .cal-day{gap:5px;min-height:96px;padding:9px 8px 10px 10px;border-bottom:1px solid var(--color-border-line);border-right:1px solid var(--color-border-line)}.month>:nth-last-child(-n+8){border-bottom:0!important}
 .cal-wk{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;gap:2px;min-width:0;padding:9px 0 10px 12px;border-bottom:1px solid var(--color-border-line);background:var(--color-panel);font-size:13px;line-height:1.4;color:var(--color-fg-muted);white-space:nowrap}.cal-wk b{font-weight:750;color:var(--color-fg)}.cal-wk span:first-child b{font-size:15px}.cal-wk.ahead b{color:inherit}.cal-wk:hover{background:color-mix(in srgb,var(--color-fg) 7%,var(--color-panel))}
-.month .cal-day.out>*{opacity:.5}
+/* Days gone by are shaded, and faded while today is on screen (pointing at one brings it back). This week is a band, today has an outline. */
+.month .past{background:color-mix(in srgb,var(--color-fg) 4%,var(--color-bg))}.has-now.month .cal-day.past>*{opacity:.5}.has-now.month .cal-day.past:is(:hover,:focus-within)>*{opacity:1}
+.month .this{background:var(--today);box-shadow:inset 0 2px 0 var(--gr),inset 0 -2px 0 var(--gr)}.month .cal-day.today{background:var(--color-bg);box-shadow:0 0 0 2px var(--gr);border-radius:12px;z-index:1}
+.cal-roll{display:flex;justify-content:center;gap:8px}.cal-roll .tb-btn{display:inline-flex;align-items:center;gap:8px}
 .cal-day:focus-visible{outline:2px solid var(--color-fg);outline-offset:-2px}.cal-day.over{outline:2px dashed var(--gr);outline-offset:-3px}
 .cal-dh{display:flex;align-items:center;justify-content:space-between;font-size:13.5px;font-weight:650;color:var(--color-fg-muted)}.week .cal-dn b{font-weight:800;color:var(--color-fg)}
 .month .cal-dn{padding:0 1px;font-weight:700}.month .today .cal-dn{background:var(--run-s);color:#fff;border-radius:8px;padding:0 7px}
@@ -175,16 +176,16 @@ button.ct-row:hover b{text-decoration:underline;text-underline-offset:3px}
 .clip-on .cal-day,.clip-on .cal-it{cursor:copy!important}.clip-on .cal-day:hover{outline:2px dashed var(--gr);outline-offset:-2px}
 #cal-asof{margin:0;font-size:13px}
 .cal-seg button:focus-visible,.cal-it:focus-visible,.ct-row:focus-visible,.ct-link:focus-visible,.ct-bars button:focus-visible,.cal-wk:focus-visible,.ct-back:focus-visible,.ct-li:focus-visible,.ct-dc:focus-visible,.ct-strip button:focus-visible,.cal-more button:focus-visible,.cal-add:focus-visible{outline:2px solid var(--color-fg);outline-offset:1px}
-@media (max-width:1080px){.ct{grid-template-columns:minmax(0,1fr) 320px}.cal-pbar{width:90px}.week .cal-day{padding:10px}.week .cal-day.today{padding:9px}.cal-g.week{gap:8px}.ct-hero.big{padding:20px 24px}}
-@media (max-width:900px){.ct{grid-template-columns:minmax(0,1fr)}.cal-pbar{display:none}}
+@media (max-width:1080px){.ct{grid-template-columns:minmax(0,1fr) 320px}.week .cal-day{padding:10px}.week .cal-day.today{padding:9px}.cal-g.week{gap:8px}.ct-hero.big{padding:20px 24px}}
+@media (max-width:900px){.ct{grid-template-columns:minmax(0,1fr)}}
 
 /* phones: day selector, the chosen day, then the week or the month */
 @media (max-width:760px){
   #calendar{gap:16px}.cal-head,#cal-asof{display:none}.ct{gap:12px}
   .cal-box{border:0;border-radius:0;background:none;padding:0;gap:10px}
-  .cal-bar{gap:8px;padding:0 2px}.cal-bar h2{font-size:18px}.cal-prog{margin:0 auto 0 0;font-size:13.5px}.cal-prog b{font-weight:600;color:inherit}.cal-pbar{display:none}
+  .cal-bar{gap:8px;padding:0 2px}.cal-bar h2{font-size:18px}
   .cal-nav{gap:2px;order:1}[data-view=week] .cal-nav .sq{display:none}.cal-nav .tb-btn{border-color:transparent;background:none;padding:0 6px;font-size:14px;color:var(--gr-t)}.cal-nav .sq{width:30px;padding:0}.cal-seg{order:2}.cal-more{order:3}.cal-seg button{padding:8px 11px}.cal-more summary{width:32px;border-color:transparent;background:none}
-  [data-view=month] .cal-prog{display:none}[data-view=month] .cal-nav{margin-right:auto}.cal-more-pop .cal-ph{display:block}
+  .cal-more-pop .cal-ph{display:block}
   .cal-wrap{gap:10px;min-height:0}.cal-more-pop button{padding:12px}
   .cal-clip{position:fixed;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom));top:auto;z-index:45;margin:0;box-shadow:0 10px 30px -10px rgba(0,0,0,.45)}
   .ct-card{padding:16px 18px}.ct-sum{padding:11px 14px;gap:6px 8px;border:1px solid var(--color-border-line);background:var(--color-bg)}.ct-sum .ico{display:none}.ct-sum b{font-size:17px}.ct-sum small{font-size:12.5px}
@@ -205,6 +206,6 @@ button.ct-row:hover b{text-decoration:underline;text-underline-offset:3px}
 .ct-li.sel{background:var(--today)}.ct-li.sel .d,.ct-li.sel .d b{color:var(--gr-t)}
 .ct-mcard{padding:12px 8px 8px}.ct-wm{align-self:center;text-align:center;font-size:13px;font-weight:750;border-left:1px solid var(--color-border-line);padding:8px 0}.ct-wm.plan{font-weight:500;color:var(--color-fg-muted)}.ct-mg{display:grid;grid-template-columns:repeat(7,minmax(0,1fr)) 36px;row-gap:3px}.ct-wd{text-align:center;font-size:12px;font-weight:650;color:var(--color-fg-muted);margin-bottom:4px}
 .ct-dc{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;align-items:center;min-height:46px;padding:5px 0;border-radius:11px}.ct-dc>b{font-size:14.5px;line-height:1.35;font-weight:750}.ct-dc .ct-ics{gap:1px;margin-top:1px}
-.ct-dc.out{opacity:.42}.ct-dc.now{box-shadow:inset 0 0 0 1.5px var(--gr)}.ct-dc.sel{background:var(--run-s);box-shadow:none}.ct-dc.sel *{color:#fff}
-@media (max-width:360px){.cal-prog{display:none}.cal-seg{margin-left:auto}}
+.has-now .ct-dc.past:not(.sel)>*{opacity:.45}.ct-mg .this{background:var(--today);border-radius:0}.ct-mg .ct-dc.this.now,.ct-mg .ct-dc.sel{border-radius:11px}.k-miss{color:var(--color-bad)}.ct-dc.now{box-shadow:inset 0 0 0 1.5px var(--gr)}.ct-dc.sel{background:var(--run-s);box-shadow:none}.ct-dc.sel *{color:#fff}
 @media (max-width:900px){.cal-g.with-sum{grid-template-columns:repeat(7,minmax(0,1fr))}.with-sum .ct-sum{grid-column:1/-1;flex-flow:row wrap}.with-sum .ct-sum h3{flex:1 0 100%}}
+@media (max-width:400px){[data-view=month] .cal-bar h2{font-size:16px;white-space:nowrap}}@media (max-width:375px){[data-view=month] .cal-nav .sq{display:none}} /* the buttons above and below the weeks remain */
