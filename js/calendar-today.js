@@ -81,15 +81,15 @@
   // ---------- a week in numbers ----------
   const hm = m => { m = Math.round(m); return m >= 60 ? Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + String(m % 60).padStart(2, '0') : '') : m + ' min'; };
   const mons = new Map(), monOf = d => { let m = mons.get(d); if (!m) mons.set(d, m = monday(d)); return m; };
-  // Every week's totals, done and planned: { mi, runs, lifts, min, by: minutes per kind, p: { mi, runs, lifts, min } }.
+  // Every week's totals, done and planned: { mi, runs, lifts, min, p: { mi, runs, lifts, min } }.
   // Lifts are watch sessions or logged lifts, whichever is more on a day, as one lift often has both.
   function weeks(c) {
     if (c.memo.has('weeks')) return c.memo.get('weeks');
-    const W = new Map(), S = c.S, blank = () => ({ mi: 0, runs: 0, lifts: 0, min: 0, by: { run: 0, lift: 0, other: 0 }, p: { mi: 0, runs: 0, lifts: 0, min: 0 } });
+    const W = new Map(), S = c.S, blank = () => ({ mi: 0, runs: 0, lifts: 0, min: 0, p: { mi: 0, runs: 0, lifts: 0, min: 0 } });
     const at = d => { const k = monOf(d); if (!W.has(k)) W.set(k, blank()); return W.get(k); };
-    const time = (w, k, min) => { w.by[k] += min; w.min += min; }, ran = new Set(), lifted = new Map();
-    for (const a of S.actBy.values()) { const k = a.sport === 'running' ? 'run' : a.sport === 'training' ? 'lift' : 'other'; time(at(a.date), k, (+a.duration_s || 0) / 60); if (k === 'run') ran.add(a.date); if (k === 'lift') lifted.set(a.date, (lifted.get(a.date) || 0) + 1); }
-    for (const [d, rs] of S.runsBy) { const w = at(d); w.runs += rs.length; if (!ran.has(d)) rs.forEach(r => time(w, 'run', (+r.avg_pace_s || 0) * (+r.miles || 0) / 60)); }
+    const ran = new Set(), lifted = new Map();
+    for (const a of S.actBy.values()) { at(a.date).min += (+a.duration_s || 0) / 60; if (a.sport === 'running') ran.add(a.date); if (a.sport === 'training') lifted.set(a.date, (lifted.get(a.date) || 0) + 1); }
+    for (const [d, rs] of S.runsBy) { const w = at(d); w.runs += rs.length; if (!ran.has(d)) rs.forEach(r => { w.min += (+r.avg_pace_s || 0) * (+r.miles || 0) / 60; }); }
     for (const [d, ps] of S.planBy) {
       const w = at(d), logs = ps.filter(p => p.kind === 'lift' && +p.lift_done).length; if (logs > (lifted.get(d) || 0)) lifted.set(d, logs);
       ps.forEach(p => { const k = p.kind || 'run'; if (k === 'run' || k === 'race') { w.p.runs++; w.p.min += +p.planned_min || c.totals(c.parseSteps(p.steps), k, c.P).min; } else if (k !== 'rest' && k !== 'note') { if (k === 'lift') w.p.lifts++; w.p.min += c.planMin(p); } });
@@ -174,29 +174,28 @@
     const rows = [line('rest', 'sleep', 'Sleep', wl.map(r => r.sleep_min), hm), line('other', 'hrv', 'HRV', wl.map(r => r.hrv), v => n1(v) + ' ms'), line('heart', 'rhr', 'Resting HR', wl.map(r => r.rhr), v => n1(v) + ' bpm'), line('trend', 'form', 'Form', days.map(d => F.get(d)), n1)].filter(Boolean);
     return rows.length ? h('section', { class: 'ct-card ct-recov' }, h('h3', null, h('button', { type: 'button', class: 'ct-link', text: 'Recovery', title: 'Open Wellness', onclick: () => window.RF.show('wellness') })), rows) : null;
   }
-  // The weekly chart: miles and, under them, time over all activities, each week against its plan. How far back stays on this device.
+  // The weekly chart: each week's miles against its plan. Pointing at a week, or clicking it, shows its time over all activities.
   const BACK = { 8: '8 weeks', 16: '16 weeks', 26: '6 months', 52: '1 year', 104: '2 years' };
   let back = 8; try { const n = +localStorage.getItem('griffin-weekly'); if (BACK[n]) back = n; } catch (e) { /* storage is off: 8 weeks */ }
   const nice = v => { const p = Math.pow(10, Math.floor(Math.log10(v))); return [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].map(k => k * p).find(k => k >= v); };
   function byWeek(c) {
-    const all = weeks(c), now = monday(c.today); if (![...all].some(([m, w]) => m <= now && (w.mi || w.min))) return null;
-    const n = back, W = Array.from({ length: n }, (_, i) => addDays(now, (i - n + 1) * 7)), V = W.map(m => inWeek(m, c)), HT = 100, wideBars = n === 8, few = n <= 16;
-    const topOf = (key, per) => { const v = Math.max(...V.map(w => Math.max(w[key], w.p[key]))) / per; return v ? nice(v) * per : per; }, top = { mi: topOf('mi', 1), min: topOf('min', 60) }, px = (v, key) => Math.round(v / top[key] * HT);
-    const past = V.slice(0, -1), live = past.slice(Math.max(0, past.findIndex(w => w.min || w.mi))), avg = key => live.reduce((a, w) => a + w[key], 0) / live.length;
-    const say = (key, w) => (w.p[key] ? amt(w[key], key === 'min' ? 'time' : 'mi') + ' of ' + amt(w.p[key], key === 'min' ? 'time' : 'mi') : amt(w[key], key === 'min' ? 'time' : 'mi')) + (key === 'mi' ? ' mi' : '') + (w.p[key] ? ' planned' : ''), words = w => say('mi', w) + ', ' + say('min', w);
-    const usual = live.length ? 'Average ' + n1(avg('mi')) + ' mi and ' + hm(avg('min')) + ' a week over the last ' + live.length + ' full week' + (live.length > 1 ? 's' : '') : '';
-    const read = h('p', { class: 'ct-read', text: usual }), tell = i => { read.textContent = i == null ? usual : 'Week of ' + fmtD(W[i], n > 26 ? '%-d %b %Y' : '%-d %b') + ': ' + words(V[i]); };
+    const all = weeks(c), now = monday(c.today); if (![...all].some(([m, w]) => m <= now && w.mi)) return null;
+    const n = back, W = Array.from({ length: n }, (_, i) => addDays(now, (i - n + 1) * 7)), V = W.map(m => inWeek(m, c)), HT = 150, wideBars = n === 8, few = n <= 16;
+    const max = Math.max(...V.map(w => Math.max(w.mi, w.p.mi))), top = max ? nice(max) : 1, px = v => Math.round(v / top * HT);
+    const past = V.slice(0, -1), live = past.slice(Math.max(0, past.findIndex(w => w.mi))), avg = live.reduce((a, w) => a + w.mi, 0) / live.length;
     const set = v => { back = v; try { localStorage.setItem('griffin-weekly', String(v)); } catch (e) { /* storage is off */ } const el = document.querySelector('.ct-weekly'); if (el) el.replaceWith(byWeek(c)); const f = document.querySelector('.ct-back'); if (f) f.focus(); };
-    const parts = [['run', 'Runs'], ['lift', 'Lifts'], ['other', 'Other']].filter(([k]) => V.some(w => w.by[k] > 0)), planned = V.some(w => w.p.mi || w.p.min);
     const label = i => { const m = W[i]; if (wideBars) return fmtD(m, '%-d %b'); if (few) return (n - 1 - i) % 2 ? '' : fmtD(m, '%-d %b'); const first = i === 0 || m.slice(0, 7) !== W[i - 1].slice(0, 7), mo = +m.slice(5, 7); return first && i < n - 1 && (n === 26 || mo % (n === 52 ? 2 : 3) === 1) ? fmtD(m, mo === 1 ? '%Y' : '%b') : ''; };
-    const plot = (w, key) => { const fills = (key === 'mi' ? [['run', w.mi]] : parts.map(([k]) => [k, w.by[k]])).filter(([, v]) => v > 0), p = w.p[key]; return [
-      few ? h('span', { class: 'v' }, h('b', { text: key === 'mi' ? (wideBars ? n1(w.mi) : String(Math.round(w.mi))) : wideBars ? hm(w.min) : n1(w.min / 60) }), wideBars && p ? h('small', { text: 'of ' + amt(p, key === 'min' ? 'time' : 'mi') }) : null) : null,
-      h('span', { class: 'plot', style: 'height:' + HT + 'px' }, p ? h('i', { class: 'plan', style: 'height:' + px(p, key) + 'px' }) : null, fills.length ? h('span', { class: 'done' }, fills.reverse().map(([k, v]) => h('i', { class: 'b-' + k, style: 'height:' + Math.max(1, px(v, key)) + 'px' }))) : null, p ? h('i', { class: 'mark', style: 'bottom:' + (px(p, key) - 1) + 'px' }) : null)]; };
-    const side = (t, key) => h('span', { class: 'plot', style: 'height:' + HT + 'px' }, h('b', { text: t }), few ? (wideBars || key === 'mi' ? null : h('small', { text: 'hours' })) : h('small', { text: '0 to ' + (key === 'mi' ? n1(top.mi) : n1(top.min / 60) + ' h') }));
-    return h('section', { class: 'ct-card ct-weekly' }, h('div', { class: 'ct-wh' }, h('h3', { text: 'Miles and time by week' }), h('select', { class: 'ct-back', 'aria-label': 'How far back', onchange: e => set(+e.target.value) }, Object.keys(BACK).map(k => h('option', { value: k, text: BACK[k], ...(+k === n ? { selected: '' } : {}) })))),
-      read, h('div', { class: 'ct-bars' + (few ? '' : ' many'), style: '--v:' + (wideBars ? 36 : 19) + 'px;--mid:' + (wideBars ? 56 : few ? 39 : 14) + 'px;grid-template-columns:' + (few ? 44 : 58) + 'px repeat(' + n + ',minmax(0,1fr))' }, h('div', { class: 'side', 'aria-hidden': 'true' }, side('Miles', 'mi'), side('Time', 'min'), h('small', { class: 'x' })),
-        V.map((w, i) => h('button', { type: 'button', class: W[i] === now ? 'now' : '', 'aria-label': 'Week of ' + fmtD(W[i], '%-d %B %Y') + ': ' + words(w), onclick: () => c.goWeek(W[i]), onmouseenter: () => tell(i), onmouseleave: () => tell(null), onfocus: () => tell(i), onblur: () => tell(null) }, plot(w, 'mi'), h('span', { class: 'gap' }), plot(w, 'min'), h('small', { class: 'x', text: label(i) })))),
-      h('div', { class: 'ct-leg' }, parts.map(([k, t]) => h('span', null, h('i', { class: 'b-' + k }), t)), planned ? h('span', null, h('i', { class: 'plan' }), 'Planned') : null));
+    const miles = w => n1(w.mi) + (w.p.mi ? ' of ' + n1(w.p.mi) : '') + ' mi', time = w => hm(w.min) + (w.p.min ? ' of ' + hm(w.p.min) : '');
+    const keep = e => { const b = e.currentTarget, on = b.classList.contains('on'); b.parentNode.querySelectorAll('.on').forEach(x => x.classList.remove('on')); if (!on) b.classList.add('on'); };
+    const bar = (w, i) => h('button', { type: 'button', class: W[i] === now ? 'now' : '', 'aria-label': 'Week of ' + fmtD(W[i], '%-d %B %Y') + ': ' + miles(w) + ', time ' + time(w), onclick: keep },
+      h('span', { class: 'tip' + (i < n / 6 ? ' l' : i >= n - n / 6 ? ' r' : ''), 'aria-hidden': 'true' }, h('small', { text: 'Week of ' + fmtD(W[i], n > 26 ? '%-d %b %Y' : '%-d %b') }), h('b', { text: time(w) }), few ? null : h('small', { text: miles(w) })),
+      few ? h('span', { class: 'v' }, h('b', { text: wideBars ? n1(w.mi) : String(Math.round(w.mi)) }), wideBars && w.p.mi ? h('small', { text: 'of ' + n1(w.p.mi) }) : null) : null,
+      h('span', { class: 'plot', style: 'height:' + HT + 'px' }, w.p.mi ? h('i', { class: 'plan', style: 'height:' + px(w.p.mi) + 'px' }) : null, w.mi ? h('i', { class: 'done b-run', style: 'height:' + Math.max(2, px(w.mi)) + 'px' }) : null, w.p.mi ? h('i', { class: 'mark', style: 'bottom:' + (px(w.p.mi) - 1) + 'px' }) : null),
+      h('small', { class: 'x', text: label(i) }));
+    return h('section', { class: 'ct-card ct-weekly' }, h('div', { class: 'ct-wh' }, h('h3', { text: 'Miles by week' }), h('select', { class: 'ct-back', 'aria-label': 'How far back', onchange: e => set(+e.target.value) }, Object.keys(BACK).map(k => h('option', { value: k, text: BACK[k], ...(+k === n ? { selected: '' } : {}) })))),
+      h('p', { class: 'ct-read', text: live.length ? 'Average ' + n1(avg) + ' mi a week over the last ' + live.length + ' full week' + (live.length > 1 ? 's' : '') : '' }),
+      h('div', { class: 'ct-bars' + (few ? '' : ' many'), style: 'grid-template-columns:repeat(' + n + ',minmax(0,1fr))' }, few ? null : h('span', { class: 'top', style: 'bottom:' + (HT + 26) + 'px' }, h('small', { text: n1(top) + ' mi' })), V.map(bar)),
+      V.some(w => w.p.mi) ? h('div', { class: 'ct-leg' }, h('span', null, h('i', { class: 'b-run' }), 'Done'), h('span', null, h('i', { class: 'plan' }), 'Planned')) : null);
   }
   const away = (d, c) => { const n = Math.round((Date.parse(d) - Date.parse(c.today)) / 864e5); return n === 0 ? 'today' : n === 1 ? 'tomorrow' : 'in ' + n + ' days'; };
   const season = () => { try { return window.GriffinSeason && GriffinSeason.evaluate ? GriffinSeason.evaluate() : null; } catch (e) { return null; } };

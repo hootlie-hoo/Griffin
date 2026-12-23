@@ -122,7 +122,7 @@ journey('phone calendar: copy a week and paste it into another', async open => {
 });
 journey('desktop calendar: today cards, the more menu, Coach, and focus kept in the editor', async open => {
   const { page } = await open(local({ desktop: true }));
-  assert.match(await page.locator('#cal-date').innerText(), /Wednesday, 18 March/); assert.match(await page.locator('#cal-top').innerText(), /Today[\s\S]*Easy run, 5 mi[\s\S]*See the workout/); assert.match(await page.locator('#cal-low').innerText(), /Miles and time by week/);
+  assert.match(await page.locator('#cal-date').innerText(), /Wednesday, 18 March/); assert.match(await page.locator('#cal-top').innerText(), /Today[\s\S]*Easy run, 5 mi[\s\S]*See the workout/); assert.match(await page.locator('#cal-low').innerText(), /Miles by week/);
   const it = page.locator('.cal-it.plan', { hasText: 'Pull day' }), cell = n => page.locator('.cal-day').filter({ has: page.locator('.cal-dn', { hasText: new RegExp('^' + n + '$') }) });
   assert.equal(await cell(19).locator('.kd.lift').count(), 1); await cell(20).scrollIntoViewIfNeeded(); await page.waitForTimeout(100); await it.dragTo(cell(20)); await page.waitForFunction(d => dash.data('plan').data.find(p => p.id === 'w2').date === d, T.day(2));
   await page.locator('#cal-v-week').click(); assert.equal(await page.locator('.week .cal-day').count(), 7); assert.match(await page.locator('#cal-grid .ct-sum').innerText(), /of 9 mi[\s\S]*of 2 runs[\s\S]*of 1 lift/); assert.doesNotMatch(await page.locator('#calendar').innerText(), BAD);
@@ -137,8 +137,10 @@ journey('desktop calendar: today cards, the more menu, Coach, and focus kept in 
 journey('week summary: done and planned in the week and month views, and how far back the weekly chart goes', async open => {
   const { page } = await open(local({ desktop: true })); const t = s => page.locator(s).innerText(), chart = page.locator('.ct-weekly');
   assert.equal(await page.locator('.cal-wk').count(), 6); assert.match(await t('.cal-wk >> nth=3'), /^\d+ \/ 9 mi\s+2 \/ 2 runs\s+0 \/ 1 lift\s+1 h 30/);
-  assert.match(await chart.innerText(), /Miles and time by week[\s\S]*of 9\s[\s\S]*of 1 h 21[\s\S]*Runs[\s\S]*Planned/); assert.equal(await chart.locator('.ct-bars button').count(), 8); assert.equal(await chart.locator('.cal-seg').count(), 0);
-  await chart.locator('.ct-bars button').last().hover(); assert.match(await chart.locator('.ct-read').innerText(), /Week of 16 Mar: \d+ of 9 mi planned, .* of 1 h 21 planned/);
+  assert.match(await chart.innerText(), /Miles by week[\s\S]*of 9\s[\s\S]*Done[\s\S]*Planned/); assert.equal(await chart.locator('.ct-bars button').count(), 8);
+  const bar = n => chart.locator('.ct-bars button').nth(n), tip = n => bar(n).locator('.tip'); assert.equal(await chart.locator('.tip:visible').count(), 0);
+  await bar(7).hover(); assert.match(await tip(7).innerText(), /Week of 16 Mar\s+1 h 30 of 1 h 21/); assert.ok(await tip(7).isVisible());
+  await bar(6).click(); await page.mouse.move(5, 5); assert.ok(await tip(6).isVisible(), 'a click keeps the time in view'); assert.equal(await chart.locator('.tip:visible').count(), 1); await bar(6).click(); await page.mouse.move(5, 5); assert.equal(await tip(6).isVisible(), false);
   await chart.getByLabel('How far back').selectOption('52'); assert.equal(await chart.locator('.ct-bars button').count(), 52); assert.doesNotMatch(await t('#calendar'), BAD);
   await page.reload(); await chart.waitFor(); assert.equal(await chart.locator('.ct-bars button').count(), 52);
   await page.locator('.cal-wk').first().click(); assert.match(await t('.ct-sum'), /mi[\s\S]*runs/); assert.equal(await page.locator('.week .cal-day').count(), 7);
