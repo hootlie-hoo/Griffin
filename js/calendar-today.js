@@ -1,4 +1,4 @@
-// The calendar's look and its phone version: today's workout, recovery, miles by week and what is coming up on wide screens;
+// The calendar's look and its phone version: today's workout, recovery, the weekly chart and what is coming up on wide screens;
 // the day selector, day card, week list and month on a phone. calendar.js owns the data, the sheets and the desktop grid, and passes
 // what this file needs in as `c`.
 (function () {
@@ -78,16 +78,52 @@
     return { done: +w.actual_mi || 0, plan: +w.planned_mi || +w.target_mi || 0, wait, meta: c.S.wmeta.get(mon) || {} };
   }
   const span = ds => (ds.length === 1 ? fmtD(ds[0], '%-d %b') + ' has' : fmtD(ds[0], '%-d') + ' to ' + fmtD(ds[ds.length - 1], '%-d %b') + ' have');
-  // The miles beside the title: this week against its plan, or the month's total.
-  function progress(c) {
-    const box = $('cal-prog'); if (!box) return;
-    if (c.view === 'month') {
-      const m = c.anchor.slice(0, 7); let mi = 0; for (const [d, rs] of c.S.runsBy) if (d.slice(0, 7) === m) mi += rs.reduce((a, r) => a + (+r.miles || 0), 0);
-      box.replaceChildren(h('span', null, h('b', { text: n1(mi) }), ' mi')); return;
+  // ---------- a week in numbers ----------
+  const hm = m => { m = Math.round(m); return m >= 60 ? Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + String(m % 60).padStart(2, '0') : '') : m + ' min'; };
+  const mons = new Map(), monOf = d => { let m = mons.get(d); if (!m) mons.set(d, m = monday(d)); return m; };
+  // Every week's totals, done and planned: { mi, runs, lifts, min, p: { mi, runs, lifts, min } }.
+  // Lifts are watch sessions or logged lifts, whichever is more on a day, as one lift often has both.
+  function weeks(c) {
+    if (c.memo.has('weeks')) return c.memo.get('weeks');
+    const W = new Map(), S = c.S, blank = () => ({ mi: 0, runs: 0, lifts: 0, min: 0, p: { mi: 0, runs: 0, lifts: 0, min: 0 } });
+    const at = d => { const k = monOf(d); if (!W.has(k)) W.set(k, blank()); return W.get(k); };
+    const ran = new Set(), lifted = new Map();
+    for (const a of S.actBy.values()) { at(a.date).min += (+a.duration_s || 0) / 60; if (a.sport === 'running') ran.add(a.date); if (a.sport === 'training') lifted.set(a.date, (lifted.get(a.date) || 0) + 1); }
+    for (const [d, rs] of S.runsBy) { const w = at(d); w.runs += rs.length; if (!ran.has(d)) rs.forEach(r => { w.min += (+r.avg_pace_s || 0) * (+r.miles || 0) / 60; }); }
+    for (const [d, ps] of S.planBy) {
+      const w = at(d), logs = ps.filter(p => p.kind === 'lift' && +p.lift_done).length; if (logs > (lifted.get(d) || 0)) lifted.set(d, logs);
+      ps.forEach(p => { const k = p.kind || 'run'; if (k === 'run' || k === 'race') { w.p.runs++; w.p.min += +p.planned_min || c.totals(c.parseSteps(p.steps), k, c.P).min; } else if (k !== 'rest' && k !== 'note') { if (k === 'lift') w.p.lifts++; w.p.min += c.planMin(p); } });
     }
-    const s = sums(monday(c.anchor), c); if (c.small && monday(c.anchor) !== monday(c.today)) s.plan = 0; // no room beside a date range
-    const pc = s.plan ? Math.min(100, Math.round(s.done / s.plan * 100)) : 0;
-    box.replaceChildren(...[h('span', null, h('b', { text: n1(s.done) }), (s.plan ? ' of ' + n1(s.plan) : '') + ' mi'), s.plan ? h('i', { class: 'cal-pbar', 'aria-hidden': 'true' }, h('i', { style: 'width:' + pc + '%' })) : null].filter(Boolean));
+    lifted.forEach((n, d) => { at(d).lifts += n; });
+    S.wk.forEach((r, m) => { const w = at(m); w.mi = +r.actual_mi || 0; w.p.mi = +r.planned_mi || +r.target_mi || 0; });
+    c.memo.set('weeks', W); W.blank = blank(); return W;
+  }
+  const inWeek = (m, c) => { const W = weeks(c); return W.get(m) || W.blank; };
+  const some = w => w.mi || w.runs || w.lifts || w.min || w.p.mi || w.p.runs || w.p.lifts || w.p.min;
+  // [icon, amount done, amount planned, unit] for a week, leaving out what it has none of. Miles and runs always show.
+  const figures = w => [['route', w.mi, w.p.mi, 'mi'], ['run', w.runs, w.p.runs, 'run'], ['lift', w.lifts, w.p.lifts, 'lift'], ['clock', w.min, w.p.min, 'time']].filter(([k, a, b]) => a || b || k === 'route' || k === 'run');
+  const amt = (v, u) => (u === 'time' ? hm(v) : n1(v)), unit = (n, u) => (u === 'mi' ? 'mi' : u === 'time' ? '' : u + (n1(n) === '1' ? '' : 's'));
+  const both = ([, a, b, u]) => (b ? amt(a, u) + ' of ' + amt(b, u) + ' ' + unit(b, u) : amt(a, u) + ' ' + unit(a, u)).trim();
+  const inWords = w => figures(w).map(f => both(f) + (f[3] === 'time' && !f[2] ? ' in all' : '')).join(', ') + (figures(w).some(f => f[2]) ? ' planned' : '');
+  // One week's miles, runs, lifts and time, each against the plan. Form and fitness only once the week is over: before that they are a forecast.
+  function summary(mon, c) {
+    const w = inWeek(mon, c), r = c.S.wk.get(mon) || {}, ahead = mon > c.today; if (!some(w)) return null;
+    const cell = (k, v, t) => h('div', null, icon(k, 18), h('span', null, h('b', { text: v }), h('small', { text: t })));
+    return h('section', { class: 'ct-sum', 'aria-label': 'Week of ' + fmtD(mon, '%-d %B') }, c.view === 'month' ? h('h3', { text: 'Week of ' + fmtD(mon, '%-d %b') }) : c.small ? null : h('h3', { text: 'Week' }),
+      figures(w).map(([k, a, b, u]) => cell(k, amt(ahead ? b : a, u), ahead ? (unit(b, u) + ' planned').trim() : b ? 'of ' + amt(b, u) + (u === 'time' ? '' : ' ' + unit(b, u)) : unit(a, u) || 'in all')),
+      !c.small && r.tsb != null && addDays(mon, 6) <= c.today ? cell('trend', n1(r.tsb), 'form, ' + n1(r.ctl) + ' fitness') : null);
+  }
+  // The last column of the month on wide screens.
+  function weekEnd(mon, c) {
+    const w = inWeek(mon, c), ahead = mon > c.today, F = some(w) ? figures(w) : [];
+    return h('button', { type: 'button', class: 'cal-wk' + (ahead ? ' ahead' : ''), title: 'Open the week of ' + fmtD(mon, '%-d %b'), 'aria-label': 'Week of ' + fmtD(mon, '%-d %B') + ': ' + (F.length ? inWords(w) : 'nothing yet'), onclick: () => c.goWeek(mon) },
+      F.filter(f => f[1] || f[2]).map(([k, a, b, u]) => h('span', null, h('b', { text: amt(ahead ? b : a, u) }), (!ahead && b ? ' / ' + amt(b, u) : '') + (u === 'time' ? '' : ' ' + unit(!ahead && !b ? a : b, u)))));
+  }
+  // The miles beside the title in a month view. A week has its summary instead.
+  function progress(c) {
+    const box = $('cal-prog'); if (!box) return; if (c.view !== 'month') { box.replaceChildren(); return; }
+    const m = c.anchor.slice(0, 7); let mi = 0; for (const [d, rs] of c.S.runsBy) if (d.slice(0, 7) === m) mi += rs.reduce((a, r) => a + (+r.miles || 0), 0);
+    box.replaceChildren(h('span', null, h('b', { text: n1(mi) }), ' mi'));
   }
   // Under the title, only when there is something to say: the week's focus and notes, and days the watch has not filled in.
   function note(mon, c) {
@@ -133,15 +169,33 @@
   // Last seven days of sleep, HRV, resting heart rate and form. Rows with no reading that week are left out.
   function recovery(c) {
     const days = Array.from({ length: 7 }, (_, i) => addDays(c.today, i - 6)), wl = days.map(d => c.S.wlBy.get(d) || {}), F = new Map(((dash.data('fitness') || {}).data || []).filter(r => +r.projected !== 1).map(r => [r.date, r.tsb]));
-    const hm = m => Math.floor(m / 60) + ' h ' + String(Math.round(m % 60)).padStart(2, '0');
     const line = (k, cls, name, vals, show) => { const at = days.filter((d, i) => vals[i] != null && vals[i] !== ''), v = vals.filter(x => x != null && x !== '').map(Number); if (!v.length) return null; const last = at[at.length - 1];
       return h('div', { class: 'ct-rec ' + cls }, icon(k, 19), h('span', { class: 'n' }, name, last !== c.today ? h('small', { text: fmtD(last, '%a %-d') }) : null), spark(v), h('b', { text: show(v[v.length - 1]) })); };
     const rows = [line('rest', 'sleep', 'Sleep', wl.map(r => r.sleep_min), hm), line('other', 'hrv', 'HRV', wl.map(r => r.hrv), v => n1(v) + ' ms'), line('heart', 'rhr', 'Resting HR', wl.map(r => r.rhr), v => n1(v) + ' bpm'), line('trend', 'form', 'Form', days.map(d => F.get(d)), n1)].filter(Boolean);
     return rows.length ? h('section', { class: 'ct-card ct-recov' }, h('h3', null, h('button', { type: 'button', class: 'ct-link', text: 'Recovery', title: 'Open Wellness', onclick: () => window.RF.show('wellness') })), rows) : null;
   }
+  // The weekly chart: each week's miles against its plan. Pointing at a week, or clicking it, shows its time over all activities.
+  const BACK = { 8: '8 weeks', 16: '16 weeks', 26: '6 months', 52: '1 year', 104: '2 years' };
+  let back = 8; try { const n = +localStorage.getItem('griffin-weekly'); if (BACK[n]) back = n; } catch (e) { /* storage is off: 8 weeks */ }
+  const nice = v => { const p = Math.pow(10, Math.floor(Math.log10(v))); return [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].map(k => k * p).find(k => k >= v); };
   function byWeek(c) {
-    const now = monday(c.today), W = Array.from({ length: 8 }, (_, i) => addDays(now, (i - 7) * 7)), v = W.map(m => sums(m, c).done), top = Math.max(...v); if (!top) return null;
-    return h('section', { class: 'ct-card' }, h('h3', { text: 'Miles by week' }), h('div', { class: 'ct-bars' }, W.map((m, i) => h('button', { type: 'button', class: m === now ? 'now' : '', title: 'Open the week of ' + fmtD(m, '%-d %b'), 'aria-label': 'Week of ' + fmtD(m, '%-d %B') + ': ' + n1(v[i]) + ' miles', onclick: () => c.goWeek(m) }, h('b', { text: n1(v[i]) }), h('i', { style: 'height:' + Math.max(3, Math.round(v[i] / top * 140)) + 'px' }), h('small', { text: fmtD(m, '%-d %b') })))));
+    const all = weeks(c), now = monday(c.today); if (![...all].some(([m, w]) => m <= now && w.mi)) return null;
+    const n = back, W = Array.from({ length: n }, (_, i) => addDays(now, (i - n + 1) * 7)), V = W.map(m => inWeek(m, c)), HT = 150, wideBars = n === 8, few = n <= 16;
+    const max = Math.max(...V.map(w => Math.max(w.mi, w.p.mi))), top = max ? nice(max) : 1, px = v => Math.round(v / top * HT);
+    const past = V.slice(0, -1), live = past.slice(Math.max(0, past.findIndex(w => w.mi))), avg = live.reduce((a, w) => a + w.mi, 0) / live.length;
+    const set = v => { back = v; try { localStorage.setItem('griffin-weekly', String(v)); } catch (e) { /* storage is off */ } const el = document.querySelector('.ct-weekly'); if (el) el.replaceWith(byWeek(c)); const f = document.querySelector('.ct-back'); if (f) f.focus(); };
+    const label = i => { const m = W[i]; if (wideBars) return fmtD(m, '%-d %b'); if (few) return (n - 1 - i) % 2 ? '' : fmtD(m, '%-d %b'); const first = i === 0 || m.slice(0, 7) !== W[i - 1].slice(0, 7), mo = +m.slice(5, 7); return first && i < n - 1 && (n === 26 || mo % (n === 52 ? 2 : 3) === 1) ? fmtD(m, mo === 1 ? '%Y' : '%b') : ''; };
+    const miles = w => n1(w.mi) + (w.p.mi ? ' of ' + n1(w.p.mi) : '') + ' mi', time = w => hm(w.min) + (w.p.min ? ' of ' + hm(w.p.min) : '');
+    const keep = e => { const b = e.currentTarget, on = b.classList.contains('on'); b.parentNode.querySelectorAll('.on').forEach(x => x.classList.remove('on')); if (!on) b.classList.add('on'); };
+    const bar = (w, i) => h('button', { type: 'button', class: W[i] === now ? 'now' : '', 'aria-label': 'Week of ' + fmtD(W[i], '%-d %B %Y') + ': ' + miles(w) + ', time ' + time(w), onclick: keep },
+      h('span', { class: 'tip' + (i < n / 6 ? ' l' : i >= n - n / 6 ? ' r' : ''), 'aria-hidden': 'true' }, h('small', { text: 'Week of ' + fmtD(W[i], n > 26 ? '%-d %b %Y' : '%-d %b') }), h('b', { text: time(w) }), few ? null : h('small', { text: miles(w) })),
+      few ? h('span', { class: 'v' }, h('b', { text: wideBars ? n1(w.mi) : String(Math.round(w.mi)) }), wideBars && w.p.mi ? h('small', { text: 'of ' + n1(w.p.mi) }) : null) : null,
+      h('span', { class: 'plot', style: 'height:' + HT + 'px' }, w.p.mi ? h('i', { class: 'plan', style: 'height:' + px(w.p.mi) + 'px' }) : null, w.mi ? h('i', { class: 'done b-run', style: 'height:' + Math.max(2, px(w.mi)) + 'px' }) : null, w.p.mi ? h('i', { class: 'mark', style: 'bottom:' + (px(w.p.mi) - 1) + 'px' }) : null),
+      h('small', { class: 'x', text: label(i) }));
+    return h('section', { class: 'ct-card ct-weekly' }, h('div', { class: 'ct-wh' }, h('h3', { text: 'Miles by week' }), h('select', { class: 'ct-back', 'aria-label': 'How far back', onchange: e => set(+e.target.value) }, Object.keys(BACK).map(k => h('option', { value: k, text: BACK[k], ...(+k === n ? { selected: '' } : {}) })))),
+      h('p', { class: 'ct-read', text: live.length ? 'Average ' + n1(avg) + ' mi a week over the last ' + live.length + ' full week' + (live.length > 1 ? 's' : '') : '' }),
+      h('div', { class: 'ct-bars' + (few ? '' : ' many'), style: 'grid-template-columns:repeat(' + n + ',minmax(0,1fr))' }, few ? null : h('span', { class: 'top', style: 'bottom:' + (HT + 26) + 'px' }, h('small', { text: n1(top) + ' mi' })), V.map(bar)),
+      V.some(w => w.p.mi) ? h('div', { class: 'ct-leg' }, h('span', null, h('i', { class: 'b-run' }), 'Done'), h('span', null, h('i', { class: 'plan' }), 'Planned')) : null);
   }
   const away = (d, c) => { const n = Math.round((Date.parse(d) - Date.parse(c.today)) / 864e5); return n === 0 ? 'today' : n === 1 ? 'tomorrow' : 'in ' + n + ' days'; };
   const season = () => { try { return window.GriffinSeason && GriffinSeason.evaluate ? GriffinSeason.evaluate() : null; } catch (e) { return null; } };
@@ -212,13 +266,14 @@
       const x = day(d, c), out = d.slice(0, 7) !== m, ks = x.its.length ? [...new Set(x.its.map(kindOf))].slice(0, 2) : rest(d, c) ? ['rest'] : [], at = d, miss = k => x.its.filter(y => kindOf(y) === k).every(y => y.st === 'missed') && x.its.length > 0;
       if (!out && ks.some(miss)) missed = true;
       cells.push(h('button', { type: 'button', class: 'ct-dc' + (out ? ' out' : '') + (d === c.today ? ' now' : '') + (d === c.sel ? ' sel' : ''), 'aria-pressed': String(d === c.sel), 'aria-label': long(d) + ': ' + (ks[0] === 'rest' ? 'rest' : say(x.its)), onclick: tap(d, c, () => { c.select(at); toDay(); }) }, h('b', { text: String(+d.slice(8)) }), h('span', { class: 'ct-ics' }, ks.map(k => h('span', { class: 'k-' + k + (miss(k) ? ' missed' : '') }, icon(k, 13))))));
+      if (monday(d) === addDays(d, -6)) { const w = inWeek(addDays(d, -6), c), v = d < c.today || w.mi ? w.mi : w.p.mi; cells.push(h('span', { class: 'ct-wm' + (w.mi ? '' : ' plan'), 'aria-label': n1(v) + (w.mi ? ' miles' : ' miles planned') + ' this week', role: 'img', text: v ? String(Math.round(v)) : '' })); }
     }
-    return [h('div', { class: 'ct-card ct-mcard' }, h('div', { class: 'ct-mg' }, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(x => h('span', { class: 'ct-wd', text: x[0], 'aria-hidden': 'true' })), cells)), missed ? h('p', { class: 'ct-note', text: 'Faded icons were missed.' }) : null];
+    return [h('div', { class: 'ct-card ct-mcard' }, h('div', { class: 'ct-mg' }, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(x => h('span', { class: 'ct-wd', text: x[0], 'aria-hidden': 'true' })), h('span', { class: 'ct-wd', text: 'mi', 'aria-hidden': 'true' }), cells)), missed ? h('p', { class: 'ct-note', text: 'Faded icons were missed.' }) : null];
   }
   function phone(c) {
     const s = strip(c), had = document.activeElement && document.activeElement.closest && document.activeElement.closest('.ct-strip');
     $('cal-top').replaceChildren(s, dayCard(c)); s.place(); if (had) { const n = s.querySelector('.sel'); if (n) n.focus({ preventScroll: true }); }
-    $('cal-grid').replaceChildren(...[...(c.view === 'week' ? [list(c)] : month(c)), ...note(monday(c.sel), c)].filter(Boolean)); $('cal-low').replaceChildren();
+    $('cal-grid').replaceChildren(...[...(c.view === 'week' ? [summary(monday(c.sel), c), list(c)] : [...month(c), summary(monday(c.sel), c)]), ...note(monday(c.sel), c)].filter(Boolean)); $('cal-low').replaceChildren();
   }
-  window.CalToday = { items, row, icon, badge, kindOf, day, rest, note, progress, wide, phone };
+  window.CalToday = { items, row, icon, badge, kindOf, day, rest, note, summary, weekEnd, progress, wide, phone };
 })();

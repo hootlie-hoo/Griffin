@@ -118,8 +118,9 @@
     if (ph) { CalToday.phone(c); return; }
     CalToday.wide(c);
     const g = h('div', { class: 'cal-g ' + view }), curM = anchor.slice(0, 7);
-    if (view === 'month') ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].forEach(d => g.appendChild(h('div', { class: 'cal-h', text: d })));
-    for (let d = a; d <= z; d = addDays(d, 1)) g.appendChild(dayCell(d, c, view === 'month' && d.slice(0, 7) !== curM, d === today));
+    if (view === 'month') ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Week'].forEach(d => g.appendChild(h('div', { class: 'cal-h', text: d })));
+    for (let d = a; d <= z; d = addDays(d, 1)) { g.appendChild(dayCell(d, c, view === 'month' && d.slice(0, 7) !== curM, d === today)); if (view === 'month' && monday(d) === addDays(d, -6)) g.appendChild(CalToday.weekEnd(addDays(d, -6), c)); }
+    const sum = view === 'week' && CalToday.summary(a, c); if (sum) { g.classList.add('with-sum'); g.appendChild(sum); }
     wrap.replaceChildren(...(view === 'week' ? CalToday.note(a, c) : []), g);
   }
   // What js/calendar-today.js (today cards and the phone views) needs from here.
