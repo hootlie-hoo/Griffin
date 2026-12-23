@@ -120,7 +120,8 @@
     const g = h('div', { class: 'cal-g ' + view }), curM = anchor.slice(0, 7);
     if (view === 'month') ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Week'].forEach(d => g.appendChild(h('div', { class: 'cal-h', text: d })));
     for (let d = a; d <= z; d = addDays(d, 1)) { g.appendChild(dayCell(d, c, view === 'month' && d.slice(0, 7) !== curM, d === today)); if (view === 'month' && monday(d) === addDays(d, -6)) g.appendChild(CalToday.weekEnd(addDays(d, -6), c)); }
-    wrap.replaceChildren(...(view === 'week' ? [CalToday.summary(a, c), ...CalToday.note(a, c)].filter(Boolean) : []), g);
+    const sum = view === 'week' && CalToday.summary(a, c); if (sum) { g.classList.add('with-sum'); g.appendChild(sum); }
+    wrap.replaceChildren(...(view === 'week' ? CalToday.note(a, c) : []), g);
   }
   // What js/calendar-today.js (today cards and the phone views) needs from here.
   const ui = P => ({ small: phone.matches, memo: new Map(), stepCalc, goWeek: d => { view = 'week'; go(d); const b = document.querySelector('.cal-box'); if (b) b.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, S, P, view, anchor, sel, clip, today: todayISO(), range: range(), matchDay: d => matchDay(d, P), select: d => { sel = anchor = d; renderCal(); }, pasteTo, runLine, otherLine, planMin, totals, parseSteps, stepText, autoTitle, openEditor, openRun, openOther, openWeek, openDay, plannedOnly, removePlans, copyWeek, weekRows });
