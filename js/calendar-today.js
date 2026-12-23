@@ -15,6 +15,8 @@
     rest: '<path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/>',
     race: '<path d="M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528"/>',
     other: '<path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/>',
+    up: '<path d="m18 15-6-6-6 6"/>',
+    down: '<path d="m6 9 6 6 6-6"/>',
     check: '<path d="M20 6 9 17l-5-5"/>',
     clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
     route: '<path d="M9 5h8.5a1 1 0 0 1 0 7h-11a1 1 0 0 0 0 7H15"/><circle cx="18" cy="19" r="3"/><circle cx="6" cy="5" r="3"/>',
@@ -116,15 +118,14 @@
   // The last column of the month on wide screens.
   function weekEnd(mon, c) {
     const w = inWeek(mon, c), ahead = mon > c.today, F = some(w) ? figures(w) : [];
-    return h('button', { type: 'button', class: 'cal-wk' + (ahead ? ' ahead' : ''), title: 'Open the week of ' + fmtD(mon, '%-d %b'), 'aria-label': 'Week of ' + fmtD(mon, '%-d %B') + ': ' + (F.length ? inWords(w) : 'nothing yet'), onclick: () => c.goWeek(mon) },
+    return h('button', { type: 'button', class: 'cal-wk' + (ahead ? ' ahead' : '') + when(addDays(mon, 6), c), title: 'Open the week of ' + fmtD(mon, '%-d %b'), 'aria-label': 'Week of ' + fmtD(mon, '%-d %B') + ': ' + (F.length ? inWords(w) : 'nothing yet'), onclick: () => c.goWeek(mon) },
       F.filter(f => f[1] || f[2]).map(([k, a, b, u]) => h('span', null, h('b', { text: amt(ahead ? b : a, u) }), (!ahead && b ? ' / ' + amt(b, u) : '') + (u === 'time' ? '' : ' ' + unit(!ahead && !b ? a : b, u)))));
   }
-  // The miles beside the title in a month view. A week has its summary instead.
-  function progress(c) {
-    const box = $('cal-prog'); if (!box) return; if (c.view !== 'month') { box.replaceChildren(); return; }
-    const m = c.anchor.slice(0, 7); let mi = 0; for (const [d, rs] of c.S.runsBy) if (d.slice(0, 7) === m) mi += rs.reduce((a, r) => a + (+r.miles || 0), 0);
-    box.replaceChildren(h('span', null, h('b', { text: n1(mi) }), ' mi'));
-  }
+  // In the month view: days gone by, and the week that is on. Used as a class name.
+  const when = (d, c) => (c.view !== 'month' ? '' : (d < c.today ? ' past' : '') + (monday(d) === monday(c.today) ? ' this' : ''));
+  // The buttons above and below the month view: a week more at that end, a week less at the other.
+  const roller = (c, n) => h('div', { class: 'cal-roll' }, h('button', { class: 'tb-btn', type: 'button', 'data-roll': n < 0 ? 'up' : 'down', onclick: () => c.roll(n) }, icon(n < 0 ? 'up' : 'down', 17), n < 0 ? 'Week before' : 'Next week'),
+    c.small && c.away && n < 0 ? h('button', { class: 'tb-btn', type: 'button', text: 'Today', onclick: c.home }) : null);
   // Under the title, only when there is something to say: the week's focus and notes, and days the watch has not filled in.
   function note(mon, c) {
     const s = sums(mon, c), on = window.GriffinCoros && GriffinCoros.connected(), it = s.wait.length === 1 ? 'it' : 'them', t = [s.meta.focus, s.meta.notes].filter(Boolean).join('. ');
@@ -261,19 +262,19 @@
     }));
   }
   function month(c) {
-    const cells = [], m = c.anchor.slice(0, 7); let missed = false;
+    const cells = []; let missed = false;
     for (let d = c.range.a; d <= c.range.z; d = addDays(d, 1)) {
-      const x = day(d, c), out = d.slice(0, 7) !== m, ks = x.its.length ? [...new Set(x.its.map(kindOf))].slice(0, 2) : rest(d, c) ? ['rest'] : [], at = d, miss = k => x.its.filter(y => kindOf(y) === k).every(y => y.st === 'missed') && x.its.length > 0;
-      if (!out && ks.some(miss)) missed = true;
-      cells.push(h('button', { type: 'button', class: 'ct-dc' + (out ? ' out' : '') + (d === c.today ? ' now' : '') + (d === c.sel ? ' sel' : ''), 'aria-pressed': String(d === c.sel), 'aria-label': long(d) + ': ' + (ks[0] === 'rest' ? 'rest' : say(x.its)), onclick: tap(d, c, () => { c.select(at); toDay(); }) }, h('b', { text: String(+d.slice(8)) }), h('span', { class: 'ct-ics' }, ks.map(k => h('span', { class: 'k-' + k + (miss(k) ? ' missed' : '') }, icon(k, 13))))));
-      if (monday(d) === addDays(d, -6)) { const w = inWeek(addDays(d, -6), c), v = d < c.today || w.mi ? w.mi : w.p.mi; cells.push(h('span', { class: 'ct-wm' + (w.mi ? '' : ' plan'), 'aria-label': n1(v) + (w.mi ? ' miles' : ' miles planned') + ' this week', role: 'img', text: v ? String(Math.round(v)) : '' })); }
+      const x = day(d, c), ks = x.its.length ? [...new Set(x.its.map(kindOf))].slice(0, 2) : rest(d, c) ? ['rest'] : [], at = d, miss = k => x.its.filter(y => kindOf(y) === k).every(y => y.st === 'missed') && x.its.length > 0;
+      if (ks.some(miss)) missed = true;
+      cells.push(h('button', { type: 'button', class: 'ct-dc' + when(d, c) + (d === c.today ? ' now' : '') + (d === c.sel ? ' sel' : ''), 'aria-pressed': String(d === c.sel), 'aria-label': long(d) + ': ' + (ks[0] === 'rest' ? 'rest' : say(x.its)), onclick: tap(d, c, () => { c.select(at); toDay(); }) }, h('b', { text: d.endsWith('-01') ? fmtD(d, '%-d %b') : String(+d.slice(8)) }), h('span', { class: 'ct-ics' }, ks.map(k => h('span', { class: miss(k) ? 'k-miss' : 'k-' + k }, icon(miss(k) ? 'miss' : k, 13))))));
+      if (monday(d) === addDays(d, -6)) { const w = inWeek(addDays(d, -6), c), v = d < c.today || w.mi ? w.mi : w.p.mi; cells.push(h('span', { class: 'ct-wm' + when(d, c) + (w.mi ? '' : ' plan'), 'aria-label': n1(v) + (w.mi ? ' miles' : ' miles planned') + ' this week', role: 'img', text: v ? String(Math.round(v)) : '' })); }
     }
-    return [h('div', { class: 'ct-card ct-mcard' }, h('div', { class: 'ct-mg' }, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(x => h('span', { class: 'ct-wd', text: x[0], 'aria-hidden': 'true' })), h('span', { class: 'ct-wd', text: 'mi', 'aria-hidden': 'true' }), cells)), missed ? h('p', { class: 'ct-note', text: 'Faded icons were missed.' }) : null];
+    return [h('div', { class: 'ct-card ct-mcard' + (c.range.a <= c.today && c.today <= c.range.z ? ' has-now' : '') }, roller(c, -1), h('div', { class: 'ct-mg' }, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(x => h('span', { class: 'ct-wd', text: x[0], 'aria-hidden': 'true' })), h('span', { class: 'ct-wd', text: 'mi', 'aria-hidden': 'true' }), cells), roller(c, 1)), missed ? h('p', { class: 'ct-note', text: 'A cross marks a missed workout.' }) : null];
   }
   function phone(c) {
     const s = strip(c), had = document.activeElement && document.activeElement.closest && document.activeElement.closest('.ct-strip');
     $('cal-top').replaceChildren(s, dayCard(c)); s.place(); if (had) { const n = s.querySelector('.sel'); if (n) n.focus({ preventScroll: true }); }
     $('cal-grid').replaceChildren(...[...(c.view === 'week' ? [summary(monday(c.sel), c), list(c)] : [...month(c), summary(monday(c.sel), c)]), ...note(monday(c.sel), c)].filter(Boolean)); $('cal-low').replaceChildren();
   }
-  window.CalToday = { items, row, icon, badge, kindOf, day, rest, note, summary, weekEnd, progress, wide, phone };
+  window.CalToday = { items, row, icon, badge, kindOf, day, rest, note, summary, weekEnd, when, roller, wide, phone };
 })();

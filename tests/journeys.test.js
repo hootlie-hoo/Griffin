@@ -111,9 +111,9 @@ journey('phone calendar: opens on today, and the month shows and opens every day
   const old = T.day(-35), was = await day(old).evaluate(e => { e.scrollIntoView({ inline: 'center', block: 'nearest' }); return e.getBoundingClientRect().left; }); await page.waitForTimeout(100); await day(old).click();
   assert.match(await t('#ct-day'), /Done[\s\S]*Open the run/); assert.ok(Math.abs(await x(old) - was) < 2, 'the day selector jumped'); assert.match(await t('#cal-label'), / to /);
   await page.getByRole('button', { name: 'Back to today' }).click(); assert.match(await t('#ct-day'), /Today/); assert.ok(await x(T.TODAY) >= 0 && await x(T.TODAY) < 390, 'today is out of sight'); await day(T.day(1)).click();
-  await page.getByRole('button', { name: 'Month', exact: true }).click(); assert.equal(await page.locator('.ct-dc:not(.out)').count(), 31);
+  await page.getByRole('button', { name: 'Month', exact: true }).click(); assert.equal(await page.locator('.ct-dc').count(), 35); assert.equal(await t('#cal-label'), '9 Mar to 12 Apr');
   await page.locator('.ct-dc', { hasText: /^17/ }).click(); assert.match(await t('#ct-day'), /Tue 17 Mar[\s\S]*Yesterday easy/); assert.doesNotMatch(await t('#calendar'), BAD);
-  await page.locator('#cal-next').click(); assert.equal(await t('#cal-label'), 'Apr 2026'); await page.getByRole('button', { name: 'Back to today' }).click(); assert.equal(await t('#cal-label'), 'Mar 2026');
+  await page.locator('#cal-next').click(); assert.equal(await t('#cal-label'), '6 Apr to 10 May'); await page.getByRole('button', { name: 'Today', exact: true }).click(); assert.equal(await t('#cal-label'), '9 Mar to 12 Apr'); assert.match(await t('#ct-day'), /Today/);
 });
 journey('phone calendar: copy a week and paste it into another', async open => {
   const { page } = await open(local());
@@ -136,7 +136,7 @@ journey('desktop calendar: today cards, the more menu, Coach, and focus kept in 
 });
 journey('week summary: done and planned in the week and month views, and how far back the weekly chart goes', async open => {
   const { page } = await open(local({ desktop: true })); const t = s => page.locator(s).innerText(), chart = page.locator('.ct-weekly');
-  assert.equal(await page.locator('.cal-wk').count(), 6); assert.match(await t('.cal-wk >> nth=3'), /^\d+ \/ 9 mi\s+2 \/ 2 runs\s+0 \/ 1 lift\s+1 h 30/);
+  assert.equal(await page.locator('.cal-wk').count(), 6); assert.match(await t('.cal-wk >> nth=1'), /^\d+ \/ 9 mi\s+2 \/ 2 runs\s+0 \/ 1 lift\s+1 h 30/);
   assert.match(await chart.innerText(), /Miles by week[\s\S]*of 9\s[\s\S]*Done[\s\S]*Planned/); assert.equal(await chart.locator('.ct-bars button').count(), 8);
   const bar = n => chart.locator('.ct-bars button').nth(n), tip = n => bar(n).locator('.tip'); assert.equal(await chart.locator('.tip:visible').count(), 0);
   await bar(7).hover(); assert.match(await tip(7).innerText(), /Week of 16 Mar\s+1 h 30 of 1 h 21/); assert.ok(await tip(7).isVisible());
@@ -145,10 +145,20 @@ journey('week summary: done and planned in the week and month views, and how far
   await page.reload(); await chart.waitFor(); assert.equal(await chart.locator('.ct-bars button').count(), 52);
   await page.locator('.cal-wk').first().click(); assert.match(await t('.ct-sum'), /mi[\s\S]*runs/); assert.equal(await page.locator('.week .cal-day').count(), 7);
 });
+journey('month view: today stands out, and weeks scroll one at a time under a still button', async open => {
+  const { page } = await open(local({ desktop: true })); const label = () => page.locator('#cal-label').innerText(), days = () => page.locator('.cal-day').evaluateAll(e => e.map(x => x.getAttribute('aria-label')));
+  assert.equal(await label(), '9 March to 19 April'); assert.equal((await days()).length, 42); assert.equal(await page.locator('.cal-day.past').count(), 9); assert.equal(await page.locator('.cal-day.this').count(), 7); assert.match(await page.locator('.cal-day.today').getAttribute('aria-label'), /Wednesday 18 March/);
+  assert.ok(await page.locator('#cal-today').isHidden()); const next = page.getByRole('button', { name: 'Next week', exact: true }), top = () => next.evaluate(e => e.getBoundingClientRect().top);
+  await next.scrollIntoViewIfNeeded(); const y = await top(), was = await days(); await next.click(); assert.ok(Math.abs(await top() - y) < 2, 'the button moved'); assert.deepEqual((await days()).slice(0, 35), was.slice(7)); assert.equal(await label(), '16 March to 26 April');
+  await next.click(); assert.ok(await next.evaluate(e => e === document.activeElement)); assert.equal(await page.locator('.cal-day.today').count(), 0);
+  await page.getByRole('button', { name: 'Week before', exact: true }).click(); assert.equal(await label(), '16 March to 26 April'); await page.locator('#cal-next').click(); assert.equal(await label(), '13 April to 24 May');
+  await page.locator('#cal-today').click(); assert.equal(await label(), '9 March to 19 April');
+  await next.click(); await page.locator('.cal-it.plan', { hasText: 'Pull day' }).dragTo(page.locator('.cal-day[aria-label*="26 March"]')); await page.waitForFunction(d => dash.data('plan').data.find(p => p.id === 'w2').date === d, T.day(8)); assert.equal(await label(), '16 March to 26 April');
+});
 journey('phone week summary: the chosen week, in both views', async open => {
   const { page } = await open(local()); const sum = page.locator('.ct-sum');
   assert.match(await sum.innerText(), /of 9 mi[\s\S]*of 2 runs[\s\S]*of 1 lift/); await page.getByRole('button', { name: 'Month', exact: true }).click(); assert.match(await sum.innerText(), /Week of 16 Mar/);
-  await page.locator('.ct-dc', { hasText: /^3/ }).first().click(); assert.match(await sum.innerText(), /Week of 2 Mar[\s\S]*runs/); assert.equal(await page.locator('.ct-wm').count(), 6);
+  await page.locator('.ct-dc', { hasText: /^10/ }).first().click(); assert.match(await sum.innerText(), /Week of 9 Mar[\s\S]*runs/); assert.equal(await page.locator('.ct-wm').count(), 5);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the page scrolls sideways');
 });
 journey('first visit: watch, race and first week, then the calendar', async open => {
