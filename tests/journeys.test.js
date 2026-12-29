@@ -150,6 +150,16 @@ journey('phone week: every workout has its own box, filled once done', async ope
   assert.match(await li(1).locator('.bx.run.done').innerText(), /Yesterday easy\s+5 mi/); assert.equal(await li(2).locator('.bx').count(), 2); assert.match(await li(2).locator('.bx.lift.open').innerText(), /Core/); assert.match(await li(4).innerText(), /Rest/);
   assert.ok((await li(3).boundingBox()).height <= 46, 'the boxes are no longer tight'); assert.doesNotMatch(await page.locator('#cal-grid').innerText(), BAD);
 });
+journey('desktop week: long workouts wrap inside their boxes', async open => {
+  const p = T.plan(), st = (reps, dist, unit, zone) => ({ reps, dist, unit, zone, rdist: 1, runit: 'min', rzone: 'E' });
+  p.w5 = { date: T.day(2), kind: 'run', title: 'Threshold+repetitions/cutdown session', notes: '', planned_mi: 11.25, planned_min: 95, order: 0, steps: JSON.stringify([st(4, 1.25, 'mi', 'T'), st(4, 200, 'm', 'R')]) };
+  const { page } = await open(local({ plan: p, desktop: true })); await page.locator('#cal-v-week').click(); assert.match(await page.locator('.week .bx small', { hasText: '200m R' }).innerText(), /mi · 4 × 1.25 mi T/);
+  for (const width of [1440, 1100, 920, 780]) {
+    await page.setViewportSize({ width, height: 1000 });
+    const out = await page.locator('.week .bx').evaluateAll(bs => bs.flatMap(b => [...b.querySelectorAll('b,small span,.ct-tag')].filter(e => { const r = document.createRange(); r.selectNodeContents(e); return e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline' || r.getBoundingClientRect().right > b.getBoundingClientRect().right; }).map(e => e.textContent)));
+    assert.deepEqual(out, [], 'text runs out of its box at ' + width + ' px');
+  }
+});
 journey('month view: today stands out, and weeks scroll one at a time under a still button', async open => {
   const { page } = await open(local({ desktop: true })); const label = () => page.locator('#cal-label').innerText(), days = () => page.locator('.cal-day').evaluateAll(e => e.map(x => x.getAttribute('aria-label')));
   assert.equal(await label(), '9 March to 19 April'); assert.equal((await days()).length, 42); assert.equal(await page.locator('.cal-day.past').count(), 9); assert.equal(await page.locator('.cal-day.this').count(), 7); assert.match(await page.locator('.cal-day.today').getAttribute('aria-label'), /Wednesday 18 March/);
