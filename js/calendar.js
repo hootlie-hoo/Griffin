@@ -132,7 +132,7 @@
     if (view === 'month') ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Week'].forEach(d => g.appendChild(h('div', { class: 'cal-h', text: d })));
     for (let d = a; d <= z; d = addDays(d, 1)) { g.appendChild(dayCell(d, c)); if (view === 'month' && monday(d) === addDays(d, -6)) g.appendChild(CalToday.weekEnd(addDays(d, -6), c)); }
     const sum = view === 'week' && CalToday.summary(a, c); if (sum) { g.classList.add('with-sum'); g.appendChild(sum); }
-    wrap.replaceChildren(...(view === 'week' ? [...CalToday.note(a, c), g] : [CalToday.roller(c, -1), g, CalToday.roller(c, 1)]));
+    wrap.replaceChildren(...(view === 'week' ? [...CalToday.note(a, c), g, CalToday.key(c)] : [CalToday.roller(c, -1), g, CalToday.roller(c, 1), CalToday.key(c)]).filter(Boolean));
   }
   // What js/calendar-today.js (today cards and the phone views) needs from here.
   const ui = P => ({ small: phone.matches, memo: new Map(), stepCalc, goWeek: d => { view = 'week'; go(d); const b = document.querySelector('.cal-box'); if (b) b.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, S, P, view, sel, clip, away: !!top, roll, home: () => go(todayISO()), today: todayISO(), range: range(), matchDay: d => matchDay(d, P), select: d => { sel = anchor = d; reveal(d); renderCal(); }, pasteTo, runLine, otherLine, planMin, totals, parseSteps, stepText, autoTitle, openEditor, openRun, openOther, openWeek, openDay, plannedOnly, removePlans, copyWeek, weekRows });
@@ -234,7 +234,7 @@
     const open = e => { e.stopPropagation(); if (clip) { pasteTo(d); return; } x.open(); };
     const det = CalToday.detail(x, wk);
     const state = done ? (wk ? x.tag : x.tag.replace(/^(Done|Logged) ?/, '')) : !wk ? '' : x.st === 'missed' ? 'Missed' : x.st === 'unsynced' ? x.tag : x.tag === 'Syncing' && wk ? 'Syncing' : '';
-    const el = h('div', { class: 'cal-it bx ' + CalToday.kindOf(x) + ' ' + x.st + (plan ? ' plan' : ''), role: 'button', tabindex: '0', draggable: !!plan, title: [x.st === 'missed' || x.st === 'unsynced' ? x.tag + '.' : '', x.tip, plan ? 'Click to edit, drag to move, Alt-drag to copy.' : ''].filter(Boolean).join(' '), onclick: open, onkeydown: e => { if (e.target === el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open(e); } } },
+    const el = h('div', { class: 'cal-it bx ' + CalToday.kindOf(x) + ' ' + x.st + (plan ? ' plan' : ''), style: CalToday.tone(x), role: 'button', tabindex: '0', draggable: !!plan, title: [x.st === 'missed' || x.st === 'unsynced' ? x.tag + '.' : '', x.tip, plan ? 'Click to edit, drag to move, Alt-drag to copy.' : ''].filter(Boolean).join(' '), onclick: open, onkeydown: e => { if (e.target === el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open(e); } } },
       CalToday.icon(CalToday.kindOf(x), wk ? 17 : 15), h('b', { text: x.name }), det ? h('small', null, det.split(' · ').flatMap((t, i) => [i ? ' · ' : '', h('span', { text: t })])) : null,
       done || state ? h('span', { class: 'ct-tag ' + x.cls }, done && (wk || !state) ? CalToday.icon('check', 14) : null, state) : !wk && ['missed', 'unsynced'].includes(x.st) ? h('span', { class: 'ct-tag ' + x.cls, role: 'img', 'aria-label': x.tag }, CalToday.icon(x.st === 'missed' ? 'miss' : 'wait', 14)) : null,
       cpBtn(x.title, () => ({ kind: 'item', label: x.title, data: p ? cleanRow(p) : x.run ? planFromRun(x.run) : planFromOther(x.act) })), plan && x.st !== 'logged' && deletable(p) ? trashBtn(x.title, () => removePlans([p], x.title)) : null);

@@ -23,7 +23,7 @@
   };
   const fmtD = (s, f) => d3.utcFormat(f || '%-d %b %Y')(pd(s));
   const hms = s => { s = Math.round(+s); if (!isFinite(s) || s <= 0) return ''; const hh = Math.floor(s / 3600), mm = Math.floor(s % 3600 / 60), ss = s % 60; return (hh ? hh + ':' + String(mm).padStart(2, '0') : mm) + ':' + String(ss).padStart(2, '0'); };
-  const zc = z => { const C = dash.colors; return ({ T: C[0], M: C[1], I: C[2], R: C[3], Race: C[4], Strength: C[5], E: 'var(--color-fg-muted)' })[z] || 'var(--color-fg-muted)'; };
+  const zc = z => { const C = dash.colors; return ({ T: C[0], M: C[1], I: C[2], R: 'var(--z-r)', Race: C[4], Strength: C[5], E: 'var(--color-fg-muted)' })[z] || 'var(--color-fg-muted)'; };
   const pill = t => h('span', { class: 'pill', style: '--z:' + zc(t), text: t === 'E' ? 'Easy' : t });
   const D8 = 864e5, isoT = t => new Date(t).toISOString().slice(0, 10);
   const today = () => isoT(Date.now() - new Date().getTimezoneOffset() * 6e4);

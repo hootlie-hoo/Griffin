@@ -9,7 +9,7 @@
 --color-ok:light-dark(#1f7a4d,#5cc28f);
 --c1:light-dark(#d9772b,#f4a259);--c4:light-dark(#d6452b,#ff7d5e);
 --gr:light-dark(#c93a22,#ff8f78);--gr-t:light-dark(#c0361f,#ff8f78);
---run:light-dark(#c93a22,#ff8f78);--run-s:#c93a22;--run-t:light-dark(#fde9e3,#3a201b);--run-b:light-dark(#fbdcd3,#4a2820);--today:light-dark(#fdf0ec,#2b1b19);--lift:light-dark(#2b5fc4,#8db4ff);--lift-t:light-dark(#e6eefc,#1c2943);--rest:light-dark(#6d6d79,#a2a2af);--rest-t:light-dark(#eeeef2,#26272f);--ok-t:light-dark(#e4f5ea,#17301f);--gr2:var(--gr);--gr-grad:linear-gradient(var(--color-fg),var(--color-fg));
+--run:light-dark(#c93a22,#ff8f78);--run-s:#c93a22;--run-t:light-dark(#fde9e3,#3a201b);--run-b:light-dark(#fbdcd3,#4a2820);--today:light-dark(#fdf0ec,#2b1b19);--lift:light-dark(#a3279a,#e08ad8);--lift-t:light-dark(#f9e9f7,#35203a);--sleep:light-dark(#2b5fc4,#8db4ff);--z-r:light-dark(#9a9400,#e6d23c);--rest:light-dark(#6d6d79,#a2a2af);--rest-t:light-dark(#eeeef2,#26272f);--ok-t:light-dark(#e4f5ea,#17301f);--gr2:var(--gr);--gr-grad:linear-gradient(var(--color-fg),var(--color-fg));
 --font-anthropic-sans:Manrope,system-ui,-apple-system,'Segoe UI',sans-serif;--font-anthropic-serif:Manrope,system-ui,sans-serif;--font-cond:Manrope,system-ui,sans-serif}
 #dash-root{padding-top:0}.rf-nav{background:none!important}
 body{font-size:15px;font-weight:500;font-feature-settings:normal;background:var(--page)}
