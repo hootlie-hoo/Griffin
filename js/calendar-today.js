@@ -58,7 +58,6 @@
       const hs = run ? steps.filter(s => s.zone && s.zone !== 'E') : [], fast = hs.filter(s => s.zone === t.dom), ps = [...new Set(fast.map(s => fp(c.stepCalc(s, c.P).pace)))];
       out.push({ name: name(p), tip: ['Planned', sub, watch].filter(Boolean).join('. '), min: run ? t.min : c.planMin(p), hardMi: hs.reduce((a, s) => a + c.stepCalc(s, c.P).mi, 0), hard: hs.map(s => c.stepText(s, c.P).replace(/ @ .*$/, '').replace('×', ' × ')).join(' + '), pace: ps.length === 1 ? ps[0] + '/mi ' + t.dom : '', kind: run ? 'run' : kind, type: kind === 'lift' ? 'Strength' : type(p), z: kind === 'lift' ? LIFT : zc(type(p)), title: run ? withMi(name(p), t.mi) : name(p), sub, tag, cls, st, mi: t.mi, open: () => c.openEditor(p), p });
     });
-    out.forEach(x => { x.hasMi = /\d ?mi\b|\b(easy|long|run|shakeout)\s+\d+(\.\d+)?$/i.test(x.name); });
     return out.filter(x => x.kind !== 'note').sort((a, b) => (a.kind === 'lift') - (b.kind === 'lift'));
   }
   const row = x => h('button', { class: 'ct-row ' + x.st, type: 'button', onclick: x.open }, badge(kindOf(x), 17), h('span', { class: 'ct-tx' }, h('b', { text: x.title }), x.sub ? h('small', { text: x.sub }) : null), x.tag ? h('span', { class: 'ct-tag ' + x.cls, text: x.tag }) : null);
@@ -70,6 +69,9 @@
   }
   const rest = (d, c) => { const x = day(d, c); return x.its.length ? x.main.kind === 'rest' : week(monday(d)).some(y => day(y, c).its.length); };
   const long = d => fmtD(d, '%A %-d %B');
+  // The second line in a workout's box: miles and pace of a run, minutes and heart rate of anything else.
+  const mins = m => (m ? Math.round(m) + ' min' : '');
+  const detail = (x, full) => (x.run ? [n1(x.mi) + ' mi', x.run.avg_pace ? x.run.avg_pace + '/mi' : ''] : x.act ? [mins((+x.act.duration_s || 0) / 60), +x.act.avg_hr ? 'HR ' + x.act.avg_hr : ''] : [x.mi ? n1(x.mi) + ' mi' : mins(x.min), full ? x.hard : '']).filter(Boolean).join(' · ');
   const isDone = x => x.st === 'done' || x.st === 'logged';
   const say = its => its.map(x => (x.kind === 'lift' ? 'lift' : x.title) + (x.tag && x.st !== 'open' ? ', ' + x.tag.toLowerCase() : '')).join('; ') || 'nothing planned';
   const dueLift = (d, c) => { const LP = window.RFLiftPlan; return d <= c.today && LP ? day(d, c).lifts.find(x => x.p && !isDone(x) && ((LP.parseLift(x.p) || {}).blocks || []).length) : null; };
@@ -255,10 +257,10 @@
   }
   function list(c) {
     return h('div', { class: 'ct-list' }, week(monday(c.sel)).map(d => {
-      const { its, main, lifts } = day(d, c), off = !main && rest(d, c), withLift = main && main.kind !== 'lift' && lifts.length, st = main && ['missed', 'unsynced'].includes(main.st) ? (main.st === 'missed' ? 'Missed' : 'Not synced') : '';
+      const { its, main } = day(d, c), off = !main && rest(d, c), idle = t => h('span', { class: 'bx none' }, off || main ? icon('rest', 16) : null, h('b', { text: t }));
+      const box = x => (x.kind === 'rest' ? idle(x.name) : h('span', { class: 'bx ' + kindOf(x) + ' ' + x.st }, icon(kindOf(x), 17), h('b', { text: x.name }), x.st === 'missed' || x.st === 'unsynced' ? h('span', { class: 'ct-tag ' + x.cls, text: x.st === 'missed' ? 'Missed' : 'Not synced' }) : h('small', { text: detail(x).split(' · ')[0] }), isDone(x) ? h('span', { class: 'ok' }, icon('check', 16)) : null));
       return h('button', { type: 'button', class: 'ct-li' + (d === c.sel ? ' sel' : '') + (main ? ' ' + main.st : ' none'), 'aria-label': long(d) + ': ' + (off ? 'rest' : say(its)), 'aria-pressed': String(d === c.sel), onclick: tap(d, c, () => { if (d !== c.sel) c.select(d); toDay(); }) },
-        h('span', { class: 'd' }, fmtD(d, '%a'), h('b', { text: String(+d.slice(8)) })), badge(main ? kindOf(main) : off ? 'rest' : 'none', 17), h('b', { class: 't', text: main ? main.name + (withLift ? ' + ' + lifts[0].name : '') : off ? 'Rest' : 'Nothing planned' }),
-        st ? h('span', { class: 'ct-tag ' + main.cls, text: st }) : main && main.mi && !main.hasMi ? h('span', { class: 'm', text: n1(main.mi) + ' mi' }) : null, main && isDone(main) ? h('span', { class: 'ok' }, icon('check', 18)) : null);
+        h('span', { class: 'd' }, fmtD(d, '%a'), h('b', { text: String(+d.slice(8)) })), h('span', { class: 'bxs' }, its.length ? its.map(box) : idle(off ? 'Rest' : 'Nothing planned')));
     }));
   }
   function month(c) {
@@ -266,7 +268,7 @@
     for (let d = c.range.a; d <= c.range.z; d = addDays(d, 1)) {
       const x = day(d, c), ks = x.its.length ? [...new Set(x.its.map(kindOf))].slice(0, 2) : rest(d, c) ? ['rest'] : [], at = d, miss = k => x.its.filter(y => kindOf(y) === k).every(y => y.st === 'missed') && x.its.length > 0;
       if (ks.some(miss)) missed = true;
-      cells.push(h('button', { type: 'button', class: 'ct-dc' + when(d, c) + (d === c.today ? ' now' : '') + (d === c.sel ? ' sel' : ''), 'aria-pressed': String(d === c.sel), 'aria-label': long(d) + ': ' + (ks[0] === 'rest' ? 'rest' : say(x.its)), onclick: tap(d, c, () => { c.select(at); toDay(); }) }, h('b', { text: d.endsWith('-01') ? fmtD(d, '%-d %b') : String(+d.slice(8)) }), h('span', { class: 'ct-ics' }, ks.map(k => h('span', { class: miss(k) ? 'k-miss' : 'k-' + k }, icon(miss(k) ? 'miss' : k, 13))))));
+      cells.push(h('button', { type: 'button', class: 'ct-dc' + when(d, c) + (d === c.today ? ' now' : '') + (d === c.sel ? ' sel' : ''), 'aria-pressed': String(d === c.sel), 'aria-label': long(d) + ': ' + (ks[0] === 'rest' ? 'rest' : say(x.its)), onclick: tap(d, c, () => { c.select(at); toDay(); }) }, h('b', { text: d.endsWith('-01') ? fmtD(d, '%-d %b') : String(+d.slice(8)) }), h('span', { class: 'ct-ics' }, ks.map(k => h('span', { class: (miss(k) ? 'k-miss' : 'k-' + k) + (x.its.some(y => kindOf(y) === k && isDone(y)) ? ' dn' : '') }, icon(miss(k) ? 'miss' : k, 13))))));
       if (monday(d) === addDays(d, -6)) { const w = inWeek(addDays(d, -6), c), v = d < c.today || w.mi ? w.mi : w.p.mi; cells.push(h('span', { class: 'ct-wm' + when(d, c) + (w.mi ? '' : ' plan'), 'aria-label': n1(v) + (w.mi ? ' miles' : ' miles planned') + ' this week', role: 'img', text: v ? String(Math.round(v)) : '' })); }
     }
     return [h('div', { class: 'ct-card ct-mcard' + (c.range.a <= c.today && c.today <= c.range.z ? ' has-now' : '') }, roller(c, -1), h('div', { class: 'ct-mg' }, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(x => h('span', { class: 'ct-wd', text: x[0], 'aria-hidden': 'true' })), h('span', { class: 'ct-wd', text: 'mi', 'aria-hidden': 'true' }), cells), roller(c, 1)), missed ? h('p', { class: 'ct-note', text: 'A cross marks a missed workout.' }) : null];
@@ -276,5 +278,5 @@
     $('cal-top').replaceChildren(s, dayCard(c)); s.place(); if (had) { const n = s.querySelector('.sel'); if (n) n.focus({ preventScroll: true }); }
     $('cal-grid').replaceChildren(...[...(c.view === 'week' ? [summary(monday(c.sel), c), list(c)] : [...month(c), summary(monday(c.sel), c)]), ...note(monday(c.sel), c)].filter(Boolean)); $('cal-low').replaceChildren();
   }
-  window.CalToday = { items, row, icon, badge, kindOf, day, rest, note, summary, weekEnd, when, roller, wide, phone };
+  window.CalToday = { items, row, icon, badge, kindOf, detail, day, rest, note, summary, weekEnd, when, roller, wide, phone };
 })();

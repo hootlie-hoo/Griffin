@@ -124,7 +124,7 @@ journey('desktop calendar: today cards, the more menu, Coach, and focus kept in 
   const { page } = await open(local({ desktop: true }));
   assert.match(await page.locator('#cal-date').innerText(), /Wednesday, 18 March/); assert.match(await page.locator('#cal-top').innerText(), /Today[\s\S]*Easy run, 5 mi[\s\S]*See the workout/); assert.match(await page.locator('#cal-low').innerText(), /Miles by week/);
   const it = page.locator('.cal-it.plan', { hasText: 'Pull day' }), cell = n => page.locator('.cal-day').filter({ has: page.locator('.cal-dn', { hasText: new RegExp('^' + n + '$') }) });
-  assert.equal(await cell(19).locator('.kd.lift').count(), 1); await cell(20).scrollIntoViewIfNeeded(); await page.waitForTimeout(100); await it.dragTo(cell(20)); await page.waitForFunction(d => dash.data('plan').data.find(p => p.id === 'w2').date === d, T.day(2));
+  assert.equal(await cell(19).locator('.bx.lift.open').count(), 1); assert.match(await cell(17).locator('.bx.run.done').innerText(), /Yesterday easy[\s\S]*5 mi · 9:00\/mi/); await cell(20).scrollIntoViewIfNeeded(); await page.waitForTimeout(100); await it.dragTo(cell(20)); await page.waitForFunction(d => dash.data('plan').data.find(p => p.id === 'w2').date === d, T.day(2));
   await page.locator('#cal-v-week').click(); assert.equal(await page.locator('.week .cal-day').count(), 7); assert.match(await page.locator('#cal-grid .ct-sum').innerText(), /of 9 mi[\s\S]*of 2 runs[\s\S]*of 1 lift/); assert.doesNotMatch(await page.locator('#calendar').innerText(), BAD);
   await page.locator('#cal-more summary').click(); await page.locator('#cal-week-btn').click(); assert.match(await sheet(page), /16 Mar/); await page.keyboard.press('Escape');
   await page.locator('.cal-it', { hasText: 'Pull day' }).hover(); await page.locator('.cal-it', { hasText: 'Pull day' }).locator('.cal-tr').click(); await page.waitForFunction(() => dash.data('plan').data.length === 2); await page.getByRole('button', { name: 'Undo' }).click(); await page.waitForFunction(() => dash.data('plan').data.length === 3);
@@ -144,6 +144,11 @@ journey('week summary: done and planned in the week and month views, and how far
   await chart.getByLabel('How far back').selectOption('52'); assert.equal(await chart.locator('.ct-bars button').count(), 52); assert.doesNotMatch(await t('#calendar'), BAD);
   await page.reload(); await chart.waitFor(); assert.equal(await chart.locator('.ct-bars button').count(), 52);
   await page.locator('.cal-wk').first().click(); assert.match(await t('.ct-sum'), /mi[\s\S]*runs/); assert.equal(await page.locator('.week .cal-day').count(), 7);
+});
+journey('phone week: every workout has its own box, filled once done', async open => {
+  const p = T.plan(); p.w4 = { ...p.w2, date: T.day(0), title: 'Core' }; const { page } = await open(local({ plan: p })); const li = n => page.locator('.ct-li').nth(n);
+  assert.match(await li(1).locator('.bx.run.done').innerText(), /Yesterday easy\s+5 mi/); assert.equal(await li(2).locator('.bx').count(), 2); assert.match(await li(2).locator('.bx.lift.open').innerText(), /Core/); assert.match(await li(4).innerText(), /Rest/);
+  assert.ok((await li(3).boundingBox()).height <= 46, 'the boxes are no longer tight'); assert.doesNotMatch(await page.locator('#cal-grid').innerText(), BAD);
 });
 journey('month view: today stands out, and weeks scroll one at a time under a still button', async open => {
   const { page } = await open(local({ desktop: true })); const label = () => page.locator('#cal-label').innerText(), days = () => page.locator('.cal-day').evaluateAll(e => e.map(x => x.getAttribute('aria-label')));

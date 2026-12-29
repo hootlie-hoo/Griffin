@@ -232,11 +232,11 @@
   function chip(x, d) {
     const p = x.p, plan = p && ['open', 'missed', 'unsynced', 'logged'].includes(x.st), wk = view === 'week', done = x.st === 'done' || x.st === 'logged';
     const open = e => { e.stopPropagation(); if (clip) { pasteTo(d); return; } x.open(); };
-    const mi = x.mi && !x.hasMi ? n1(x.mi).replace(/\.0$/, '') + ' mi' : '', len = mi || !wk ? mi : (x.kind === 'lift' || x.kind === 'other' ? (x.act ? otherLine(x.act).split(' · ')[0] : planMin(p) ? planMin(p) + ' min' : '') : '');
+    const det = CalToday.detail(x, wk);
     const state = done ? (wk ? x.tag : x.tag.replace(/^(Done|Logged) ?/, '')) : !wk ? '' : x.st === 'missed' ? 'Missed' : x.st === 'unsynced' ? x.tag : x.tag === 'Syncing' && wk ? 'Syncing' : '';
-    const el = h('div', { class: 'cal-it ' + x.st + (plan ? ' plan' : ''), role: 'button', tabindex: '0', draggable: !!plan, title: [x.st === 'missed' || x.st === 'unsynced' ? x.tag + '.' : '', x.tip, plan ? 'Click to edit, drag to move, Alt-drag to copy.' : ''].filter(Boolean).join(' '), onclick: open, onkeydown: e => { if (e.target === el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open(e); } } },
-      CalToday.badge(CalToday.kindOf(x), wk ? 19 : 14), h('b', { text: x.name }), len ? h('small', { text: len }) : null,
-      done || state ? h('span', { class: 'ct-tag ' + x.cls }, done ? CalToday.icon('check', 14) : null, state) : !wk && ['missed', 'unsynced'].includes(x.st) ? h('span', { class: 'ct-tag ' + x.cls, role: 'img', 'aria-label': x.tag }, CalToday.icon(x.st === 'missed' ? 'miss' : 'wait', 14)) : null,
+    const el = h('div', { class: 'cal-it bx ' + CalToday.kindOf(x) + ' ' + x.st + (plan ? ' plan' : ''), role: 'button', tabindex: '0', draggable: !!plan, title: [x.st === 'missed' || x.st === 'unsynced' ? x.tag + '.' : '', x.tip, plan ? 'Click to edit, drag to move, Alt-drag to copy.' : ''].filter(Boolean).join(' '), onclick: open, onkeydown: e => { if (e.target === el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open(e); } } },
+      CalToday.icon(CalToday.kindOf(x), wk ? 17 : 15), h('b', { text: x.name }), det ? h('small', null, det.split(' · ').flatMap((t, i) => [i ? ' · ' : '', h('span', { text: t })])) : null,
+      done || state ? h('span', { class: 'ct-tag ' + x.cls }, done && (wk || !state) ? CalToday.icon('check', 14) : null, state) : !wk && ['missed', 'unsynced'].includes(x.st) ? h('span', { class: 'ct-tag ' + x.cls, role: 'img', 'aria-label': x.tag }, CalToday.icon(x.st === 'missed' ? 'miss' : 'wait', 14)) : null,
       cpBtn(x.title, () => ({ kind: 'item', label: x.title, data: p ? cleanRow(p) : x.run ? planFromRun(x.run) : planFromOther(x.act) })), plan && x.st !== 'logged' && deletable(p) ? trashBtn(x.title, () => removePlans([p], x.title)) : null);
     if (plan) el.addEventListener('dragstart', e => { e.dataTransfer.setData('text/plain', p.id); e.dataTransfer.effectAllowed = 'copyMove'; });
     return el;
