@@ -160,6 +160,13 @@ journey('desktop week: long workouts wrap inside their boxes', async open => {
     assert.deepEqual(out, [], 'text runs out of its box at ' + width + ' px');
   }
 });
+journey('calendar: each run type has its own color, and lifts and missed workouts share none of them', async open => {
+  const p = T.plan(), zones = ['M', 'T', 'I', 'R'], row = (id, n, kind, steps) => { p[id] = { date: T.day(n), kind, title: id, notes: '', planned_mi: kind === 'lift' ? 0 : 5, planned_min: 45, order: 0, steps: JSON.stringify(steps) }; };
+  row('cE', 1, 'run', [{ reps: 1, dist: 5, unit: 'mi', zone: 'E' }]); zones.forEach((z, i) => row('c' + z, 2 + i, 'run', [{ reps: 1, dist: 2, unit: 'mi', zone: 'E' }, { reps: 2, dist: 1, unit: 'mi', zone: z }])); row('cRace', 6, 'race', [{ reps: 1, dist: 3.1, unit: 'mi', zone: 'I' }]); row('cLift', 7, 'lift', []);
+  const { page } = await open(local({ plan: p, desktop: true })), ink = t => page.locator('.month .bx', { has: page.locator('b', { hasText: new RegExp('^' + t + '$') }) }).locator('.ico').first().evaluate(e => getComputedStyle(e).color);
+  const seen = []; for (const t of ['cE', 'cM', 'cT', 'cI', 'cR', 'cRace', 'cLift']) seen.push(await ink(t)); assert.equal(new Set(seen).size, 7, seen.join(' | '));
+  assert.match(await page.locator('.cal-key').innerText(), /Easy\s*Marathon\s*Threshold\s*VO2\s*Reps\s*Race\s*Lift/);
+});
 journey('month view: today stands out, and weeks scroll one at a time under a still button', async open => {
   const { page } = await open(local({ desktop: true })); const label = () => page.locator('#cal-label').innerText(), days = () => page.locator('.cal-day').evaluateAll(e => e.map(x => x.getAttribute('aria-label')));
   assert.equal(await label(), '9 March to 19 April'); assert.equal((await days()).length, 42); assert.equal(await page.locator('.cal-day.past').count(), 9); assert.equal(await page.locator('.cal-day.this').count(), 7); assert.match(await page.locator('.cal-day.today').getAttribute('aria-label'), /Wednesday 18 March/);
