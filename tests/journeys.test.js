@@ -165,7 +165,22 @@ journey('calendar: each run type has its own color, and lifts and missed workout
   row('cE', 1, 'run', [{ reps: 1, dist: 5, unit: 'mi', zone: 'E' }]); zones.forEach((z, i) => row('c' + z, 2 + i, 'run', [{ reps: 1, dist: 2, unit: 'mi', zone: 'E' }, { reps: 2, dist: 1, unit: 'mi', zone: z }])); row('cRace', 6, 'race', [{ reps: 1, dist: 3.1, unit: 'mi', zone: 'I' }]); row('cLift', 7, 'lift', []);
   const { page } = await open(local({ plan: p, desktop: true })), ink = t => page.locator('.month .bx', { has: page.locator('b', { hasText: new RegExp('^' + t + '$') }) }).locator('.ico').first().evaluate(e => getComputedStyle(e).color);
   const seen = []; for (const t of ['cE', 'cM', 'cT', 'cI', 'cR', 'cRace', 'cLift']) seen.push(await ink(t)); assert.equal(new Set(seen).size, 7, seen.join(' | '));
-  assert.match(await page.locator('.cal-key').innerText(), /Easy\s*Marathon\s*Threshold\s*VO2\s*Reps\s*Race\s*Lift/);
+  assert.match(await page.locator('.cal-key').innerText(), /Easy\s*Marathon, green light\s*Threshold\s*VO2\s*Reps\s*Race\s*Lift/);
+});
+journey('calendar: a green light keeps the marathon color, planned and finished', async open => {
+  const st = (...a) => JSON.stringify(a.map(([dist, zone]) => ({ reps: 1, dist, unit: 'mi', zone }))), p = T.plan(), d = T.data();
+  const row = (id, n, title, steps, mi) => { p[id] = { date: T.day(n), kind: 'run', title, notes: '', planned_mi: mi, planned_min: 60, order: 0, steps }; };
+  // This week the season plan grades M and T miles: the Sunday run has both. Last week's was starred, and is done. Next month has none.
+  row('g1', 4, 'Long mix', st([2, 'E'], [3, 'M'], [3, 'T'], [2, 'M']), 10); row('g2', 2, 'Tempo', st([1, 'E'], [4, 'T']), 5); row('g3', -6, 'Cruise 2x2 T', st([1, 'E'], [4, 'T']), 5); row('g4', 9, 'Later tempo', st([1, 'E'], [4, 'T']), 5);
+  d.runs.find(r => r.date === T.day(-6)).type = 'T';
+  const block = (id, a, b, mon, q2, rules) => ({ id, title: id, start: T.day(a), end: T.day(b), weeks: [{ mon: T.day(mon), q1: 'Tempo', q2, long: 'L 10', mi: 30, star: true }], gl: { session: 'test', pass: '', reset: '', rules } });
+  const json = JSON.stringify({ title: 'Test season', goal: { name: 'Goal', date: T.day(200), dist_mi: 26.2, time_s: 14400 }, blocks: [block('one', -9, -3, -9, 'Cruise 2x2 T \u2605', []), block('two', -2, 4, -2, 'mix', [{ type: 'reps', band: 'T', min_mi: 2.5 }, { type: 'mrun', min_mi: 4 }])] });
+  for (const desktop of [true, false]) {
+    const { page } = await open(local({ ds: d, plan: p, desktop })); await page.evaluate(async j => { const c = await dash.ctx(); await c.db.doc('data/users/' + c.uid + '/season').set({ json: j }); }, json); await page.waitForFunction(() => GriffinSeason.evaluate() && [...document.querySelectorAll('.cal-key')].some(e => /green/.test(e.textContent))); if (desktop) await page.locator('.month .bx').first().waitFor();
+    const ink = async t => page.locator('.bx', { has: page.locator('b', { hasText: new RegExp('^' + t + '$') }) }).locator('.ico').first().evaluate(e => getComputedStyle(e).color);
+    const M = await page.evaluate(() => { const e = document.createElement('i'); e.style.color = RF.zc('M'); document.body.append(e); const v = getComputedStyle(e).color; e.remove(); return v; });
+    assert.equal(await ink('Long mix'), M, 'planned'); assert.notEqual(await ink('Tempo'), M); if (desktop) { assert.equal(await ink('Cruise 2x2 T'), M, 'finished'); assert.notEqual(await ink('Later tempo'), M); }
+  }
 });
 journey('month view: today stands out, and weeks scroll one at a time under a still button', async open => {
   const { page } = await open(local({ desktop: true })); const label = () => page.locator('#cal-label').innerText(), days = () => page.locator('.cal-day').evaluateAll(e => e.map(x => x.getAttribute('aria-label')));

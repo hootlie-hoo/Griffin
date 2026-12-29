@@ -34,7 +34,7 @@
   // A run's colour is that of its type: what the watch showed once it is done, the hardest part of the plan until then.
   const tone = x => (x && x.kind === 'run' ? '--k:' + x.z : null);
   // The types a day's icon of one kind stands for: the hardest one, so an easy shake-out does not hide the session.
-  const lead = (its, k) => { const a = its.filter(x => kindOf(x) === k); return a.find(x => x.type !== 'E' && x.type !== 'L') || a[0]; };
+  const lead = (its, k) => { const a = its.filter(x => kindOf(x) === k); return a.find(x => x.green) || a.find(x => x.type !== 'E' && x.type !== 'L') || a[0]; };
 
   // One day as a flat list, planned and recorded together: { kind, type, z, title, sub, tag, cls, st, mi, open, p }
   //   st: done | open | unsynced | missed | logged. `name` is the title without miles; run, act, min, hard and pace feed the today card.
@@ -65,10 +65,28 @@
     return out.filter(x => x.kind !== 'note').sort((a, b) => (a.kind === 'lift') - (b.kind === 'lift'));
   }
   const row = x => h('button', { class: 'ct-row ' + x.st, type: 'button', onclick: x.open }, badge(kindOf(x), 17, tone(x)), h('span', { class: 'ct-tx' }, h('b', { text: x.title }), x.sub ? h('small', { text: x.sub }) : null), x.tag ? h('span', { class: 'ct-tag ' + x.cls, text: x.tag }) : null);
+  const raw = (d, c) => { const k = 'raw ' + d; if (!c.memo.has(k)) c.memo.set(k, items(d, c)); return c.memo.get(k); };
+  // A block's green light keeps the marathon colour, planned or finished, whatever its hardest part is. Only the colour changes, never the run's type.
+  // Which run it is: the one planned under a starred session of that week, or else the one that fits what the season plan grades (its M, T, I or R miles).
+  const bare = t => String(t || '').toLowerCase().replace(/\u2605|\([^)]*\)|\s/g, '');
+  const miles = (x, z, c) => (x.p ? c.parseSteps(x.p.steps).filter(s => (s.zone || 'E') === z).reduce((a, s) => a + c.stepCalc(s, c.P).mi, 0) : x.type === z ? x.mi : 0);
+  function green(d, c) {
+    const E = season(), g = E && (E.gls || []).find(x => d >= x.win[0] && d <= x.win[1]), k = 'green ' + (g ? g.win[0] : ''); if (c.memo.has(k)) return c.memo.get(k);
+    const out = new Map(); c.memo.set(k, out); if (!g) return out;
+    for (let y = g.win[0]; y <= g.win[1]; y = addDays(y, 1)) out.set(y, raw(y, c));
+    const runs = [...out.values()].flat().filter(x => x.kind === 'run' && x.type !== 'Race'), w = (g.block.weeks || []).find(x => x.star) || {};
+    const names = [w.q1, w.q2, w.long].filter(t => /\u2605/.test(t || '')).map(bare).filter(Boolean);
+    let hit = runs.filter(x => /green.?light|\u2605/i.test(x.name) || names.some(n => bare(x.name).includes(n)));
+    if (!hit.length) {
+      const rules = g.block.gl.rules.filter(r => r.type !== 'race').map(r => { const z = r.type === 'mrun' ? 'M' : r.band; return { z, fit: runs.map(x => [x, miles(x, z, c)]).filter(([, m]) => m > 0 && m >= (+r.min_mi || 0) / 2).sort((a, b) => b[1] - a[1]).map(([x]) => x) }; });
+      const all = rules.length > 1 && runs.find(x => rules.every(r => r.fit.includes(x))); hit = all ? [all] : rules.map(r => r.fit[0]).filter(Boolean);
+    }
+    hit.forEach(x => { x.z = zc('M'); x.green = true; }); return out;
+  }
   // One day's items, worked out once per redraw. `rest` is a day left open in a week that has something in it.
   function day(d, c) {
     let v = c.memo.get(d); if (v) return v;
-    const its = items(d, c), lifts = its.filter(x => x.kind === 'lift'), main = its.find(x => x.kind !== 'lift') || lifts[0] || null;
+    const its = green(d, c).get(d) || raw(d, c), lifts = its.filter(x => x.kind === 'lift'), main = its.find(x => x.kind !== 'lift') || lifts[0] || null;
     v = { its, lifts, main }; c.memo.set(d, v); return v;
   }
   const rest = (d, c) => { const x = day(d, c); return x.its.length ? x.main.kind === 'rest' : week(monday(d)).some(y => day(y, c).its.length); };
@@ -129,8 +147,8 @@
   }
   // What the colours on screen stand for.
   function key(c) {
-    const on = new Set(); for (let d = c.range.a; d <= c.range.z; d = addDays(d, 1)) day(d, c).its.forEach(x => { if (x.kind === 'run') on.add(x.type === 'L' || !TYPE[x.type] ? 'E' : x.type); else if (x.kind === 'lift') on.add('Lift'); });
-    const T = [['E', 'Easy'], ['M', 'Marathon'], ['T', 'Threshold'], ['I', 'VO2'], ['R', 'Reps'], ['Race', 'Race'], ['Lift', 'Lift']].filter(([k]) => on.has(k));
+    const on = new Set(); for (let d = c.range.a; d <= c.range.z; d = addDays(d, 1)) day(d, c).its.forEach(x => { if (x.kind === 'run') on.add(x.green ? 'M' : x.type === 'L' || !TYPE[x.type] ? 'E' : x.type); else if (x.kind === 'lift') on.add('Lift'); });
+    const T = [['E', 'Easy'], ['M', 'Marathon, green light'], ['T', 'Threshold'], ['I', 'VO2'], ['R', 'Reps'], ['Race', 'Race'], ['Lift', 'Lift']].filter(([k]) => on.has(k));
     return T.length > 1 ? h('p', { class: 'cal-key' }, T.map(([k, t]) => h('span', { style: '--k:' + (k === 'Lift' ? 'var(--lift)' : zc(k)) }, h('i'), t))) : null;
   }
   // In the month view: days gone by, and the week that is on. Used as a class name.
