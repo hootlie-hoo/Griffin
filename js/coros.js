@@ -217,10 +217,26 @@
     const maxHr = g.laps.reduce((m, l) => Math.max(m, +l.maxHr || 0), 0);
     const tot = ((G(-1) || {}).laps || [])[0];
     const meters = tot && +tot.distance ? tot.distance / 100 : laps.reduce((x, l) => x + l.d, 0), t = tot && +tot.time ? +tot.time : laps.reduce((x, l) => x + l.t, 0);
+    return fitDistance({ id: String(rec.id), date: rec.date, meters, t, hr: +rec.avg_hr || (tot && +tot.avgHr) || 0, tread: rec._st === 101 ? 1 : 0, laps, easy: easyOf(G(10)), maxHr }, (+rec.miles || 0) * 1609.344);
+  }
+  // Distances this far apart are a real difference, not rounding.
+  const offBy = (a, b) => Math.abs(a - b) > Math.max(0.05, 0.02 * Math.max(a, b));
+  // You can correct a run's distance in COROS (a treadmill run, say). The activity then carries your figure, but its laps and
+  // lap total keep the watch's. Your figure wins. If the last lap reads faster than the run's average on a below-average heart
+  // rate, that lap holds the error, so the excess comes off it and the reps stay as run; otherwise every lap scales alike.
+  function fitDistance(v, want) {
+    if (!(want > 0) || !offBy(v.meters / 1609.344, want / 1609.344)) return v;
+    const sum = v.laps.reduce((x, l) => x + l.d, 0), over = sum - want, z = v.laps[v.laps.length - 1];
+    if (v.laps.length > 1 && over > 0 && z.d > over && z.hr > 0 && z.hr < v.hr && z.d / z.t > v.meters / v.t) z.d -= over;
+    else if (sum > 0) v.laps.forEach(l => { l.d *= want / sum; });
+    if (v.easy) v.easy.d *= want / v.meters;
+    v.meters = want; return v;
+  }
+  function easyOf(sp) {
     // Easy-run figures from whole mile splits after the first (stands in for the watch file's "after 10 minutes").
-    let easy = null; const sp = G(10);
+    let easy = null;
     if (sp && sp.laps.length > 2) { const xs = sp.laps.slice(1).filter(l => +l.distance >= 150000 && +l.avgHr); const d = xs.reduce((x, l) => x + l.distance / 100, 0), tt = xs.reduce((x, l) => x + +l.time, 0); if (d > 1000) easy = { d, t: tt, h: xs.reduce((x, l) => x + l.avgHr * l.time, 0) }; }
-    return { id: String(rec.id), date: rec.date, meters, t, hr: +rec.avg_hr || (tot && +tot.avgHr) || 0, tread: rec._st === 101 ? 1 : 0, laps, easy, maxHr };
+    return easy;
   }
   // What a classified run added to its day (mirrors classifyRun's totals), rebuilt from its row and reps.
   const PFv = { M: 0.4, T: 0.6, I: 1.0, R: 1.5 }, raceRate = mi => mi < 4 ? 1 : mi < 8 ? .8 : mi < 12 ? .7 : mi < 20 ? .6 : .4;
@@ -239,14 +255,15 @@
   }
   // The same session can be stored under two ids: a watch-file import uses the FIT file's id, COROS refresh the activity's
   // labelId. So match on what the session is: same day and sport, start within 10 min (when both have one), distance within
-  // 2% and timer within 2 min.
+  // 2% and timer within 2 min. A start within 2 min and a timer within 30 s is the same session at any distance (corrected in COROS).
   const kid = x => String(x.id).split('_')[0];
   const mins = t => { const m = /^(\d{1,2}):(\d{2})/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : null; };
   const sameAct = (a, b) => {
     if (!a || !b || a.date !== b.date || a.sport !== b.sport) return false;
     const sa = mins(a.start), sb = mins(b.start); if (sa != null && sb != null && Math.abs(sa - sb) > 10) return false;
-    const ma = +a.miles || 0, mb = +b.miles || 0; if (Math.abs(ma - mb) > Math.max(0.05, 0.02 * Math.max(ma, mb))) return false;
-    const da = +a.duration_s || 0, db = +b.duration_s || 0; return !(da && db) || Math.abs(da - db) <= 120;
+    const da = +a.duration_s || 0, db = +b.duration_s || 0;
+    if (offBy(+a.miles || 0, +b.miles || 0) && !(sa != null && sb != null && Math.abs(sa - sb) <= 2 && da && db && Math.abs(da - db) <= 30)) return false;
+    return !(da && db) || Math.abs(da - db) <= 120;
   };
   const filled = a => Object.values(a).filter(v => v !== '' && v != null).length;
   // Repair (12-09-26): remove sessions COROS refresh added a second time. Keeps the original row (its id links to its watch
@@ -306,8 +323,11 @@
     // Load needs each run's fast laps (qlaps, from the classifier). A run in the last 6 weeks that was never scored from its
     // laps (hand-typed type, merged duplicate, a refresh cut short) is re-pulled on every refresh until it is: no done-flag to go stale.
     const needQl = r => r.date >= reFrom && +r.miles > 0 && r.type !== 'Race' && r.ql_v !== QL_V;
+    // A run whose miles disagree with its activity (distance corrected in COROS) is re-pulled too.
+    const actMi = new Map(acts.map(a => [kid(a), +a.miles || 0])), wrongMi = r => r.date >= reFrom && actMi.get(kid(r)) > 0 && offBy(+r.miles || 0, actMi.get(kid(r)));
     const prov = runs.filter(r => isProv(r) || (reCls && r.date >= reFrom) || needQl(r));
-    const fromD = [lastD, ...prov.map(r => r.date)].reduce((m, d) => d < m ? d : m);
+    // Always look back a week, so a distance corrected after the run was synced is picked up.
+    const fromD = [lastD, new Date(Date.parse(today + 'T00:00:00Z') - 7 * 864e5).toISOString().slice(0, 10), ...prov.concat(runs.filter(wrongMi)).map(r => r.date)].reduce((m, d) => d < m ? d : m);
     const from = new Date(Date.parse(fromD + 'T00:00:00Z') - 864e5).toISOString().slice(0, 10);
     let recs; try { recs = parseRecords(txt(await call('querySportRecords', { startDate: ymd(from), endDate: ymd(today), limit: 100 }))); } catch (e) { return { ok: false, message: err(e) }; }
     const blankRun = runs[0] ? Object.fromEntries(Object.keys(runs[0]).map(k => [k, ''])) : {};
@@ -325,7 +345,9 @@
     const actFor = r => acts.find(a => kid(a) === r.id) || acts.find(a => sameAct(a, r));
     const runFor = r => { const a = actFor(r); return a ? runs.find(x => kid(x) === kid(a)) || null : null; };
     const fresh = recs.filter(r => !actFor(r));
-    const redo = recs.filter(r => r.sport === 'running' && +r.miles > 0 && !fresh.includes(r) && (w => w && prov.includes(w))(runFor(r)));
+    let moved = 0;
+    recs.forEach(r => { const a = r.sport === 'running' && +r.miles > 0 && !fresh.includes(r) && actFor(r); if (a && offBy(+a.miles || 0, +r.miles)) { a.miles = r.miles; a.pace_s = r.pace_s; moved++; } });
+    const redo = recs.filter(r => r.sport === 'running' && +r.miles > 0 && !fresh.includes(r) && (w => w && (prov.includes(w) || offBy(+w.miles || 0, +r.miles)))(runFor(r)));
     fresh.forEach(r => { const { _st, ...a } = r; acts.push({ ...blankAct, ...a }); if (a.sport === 'training') bump(a.date, 'lifts', 1); });
     // Pull laps for these COROS records, classify them, and swap the results into runs, reps and day totals.
     const reclass = async todo => {
@@ -363,19 +385,20 @@
         if (was) { runs.splice(runs.indexOf(was), 1); for (let i = reps.length - 1; i >= 0; i--) if (String(reps[i].run_id).split('_')[0] === wk) reps.splice(i, 1); }
         // A firm run already counted everything on its day: take its old totals off before adding the new ones.
         if (firmWas) { const o = oldAdd(was, wasReps); for (const k in o) bump(was.date, k, -o[k]); }
+        // A provisional row only counted its miles and meters.
+        else if (was) { bump(was.date, 'miles', -was.miles || 0); bump(was.date, 'meters', -was.miles * 1609.344 || 0); }
         if (x) {
           const row = { ...blankRun }; for (const k in x.run) row[k] = x.run[k] == null ? '' : String(x.run[k]); row.id = was ? was.id : id; row.ql_v = QL_V;
           if (was && +was.type_manual) { row.type = was.type; row.type_manual = '1'; x.reps.forEach(p => { p.session = was.type; }); }
           runs.push(row);
           x.reps.forEach((p, q) => { const o = {}; for (const k in p) o[k] = p[k] == null ? '' : String(p[k]); o.run_id = row.id; o.rep_id = row.id + '_' + q; reps.push(o); });
-          // A provisional row already counted its miles and meters; add the rest.
-          for (const k in x.add) if (!(was && !firmWas && (k === 'miles' || k === 'meters'))) bump(x.date, k, x.add[k]);
+          for (const k in x.add) bump(x.date, k, x.add[k]);
           firm++; names.push((x.run.type === 'E' ? 'Easy' : x.run.type) + ' ' + fmtD(x.date, '%-d %b'));
         } else if (!was) {
           const [type, why] = guess(r), p = +r.pace_s;
           runs.push({ ...blankRun, id, date: r.date, type, miles: r.miles, avg_pace: p ? Math.floor(p / 60) + ':' + String(Math.round(p % 60)).padStart(2, '0') : '', avg_pace_s: r.pace_s, avg_hr: r.avg_hr, work: PROV + ' type ' + why + '; laps not available yet', treadmill: r._st === 101 ? '1' : '0' });
           bump(r.date, 'miles', +r.miles); bump(r.date, 'meters', +r.miles * 1609.344); soft++;
-        } else { const [type, why] = guess(r); runs.push({ ...was, type, work: PROV + ' type ' + why + '; laps not available yet' }); soft++; }
+        } else { const [type, why] = guess(r); runs.push({ ...was, type, miles: r.miles, avg_pace_s: r.pace_s, avg_pace: +r.pace_s ? Math.floor(r.pace_s / 60) + ':' + String(r.pace_s % 60).padStart(2, '0') : '', work: PROV + ' type ' + why + '; laps not available yet' }); bump(was.date, 'miles', +r.miles); bump(was.date, 'meters', +r.miles * 1609.344); soft++; }
       });
       return { firm, soft, names, got: byId.size };
     };
@@ -383,7 +406,7 @@
     const res = todo.length ? await reclass(todo) : { firm: 0, soft: 0, names: [], got: 0 };
     // Save before the history pass, and only then mark the re-classify done: a refresh cut short (page reload, tab closed)
     // must not record the 6-week re-classify as finished when its results were never written.
-    if (fresh.length || res.firm || res.soft || fixed) await save();
+    if (fresh.length || res.firm || res.soft || fixed || moved) await save();
     if (reCls && (!redo.length || res.got)) GriffinStore.saveSettings({ cls_v: CLS_V });
     // History: once per classifier version, re-pull laps for every older run, a month at a time going back, each judged at the
     // VDOT you had on that date. Resumes where it left off if a refresh runs out of time or COROS errors.
@@ -403,10 +426,11 @@
       }
       if (n || upto !== S.cls_hist || err0) hp = { n, upto, done: upto <= first, err: err0 };
     }
-    if (!fresh.length && !res.firm && !res.soft && !fixed && !(hp && (hp.n || hp.err))) { return { ok: true, message: 'Up to date. Nothing new on COROS since ' + fmtD(lastD, '%-d %b') + '.' }; }
+    if (!fresh.length && !res.firm && !res.soft && !fixed && !moved && !(hp && (hp.n || hp.err))) { return { ok: true, message: 'Up to date. Nothing new on COROS since ' + fmtD(lastD, '%-d %b') + '.' }; }
     const { firm, soft, names } = res;
     const parts = fixed ? ['Removed ' + fixed + ' duplicate session' + (fixed === 1 ? '' : 's')] : [];
     if (fresh.length) parts.push('Added ' + fresh.length + ' new activit' + (fresh.length === 1 ? 'y' : 'ies') + ' from COROS');
+    if (moved) parts.push('Updated the distance of ' + moved + ' run' + (moved === 1 ? '' : 's') + ' changed in COROS');
     if (firm) parts.push('classified from laps: ' + names.join(', '));
     if (soft) parts.push(soft + ' run' + (soft === 1 ? '' : 's') + ' still provisional (laps not ready), will retry');
     if (hp && hp.n) parts.push('Re-classified ' + hp.n + ' older run' + (hp.n === 1 ? '' : 's') + ' from laps' + (hp.done ? ', all history done' : ' back to ' + fmtD(hp.upto, '%b %Y') + (hp.err ? '' : '; Refresh again to continue')));

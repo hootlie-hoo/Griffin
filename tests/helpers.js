@@ -50,6 +50,9 @@ function cloudDocs(d = data(), at = '2026-03-17T00:00:00Z') {
 
 // COROS stand-in: `records` is the text querySportRecords answers with; every tool call is noted in `calls`.
 const record = (id, date, km, min) => `1. Run — ${date}\n   LabelId: ${id}\n   SportType: 100\n   startTimestamp=${Date.parse(date + 'T12:00:00Z') / 1000}\n   Distance: ${km} km\n   Duration: ${min}:00\n   Avg HR: 141`;
+// Laps as COROS answers them: rows of [metres, seconds, heart rate], plus the lap total.
+const laps = rows => { const L = rows.map(([d, t, hr], i) => ({ lapIndex: i + 1, distance: d * 100, time: t, avgHr: hr, maxHr: hr + 5 })), sum = k => L.reduce((a, l) => a + l[k], 0);
+  return { lapGroups: [{ type: 2, laps: L }, { type: -1, laps: [{ lapIndex: 1, distance: sum('distance'), time: sum('time'), avgHr: 150, maxHr: 180 }] }] }; };
 function coros(ctx, o) {
   const calls = [];
   const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*', 'access-control-expose-headers': 'mcp-session-id', 'content-type': 'application/json' };
@@ -59,7 +62,7 @@ function coros(ctx, o) {
     if (m.method === 'tools/call') {
       calls.push(m.params.name); if (o.delay) await new Promise(x => setTimeout(x, o.delay));
       if (o.on) await o.on(m.params.name);
-      result = { content: [{ type: 'text', text: m.params.name === 'querySportRecords' ? o.records || 'No records' : 'None' }] };
+      result = { content: [{ type: 'text', text: m.params.name === 'querySportRecords' ? o.records || 'No records' : m.params.name === 'queryActivityLapData' && o.laps ? JSON.stringify(o.laps) : 'None' }] };
     }
     return r.fulfill({ status: 200, headers: H, body: JSON.stringify({ jsonrpc: '2.0', id: m.id, result }) });
   }).then(() => calls);
@@ -95,4 +98,4 @@ async function open(o = {}) {
   await page.waitForTimeout(400);
   return { page, ctx, errors, calls, base };
 }
-module.exports = { start, stop, open, data, plan, cloudDocs, record, day, USER, TODAY, ROOT };
+module.exports = { start, stop, open, data, plan, cloudDocs, record, laps, day, USER, TODAY, ROOT };
