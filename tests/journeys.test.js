@@ -208,6 +208,23 @@ journey('first visit: watch, race and first week, then the calendar', async open
   await page.locator('.st-days button').nth(1).click(); await page.locator('.st-days button').nth(3).click(); await ok('Add to my calendar').click();
   await page.waitForFunction(() => document.getElementById('st-up').hidden && dash.data('plan').data.length === 2); assert.match(await page.locator('#calendar').innerText(), /Easy run\s*3 mi/);
 });
+journey('a distance corrected in COROS wins over the laps everywhere', async open => {
+  // Made up: 3 km easy, 3 x 1 mi at T with 200 m jogs, then a cool-down lap the treadmill over-read by 2 km.
+  const rows = [[3000, 1080, 135], [1609, 430, 168], [200, 80, 160], [1609, 430, 170], [200, 80, 160], [1609, 430, 172], [3500, 720, 140]], got = 11727, km = (got - 2000) / 1000;
+  const read = p => p.evaluate(async d => { const g = async k => ((await GriffinStore.get('ds:' + k)) || []).filter(r => r.date === d); return { runs: await g('runs'), acts: await g('activities'), day: (await g('daily'))[0], reps: await g('reps') }; }, T.TODAY);
+  const near = (a, b, m) => assert.ok(Math.abs(+a - b) < 0.03, m + ': ' + a + ' vs ' + b);
+  const check = (x, mi) => { assert.equal(x.runs.length, 1); assert.equal(x.acts.length, 1); near(x.runs[0].miles, mi, 'run'); near(x.acts[0].miles, mi, 'activity'); near(x.day.miles, mi, 'day'); };
+  // Corrected before the first sync: total follows the correction, reps keep their distance, the cool-down is not work.
+  const c = { laps: T.laps(rows), records: T.record('88', T.TODAY, String(km), 54) };
+  const { page } = await open(local({ coros: c })); await page.evaluate(() => GriffinCoros.refresh());
+  let x = await read(page); check(x, km / 1.609344); assert.equal(x.runs[0].type, 'T'); assert.equal(x.reps.length, 3); x.reps.forEach(r => near(r.dist_mi, 1, 'rep'));
+  // Corrected again after the sync: the stored run, activity and day total all move, once.
+  c.records = T.record('88', T.TODAY, '9.2', 54); await page.evaluate(() => GriffinCoros.refresh()); x = await read(page); check(x, 9.2 / 1.609344); near(x.day.t_mi, 3, 'T miles');
+  // A run Griffin already stored with the lap total is put right by one refresh, and the next one finds nothing to do.
+  await page.evaluate(async ([d, mi]) => { const R = await GriffinStore.get('ds:runs'), D = await GriffinStore.get('ds:daily'); R.find(r => r.date === d).miles = mi; D.find(r => r.date === d).miles = mi; await GriffinStore.set('ds:runs', R); await GriffinStore.set('ds:daily', D); }, [T.TODAY, (got / 1609.344).toFixed(2)]);
+  await page.evaluate(() => GriffinCoros.refresh()); check(await read(page), 9.2 / 1.609344);
+  assert.match((await page.evaluate(() => GriffinCoros.refresh())).message, /Up to date/);
+});
 journey('settings: every page opens and goes back, and COROS is inside', async open => {
   const { page } = await open(local({ coros: {} })); const s = page.locator('.gf-sheet');
   await page.evaluate(() => GriffinSetup.open());
