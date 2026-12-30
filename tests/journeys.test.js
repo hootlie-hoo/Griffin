@@ -225,6 +225,20 @@ journey('a distance corrected in COROS wins over the laps everywhere', async ope
   await page.evaluate(() => GriffinCoros.refresh()); check(await read(page), 9.2 / 1.609344);
   assert.match((await page.evaluate(() => GriffinCoros.refresh())).message, /Up to date/);
 });
+journey('a run stored with the wrong distance is put right without its laps, on open and on refresh', async open => {
+  const wrong = () => { const ds = T.data(); ds.runs.push({ id: '88', date: T.TODAY, type: 'T', miles: '9.00', avg_pace: '7:00', avg_pace_s: '420', avg_hr: '150', work: '', ql_v: '1', vdot: '45' });
+    ds.activities.push({ id: '88', date: T.TODAY, start: '08:00', sport: 'running', activity: 'Treadmill run', miles: '8.00', duration_s: '3780', pace_s: '473', avg_hr: '150', max_hr: '170' });
+    ds.daily.push({ date: T.TODAY, miles: '9.00', meters: '14484', beats: '9000', pts: '20', q_pts: '10', lifts: '0' }); return ds; };
+  const read = p => p.evaluate(async d => { const g = async k => (await GriffinStore.get('ds:' + k)).find(r => r.date === d); return [(await g('runs')).miles, (await g('daily')).miles, (await g('runs')).avg_pace]; }, T.TODAY);
+  const a = await open({ ds: wrong() }); await a.page.waitForFunction(() => dash.data('runs').data.some(r => r.id === '88' && r.miles === '8.00'));
+  assert.deepEqual(await read(a.page), ['8.00', '8', '7:53']); assert.match(await a.page.locator('.cal-box').first().innerText(), /8(\.0)? mi/);
+  // Signed in: the account's copy is corrected too.
+  const b = await open({ fb: { user: T.USER, docs: T.cloudDocs(wrong()) } }); await b.page.waitForFunction(() => dash.data('runs').data.some(r => r.id === '88' && r.miles === '8.00'));
+  assert.match(await b.page.evaluate(() => __fb.docs['data/users/u1/ds_runs__0'].part), /"id":"88"[^}]*"miles":"8.00"/);
+  // Corrected in COROS after the sync, and the laps do not load.
+  const c = await open({ ds: wrong(), coros: { records: T.record('88', T.TODAY, '11.27', 63) } }); await c.page.evaluate(() => GriffinCoros.refresh());
+  assert.deepEqual((await read(c.page)).slice(0, 2), ['7.00', '7']);
+});
 journey('settings: every page opens and goes back, and COROS is inside', async open => {
   const { page } = await open(local({ coros: {} })); const s = page.locator('.gf-sheet');
   await page.evaluate(() => GriffinSetup.open());
