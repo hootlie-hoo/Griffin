@@ -286,8 +286,9 @@
   function list(c) {
     return h('div', { class: 'ct-list' }, week(monday(c.sel)).map(d => {
       const { its, main } = day(d, c), off = !main && rest(d, c), idle = t => h('span', { class: 'bx none' }, off || main ? icon('rest', 16) : null, h('b', { text: t }));
-      const box = x => (x.kind === 'rest' ? idle(x.name) : h('span', { class: 'bx ' + kindOf(x) + ' ' + x.st, style: tone(x) }, icon(kindOf(x), 17), h('b', { text: x.name }), x.st === 'missed' || x.st === 'unsynced' ? h('span', { class: 'ct-tag ' + x.cls, text: x.st === 'missed' ? 'Missed' : 'Not synced' }) : h('small', { text: detail(x).split(' · ')[0] }), isDone(x) ? h('span', { class: 'ok' }, icon('check', 16)) : null));
-      return h('button', { type: 'button', class: 'ct-li' + (d === c.sel ? ' sel' : '') + (main ? ' ' + main.st : ' none'), 'aria-label': long(d) + ': ' + (off ? 'rest' : say(its)), 'aria-pressed': String(d === c.sel), onclick: tap(d, c, () => { if (d !== c.sel) c.select(d); toDay(); }) },
+      const grab = (el, x) => { if (x.p && x.p.id) c.touchMove(el, x.p); return el; };
+      const box = x => (x.kind === 'rest' ? idle(x.name) : grab(h('span', { class: 'bx ' + kindOf(x) + ' ' + x.st, style: tone(x) }, icon(kindOf(x), 17), h('b', { text: x.name }), x.st === 'missed' || x.st === 'unsynced' ? h('span', { class: 'ct-tag ' + x.cls, text: x.st === 'missed' ? 'Missed' : 'Not synced' }) : h('small', { text: detail(x).split(' · ')[0] }), isDone(x) ? h('span', { class: 'ok' }, icon('check', 16)) : null), x));
+      return h('button', { type: 'button', 'data-day': d, class: 'ct-li' + (d === c.sel ? ' sel' : '') + (main ? ' ' + main.st : ' none'), 'aria-label': long(d) + ': ' + (off ? 'rest' : say(its)), 'aria-pressed': String(d === c.sel), onclick: tap(d, c, () => { if (d !== c.sel) c.select(d); toDay(); }) },
         h('span', { class: 'd' }, fmtD(d, '%a'), h('b', { text: String(+d.slice(8)) })), h('span', { class: 'bxs' }, its.length ? its.map(box) : idle(off ? 'Rest' : 'Nothing planned')));
     }));
   }

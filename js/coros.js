@@ -502,8 +502,9 @@
     const rows = D.data.slice();
     const kk = p => (p.kind === 'race' ? 'run' : p.kind || 'run');
     const own = (d, k) => rows.some(p => !+p.coros_src && p.date === d && kk(p) === k);
-    // Clean up earlier imports that doubled a day: unedited COROS copies on past days, or on days Griffin already plans that kind of session
-    const dupes = rows.filter(p => +p.coros_src && p.coros_hash === hashOf(p) && (p.date < today || own(p.date, kk(p))));
+    // Clean up earlier imports that doubled a day: unedited COROS copies on days Griffin already plans that kind of session. One that stands
+    // alone stays when its day is over: it is the plan that day's run is measured against, and it can still be moved.
+    const dupes = rows.filter(p => +p.coros_src && p.coros_hash === hashOf(p) && own(p.date, kk(p)));
     if (dupes.length) { for (const p of dupes) await P().write((db, uid) => db.doc(P().wPath(uid, p.id)).delete()); await forget(dupes); dupes.forEach(p => rows.splice(rows.indexOf(p), 1)); }
     const linked = new Map(rows.filter(p => realId(p.coros_id) && p.coros_date).map(p => [p.coros_date + ':' + p.coros_id, p]));
     const skip = await skipped(); const pc = P().paces();
@@ -571,7 +572,7 @@
   // ---- auto-sync: planned runs from today to 90 days out go to COROS on their own ----
   // A run is sent when it's new, or re-sent when its date, title, notes or steps change. Runs one at a time, a few seconds after changes settle.
   const isRun = p => (p.kind || 'run') === 'run' || p.kind === 'race';
-  const needs = p => isRun(p) && p.id && !+p.coros_plan && !+p.coros_ro && window90(p.date) && P().parseSteps(p.steps).length && (!p.coros_hash || p.coros_hash !== hashOf(p) || p.coros_date !== p.date);
+  const needs = p => isRun(p) && p.id && !+p.coros_plan && !+p.coros_ro && window90(p.date) && P().parseSteps(p.steps).length && (!p.coros_hash || p.coros_hash !== hashOf(p) || p.coros_date !== p.date) && !P().ranAlready(p);
   let syncT = null, syncing = false; const tried = new Map(); // id+hash -> time of last failure (retry after 10 min)
   const pending = () => { const D = dash.data('plan'); return ((D && D.data) || []).filter(needs).filter(p => { const k = p.id + ':' + hashOf(p); const t = tried.get(k); return !t || Date.now() - t > 6e5; }); };
   function scheduleSync(ms) { if (!load() || !window.Plan) return; clearTimeout(syncT); syncT = setTimeout(sync, ms == null ? 1500 : ms); }

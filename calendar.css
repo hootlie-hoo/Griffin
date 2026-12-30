@@ -63,6 +63,7 @@
 .cal-tr.wk{position:static;opacity:0;font-size:11.5px;padding:3px 7px}
 .clip-on .cal-tr{display:none}
 .cal-undo{background:color-mix(in srgb,var(--color-bad) 10%,var(--color-bg));border-color:color-mix(in srgb,var(--color-bad) 40%,transparent)}
+.cal-undo.moved{background:color-mix(in srgb,var(--c0) 14%,var(--color-bg));border-color:color-mix(in srgb,var(--c0) 45%,transparent)}.cal-undo>span:not(.cal-cp-i){flex:1;min-width:0}
 .cal-undo .tb-btn{margin-left:0}.cal-undo .tb-btn:first-of-type{margin-left:auto}
 /* Season -> Calendar import */
 .si-opts{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:flex-end}
@@ -214,3 +215,6 @@ button.ct-row:hover b{text-decoration:underline;text-underline-offset:3px}
 .has-now .ct-dc.past:not(.sel)>*{opacity:.45}.ct-mg .this{background:var(--today);border-radius:0}.ct-mg .ct-dc.this.now,.ct-mg .ct-dc.sel{border-radius:11px}.k-miss{color:var(--color-bad)}.ct-dc.now{box-shadow:inset 0 0 0 1.5px var(--gr)}.ct-dc.sel{background:var(--run-s);box-shadow:none}.ct-dc.sel *{color:#fff}
 @media (max-width:900px){.cal-g.with-sum{grid-template-columns:repeat(7,minmax(0,1fr))}.with-sum .ct-sum{grid-column:1/-1;flex-flow:row wrap}.with-sum .ct-sum h3{flex:1 0 100%}}
 @media (max-width:400px){[data-view=month] .cal-bar h2{font-size:16px;white-space:nowrap}}@media (max-width:375px){[data-view=month] .cal-nav .sq{display:none}} /* the buttons above and below the weeks remain */
+/* Moving a workout by hand on a phone */
+.bx.grab{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}.bx.dragging{opacity:.45}.ct-li.over,.ct-strip button.over{outline:2px dashed var(--gr);outline-offset:-2px}
+.cal-ghost{position:fixed;left:0;top:0;z-index:60;pointer-events:none;max-width:70vw;padding:8px 12px;border-radius:10px;background:var(--color-bg);color:var(--color-fg);border:1px solid var(--gr);box-shadow:0 10px 26px -8px rgba(0,0,0,.45);font-size:14px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
