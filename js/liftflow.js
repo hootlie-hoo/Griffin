@@ -422,5 +422,10 @@
   }
   dash.onData(() => { if (visible('lift-plan')) { wire(); renderTpl(); renderLib(); if (!B.blocks.length) renderCanvas(); } if (visible('lift-log')) { wireLog(); if (!G) renderGuided(); } });
   window.addEventListener('rf-tab', draw); setTimeout(draw, 0); window.addEventListener('hashchange', () => setTimeout(draw, 0));
-  LP.starters = STARTERS; LP.edit = editIn; LP.repeat = repeat; LP.log = logIn; LP.build = () => B; LP.guided = () => G;
+  // A session saved or merged elsewhere (the calendar): drop the older copies the logger and the planner hold, so they can't be saved over it.
+  function forget(id) {
+    try { if ((JSON.parse(localStorage.getItem(GKEY) || 'null') || {}).id === id) localStorage.removeItem(GKEY); } catch (e) {}
+    if (G && G.id === id) { G = null; rest = null; } if (B.id === id) { B = blank(); swap = null; }
+  }
+  LP.forget = forget; LP.starters = STARTERS; LP.edit = editIn; LP.repeat = repeat; LP.log = logIn; LP.build = () => B; LP.guided = () => G;
 })();
