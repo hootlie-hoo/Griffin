@@ -306,6 +306,34 @@
     [...drop].sort((a, b) => b - a).forEach(i => acts.splice(i, 1));
     return n;
   }
+  const daysAgo = n => new Date(Date.parse(P().todayISO() + 'T00:00:00Z') - n * 864e5).toISOString().slice(0, 10);
+  const rounded = v => String(Math.max(0, Math.round(v * 100) / 100));
+  // The activity's distance is the one you see and can correct. A run row that says otherwise (last 6 weeks) takes it, with its pace,
+  // and its day moves by the difference. Needs no laps and no connection to COROS. ql_v is cleared so the next refresh scores the laps again.
+  function settle(acts, runs, day) {
+    const byId = new Map(acts.filter(a => a.sport === 'running').map(a => [kid(a), a])), from = daysAgo(42); let n = 0;
+    runs.forEach(r => {
+      const a = r.date >= from && r.type !== 'Race' && byId.get(kid(r)), mi = a ? +a.miles || 0 : 0; if (!(mi > 0) || !offBy(+r.miles || 0, mi)) return;
+      const d = day(r.date), by = mi - (+r.miles || 0), t = +a.duration_s || (+r.miles || 0) * (+r.avg_pace_s || 0), p = t ? Math.round(t / mi) : 0;
+      if (d) { d.miles = rounded((+d.miles || 0) + by); d.meters = rounded((+d.meters || 0) + by * 1609.344); }
+      r.miles = mi.toFixed(2); r.ql_v = ''; if (p) { r.avg_pace_s = String(p); r.avg_pace = Math.floor(p / 60) + ':' + String(p % 60).padStart(2, '0'); }
+      n++;
+    });
+    return n;
+  }
+  // The same check when Griffin opens, so a wrong figure stored earlier is put right without waiting for a refresh.
+  async function settleStored() {
+    const get = async k => (await GriffinStore.get('ds:' + k)) || [];
+    const look = async () => { const acts = await get('activities'), runs = await get('runs'), daily = await get('daily'), dd = new Map(daily.map(d => [d.date, d])); return { n: settle(acts, runs, d => dd.get(d)), runs, daily }; };
+    if (!(await look()).n) return;
+    if (GriffinStore.cloud && GriffinCloud.state.offline) return;
+    const go = async () => {
+      await GriffinStore.freshen(MINE); const x = await look();
+      if (x.n && await GriffinStore.current(MINE)) { await GriffinStore.set('ds:runs', x.runs); await GriffinStore.set('ds:daily', x.daily); }
+      window.dispatchEvent(new Event('griffin-data'));
+    };
+    await (navigator.locks ? navigator.locks.request('griffin-coros-refresh', go) : go());
+  }
   // Datasets a refresh rewrites whole.
   const MINE = ['activities', 'runs', 'reps', 'daily'];
   async function refresh() {
@@ -404,6 +432,7 @@
     };
     const todo = [...fresh.filter(r => r.sport === 'running' && +r.miles > 0), ...redo];
     const res = todo.length ? await reclass(todo) : { firm: 0, soft: 0, names: [], got: 0 };
+    moved = Math.max(moved, settle(acts, runs, dayOf)); // laps did not load: the corrected distance still counts
     // Save before the history pass, and only then mark the re-classify done: a refresh cut short (page reload, tab closed)
     // must not record the 6-week re-classify as finished when its results were never written.
     if (fresh.length || res.firm || res.soft || fixed || moved) await save();
@@ -633,6 +662,7 @@
   }
   (async () => {
     if (window.GriffinStore && GriffinStore.ready) { try { await GriffinStore.ready(); } catch (e) {} }
+    try { await settleStored(); } catch (e) { console.warn('settle miles', e); }
     const back = await finishRedirect();
     if (!back) await adopt();
     paintHeader(); if (back) { flash('COROS connected. Checking for new activities…'); const r = await refreshAll(); flash(r.message); window.dispatchEvent(new Event('rf-tab')); }
