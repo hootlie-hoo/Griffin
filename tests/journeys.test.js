@@ -43,6 +43,29 @@ journey('log a planned lift', async open => {
   await menu('Add a form note'); await lg.locator('textarea').fill('Full hang'); await lg.locator('textarea').blur(); await page.waitForFunction(() => /Full hang/.test(dash.data('plan').data.find(p => p.id === 'w2').lift));
   await lg.getByRole('button', { name: 'Save last round' }).click(); await lg.getByRole('button', { name: 'Finish and save' }).click(); await page.waitForFunction(() => +dash.data('plan').data.find(p => p.id === 'w2').lift_done === 1);
 });
+journey('edit a planned lift from the calendar', async open => {
+  const { page } = await open({ ...local(), desktop: true }); const sh = page.locator('#cal-sheet'), row = () => page.evaluate(() => { const p = dash.data('plan').data.find(x => x.id === 'w2'); return { ...p, L: JSON.parse(p.lift) }; });
+  await page.locator('.cal-it.plan', { hasText: 'Pull day' }).first().click(); assert.match(await sh.innerText(), /Edit planned lift/); assert.doesNotMatch(await sheet(page), BAD);
+  await sh.getByLabel('Sets, ').fill('4'); await sh.getByLabel('Reps, ').fill('6-8'); await sh.getByLabel('Added lb, ').fill('25');
+  await sh.getByRole('button', { name: '+ Superset with…' }).click(); await sh.locator('.lb-pick input[type=search]').fill('dips'); await page.keyboard.press('Escape'); assert.equal(await sh.locator('.lb-pick').count(), 0); assert.ok(await sh.isVisible(), 'Escape closes the exercise list only');
+  await sh.getByRole('button', { name: '+ Superset with…' }).click(); await sh.locator('.lb-pick input[type=search]').fill('dips'); await sh.locator('.lb-ri').first().click(); assert.match(await sh.innerText(), /Superset A/);
+  await sh.locator('input[type=date]').first().fill(T.day(2)); await sh.getByRole('button', { name: 'Save', exact: true }).click(); await page.waitForFunction(d => dash.data('plan').data.find(x => x.id === 'w2').date === d, T.day(2));
+  const r = await row(), [a, b] = r.L.blocks[0].items; assert.deepEqual([a.ex, a.sets, a.reps, a.load, b.sets, r.lift_done, r.title], ['pullups', 4, '6-8', '+25 lb', 4, 0, 'Pull day']); assert.equal((await page.evaluate(() => dash.data('plan').data.length)), 3);
+});
+journey('edit a logged lift from the calendar', async open => {
+  const plan = T.plan(), L = JSON.parse(plan.w2.lift), ds = T.data(), d = T.day(-1); L.blocks[0].items[0].log = [{ r: 5, l: '+25 lb' }, { r: 4, l: '+25 lb' }, { r: 4, l: '+25 lb' }]; L.blocks[0].items.push({ ex: 'dips-chest-version', sets: 3, reps: '8', load: '', note: '', form: 'Lean in', log: [{ r: 8, l: '' }, { r: 8, l: '' }] });
+  plan.w2 = { ...plan.w2, date: d, lift: JSON.stringify(L), lift_done: 1, planned_min: 31 }; ds.activities.push({ id: '9', date: d, start: '18:00', sport: 'training', activity: 'Strength', miles: '0', duration_s: '2400', avg_hr: '110' });
+  const { page } = await open({ ds, plan }); const sh = page.locator('#cal-sheet'), get = () => page.evaluate(() => { const p = dash.data('plan').data.find(x => x.id === 'w2'); return { done: p.lift_done, min: p.planned_min, its: JSON.parse(p.lift).blocks[0].items }; });
+  await page.evaluate(() => localStorage.setItem('griffin-guided', JSON.stringify({ id: 'w2', blocks: [], bi: 0, round: 0 })));
+  await page.locator('.ct-li', { hasText: 'Pull day' }).click(); await page.locator('#ct-day .ct-row', { hasText: 'Pull day' }).click(); await sh.getByRole('button', { name: 'Edit lift' }).click();
+  assert.match(await sh.innerText(), /Edit logged lift/); assert.doesNotMatch(await sheet(page), BAD); assert.equal(await sh.locator('.lb-set').count(), 6, 'a skipped set shows empty');
+  await sh.getByRole('button', { name: 'Cancel' }).click(); assert.equal((await get()).min, 31);
+  await page.evaluate(() => Plan.openEditor(dash.data('plan').data.find(x => x.id === 'w2')));
+  await sh.getByLabel('Reps, set 2, Pull').fill('6'); await sh.getByLabel('Added lb, set 3, Pull').fill('30'); await sh.getByRole('button', { name: /^Remove set 1 of Pull/ }).click(); await sh.getByRole('button', { name: /^Add a set of Pull/ }).click();
+  await sh.getByRole('button', { name: 'Save', exact: true }).click(); await page.waitForFunction(() => /"r":6/.test(dash.data('plan').data.find(x => x.id === 'w2').lift));
+  const r = await get(); assert.equal(r.done, 1); assert.deepEqual(r.its[0].log, [{ r: 6, l: '+25 lb' }, { r: 4, l: '+30 lb' }, { r: 4, l: '+30 lb' }]); assert.deepEqual([r.its[1].sets, r.its[1].log.length, r.its[1].form], [3, 2, 'Lean in']);
+  assert.equal(await page.evaluate(() => localStorage.getItem('griffin-guided')), null, 'the logger starts again from what was saved');
+});
 journey('a day is "not synced yet" until Griffin has data that covers it', async open => {
   const { page } = await open({ ds: T.data(3), plan: T.plan() });
   const chips = () => page.evaluate(() => [document.querySelectorAll('.ct-li.unsynced').length, document.querySelectorAll('.ct-li.missed').length]);

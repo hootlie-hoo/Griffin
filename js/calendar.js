@@ -323,7 +323,7 @@
     showModal();
   }
   function openEditor(row, date) {
-    if (row && row.kind === 'lift' && window.RFLiftPlan) { ed = null; return liftSheet(row); }
+    if (row && row.kind === 'lift' && window.RFLiftPlan) { ed = liftEd(row); ed.was = JSON.stringify(liftRow(ed)); renderEditor(); return showModal(); }
     ed = row ? { id: row.id, order: row.order, date: row.date, kind: row.kind || 'run', title: row.title || '', notes: row.notes || '', steps: parseSteps(row.steps), coros_id: row.coros_id || null, coros_date: row.coros_date || null, coros_plan: row.coros_plan || null, coros_src: row.coros_src || null, coros_ro: row.coros_ro || null }
       : { id: null, order: null, date, kind: 'run', title: '', notes: '', steps: [{ reps: 1, dist: 5, unit: 'mi', zone: 'E' }] };
     renderEditor(); showModal();
@@ -347,7 +347,7 @@
   function renderEditor() { keepFocus(drawEditor); }
   function drawEditor() {
     const P = paces(); const sh = sheet(); sh.replaceChildren(); const isRun = ed.kind === 'run' || ed.kind === 'race';
-    if (ed.kind === 'lift' && !ed.id && window.RFLiftPlan) return liftPick();
+    if (ed.kind === 'lift' && window.RFLiftPlan) return ed.id && ed.blocks ? liftSheet() : liftPick();
     const tpl = h('select', { 'aria-label': 'Start from a template', onchange: e => { const t = TEMPLATES[e.target.value]; if (!t) return; ed.kind = t.kind || 'run'; ed.title = t.title; ed.steps = JSON.parse(JSON.stringify(t.steps)); renderEditor(); } }, h('option', { value: '', text: 'Start from a template' }), Object.entries(TEMPLATES).map(([k, t]) => h('option', { value: k, text: t.title })));
     const kind = h('select', { onchange: e => { ed.kind = e.target.value; renderEditor(); } }, kindsFor(ed.kind).map(([v, l]) => h('option', { value: v, text: l }))); kind.value = ed.kind;
     sh.append(h('div', { class: 'cal-sh-head' }, h('h3', { text: ed.id ? 'Edit planned workout' : 'Plan a workout' }), tpl), ed.id ? '' : kindChips(),
@@ -387,28 +387,70 @@
       h('button', { class: 'tb-btn', type: 'button', text: 'Same day next week', onclick: () => go(addDays(getData().date || base, 7)) }),
       h('label', null, 'or to', to), h('button', { class: 'tb-btn', type: 'button', text: 'Copy', onclick: () => go(to.value) }), msg);
   }
-  // lift session clicked on the calendar: summary, log, copy / move, without leaving the calendar
-  function liftSheet(row) {
-    const LP = window.RFLiftPlan; const L = LP.parseLift(row) || { blocks: [] }; const sh = sheet(); sh.replaceChildren();
-    const done = +row.lift_done;
-    const list = h('ol', { class: 'lb-clist' }, L.blocks.map((b, bi) => h('li', { class: b.items.length > 1 ? 'ss' : '' },
-      h('span', { class: 'lb-tag', text: b.label === 'Warm-up' ? 'W' : String.fromCharCode(65 + L.blocks.slice(0, bi).filter(x => x.label !== 'Warm-up').length) }),
-      h('div', null, b.items.map(it => { const lg = done && Array.isArray(it.log) && it.log.length ? it.log.map(z => z.r + (z.l && z.l !== 'BW' ? '@' + String(z.l).replace(/ lb$/, '') : '')).join(' / ') : ''; return h('div', { class: 'lb-cl' }, h('b', { text: LP.ex(it.ex).name }), h('span', { text: lg || ((it.sets || '?') + ' × ' + (it.reps || '?') + (it.load ? ' @ ' + it.load : '')) })); })))));
-    const mv = h('input', { type: 'date', value: row.date, 'aria-label': 'Move to date' });
-    const msg = h('p', { class: 'rf-note' });
-    let armed = false;
-    const del = deletable(row) ? h('button', { class: 'tb-btn danger', type: 'button', text: 'Delete', onclick: async () => { closeModal(); await removePlans([row], row.title || 'Lift'); } }) : null;
-    const I = LP._; const same = I && I.mergeSessions ? I.sessions().filter(p => p.date === row.date) : [];
-    const merge = same.length > 1 ? h('div', { class: 'lg-merge' }, h('span', { class: 'rf-note', text: same.length + ' lift sessions on this day. Two by mistake? Merge them into one.' }), h('button', { class: 'tb-btn', type: 'button', text: 'Merge into one', onclick: async e => { const bt = e.currentTarget; if (!bt.dataset.armed) { bt.dataset.armed = 1; bt.textContent = 'Tap again to merge'; return; } bt.disabled = true; const T = I.mergeTarget(same); if (await I.mergeSessions(T, same.filter(p => p !== T))) closeModal(); else { bt.disabled = false; msg.textContent = 'Not merged. Try again.'; } } })) : null;
-    sh.append(h('div', { class: 'cal-sh-head' }, h('div', null, h('span', { class: 'cal-ltag', style: '--z:var(--lift-c)', text: 'Lift' }), h('h3', { text: row.title || 'Lift' })), h('span', { class: 'rf-note', text: fmtD(row.date, '%a %-d %b') + (done ? ' · logged' : '') })),
-      merge || '', L.blocks.length ? list : h('p', { class: 'rf-note', text: row.notes || 'No exercises yet.' }),
-      h('div', { class: 'cal-acts left' },
-        L.blocks.length ? h('button', { class: 'tb-btn primary', type: 'button', text: done ? 'Edit log' : 'Log it', onclick: () => { closeModal(); LP.log(row); } }) : null,
-        h('button', { class: 'tb-btn', type: 'button', text: 'Edit in planner', onclick: () => { closeModal(); LP.edit(row); } })),
-      copyRow(() => cleanRow(row)),
-      h('div', { class: 'cal-copy cal-copy1' }, h('span', { class: 'cal-fl', text: 'Move' }), h('label', null, 'to', mv), h('button', { class: 'tb-btn', type: 'button', text: 'Move', onclick: async () => { if (!/^\d{4}-\d{2}-\d{2}$/.test(mv.value) || mv.value === row.date) return; const data = cleanRow(row); data.date = mv.value; data.order = ((S && S.planBy.get(mv.value)) || []).length; delete data.coros_src; if (await write((db, uid) => Promise.all([db.doc(wPath(uid, row.id)).set(data), ...keepBoth(db, uid, mv.value, row)]))) closeModal(); else msg.textContent = 'Not moved.'; } })),
-      msg, h('div', { class: 'cal-acts' }, del, h('button', { class: 'tb-btn', type: 'button', text: 'Close', onclick: closeModal })));
-    showModal();
+  // ---------- a lift clicked on the calendar: change it right here, the way a run is ----------
+  // A planned lift shows sets, reps and load for each exercise. Once it has logged sets, every set shows with the reps and weight done.
+  function liftEd(row) {
+    const LP = window.RFLiftPlan, L = LP.parseLift(row) || { blocks: [] }, E = { id: row.id, order: row.order, date: row.date, kind: 'lift', title: row.title || '', notes: row.notes || '', steps: [], min: +row.planned_min || 0, done: +row.lift_done || 0, logged: !!+row.lift_done || liftHasLog(row), blocks: JSON.parse(JSON.stringify(L.blocks)) };
+    CF.forEach(k => { E[k] = row[k] || null; });
+    if (!E.blocks.length && /\d\s*x/i.test(E.notes)) E.blocks = LP.parse(E.notes);
+    // A planned set without a log was skipped: it shows empty, ready to fill in.
+    if (E.logged) E.blocks.forEach(b => b.items.forEach(it => { it.log = (Array.isArray(it.log) ? it.log : []).map(z => ({ ...z })); while (it.log.length < (+it.sets || 0)) it.log.push({ r: '', l: it.log.length ? it.log[it.log.length - 1].l : it.load || '' }); }));
+    E.lift0 = JSON.stringify(liftBlocks(E)); return E;
+  }
+  function liftBlocks(E) {
+    const LP = window.RFLiftPlan, load = it => /^\s*\d+(\.\d+)?\s*$/.test(it.load || '') ? LP.toLoad(it.ex, it.load) : it.load; // a bare number is pounds
+    return LP._.clean(E.blocks.map(b => ({ ...b, items: b.items.map(it => { const i = { ...it, load: load(it) }; if (E.logged) { i.sets = Math.max(+it.sets || 0, it.log.length); i.log = it.log.filter(z => +z.r > 0).map(z => ({ ...z, r: +z.r, l: String(z.l || '') })); } return i; }) })));
+  }
+  function liftRow(E) {
+    const B = liftBlocks(E), lift = JSON.stringify(B), L = { v: 1, blocks: B }, its = B.flatMap(b => b.items), any = its.some(i => (i.log || []).length), all = any && its.every(i => (i.log || []).length >= i.sets);
+    return { date: E.date, kind: 'lift', title: E.title.trim() || 'Lift', notes: E.notes, steps: '[]', planned_mi: 0, planned_min: lift === E.lift0 ? E.min : window.RFLiftPlan._.estMin(L), planned_pts: 0, order: E.order != null ? E.order : 0, lift: JSON.stringify(L), lift_done: lift === E.lift0 ? E.done : any && (E.done || all) ? 1 : 0 };
+  }
+  function liftItem(b, bi, it, ii) {
+    const LP = window.RFLiftPlan, ss = b.items.length > 1, name = it.ex ? LP.ex(it.ex).name : 'Pick an exercise' + (it.q ? ' for "' + it.q + '"' : ''), bw = LP.isBW(it.ex);
+    const swap = () => { const was = it.ex; LP._.picker(it, () => { if (was && was !== it.ex) { delete it.variant; if (LP.isBW(was) !== LP.isBW(it.ex)) { it.load = LP.toLoad(it.ex, LP.lbOf(it.load)); (it.log || []).forEach(z => { z.l = LP.toLoad(it.ex, LP.lbOf(z.l)); }); } } renderEditor(); }, it.q || ''); };
+    const txt = (k, lab, ph, w) => h('label', null, lab, h('input', { type: 'text', inputmode: k === 'sets' ? 'numeric' : null, value: it[k] == null ? '' : String(it[k]), placeholder: ph, style: 'width:' + w, 'aria-label': lab + ', ' + name, oninput: e => { it[k] = k === 'sets' ? Math.round(+e.target.value) || '' : e.target.value; } }));
+    const set = (z, si) => h('div', { class: 'lb-set' }, h('span', { text: 'Set ' + (si + 1) }),
+      LP.numIn({ value: z.r, label: 'Reps, set ' + (si + 1) + ', ' + name, ph: 'reps', w: '4em', on: v => { z.r = v === '' ? '' : Math.round(+v) || 0; } }), '@',
+      LP.numIn({ dec: true, value: LP.lbOf(z.l), label: (bw ? 'Added lb' : 'Lb') + ', set ' + (si + 1) + ', ' + name, ph: bw ? '+ lb' : 'lb', w: '5em', on: v => { z.l = LP.toLoad(it.ex, v); } }),
+      h('button', { class: 'tb-btn', type: 'button', text: '×', 'aria-label': 'Remove set ' + (si + 1) + ' of ' + name, onclick: () => { if (Array.isArray(it.on)) it.on.splice(si, 1); it.log.splice(si, 1); it.sets = it.log.length; if (!it.log.length) drop(); renderEditor(); } }));
+    const drop = () => { b.items.splice(ii, 1); if (!b.items.length) ed.blocks.splice(bi, 1); };
+    const more = () => { const z = it.log[it.log.length - 1] || { r: '', l: it.load || '' }; it.log.push({ r: z.r, l: z.l }); if (Array.isArray(it.on)) it.on.push(Math.max(-1, ...it.on) + 1); it.sets = it.log.length; renderEditor(); };
+    const plan = [it.reps ? it.sets + ' × ' + it.reps : '', it.load].filter(Boolean).join(' @ ');
+    return h('div', { class: 'lb-item' },
+      h('button', { class: 'lb-ex' + (it.ex ? '' : ' missing'), type: 'button', title: 'Change exercise', onclick: swap }, h('span', { class: 'lb-tag', text: (b.label === 'Warm-up' ? 'W' : LP._.L_(bi, ed.blocks)) + (ss ? ii + 1 : '') }), h('span', { class: 'lb-exn' }, h('b', { text: name }), ed.logged && plan ? h('small', { text: 'Plan ' + plan }) : null)),
+      ed.logged ? h('div', { class: 'lb-sets' }, it.log.map(set), h('button', { class: 'tb-btn', type: 'button', text: '+ Set', 'aria-label': 'Add a set of ' + name, onclick: more }))
+        : h('div', { class: 'lb-nums' }, txt('sets', 'Sets', '3', '3.4em'), txt('reps', 'Reps', '6-8', '5em'), txt('load', bw ? 'Added lb' : 'Lb', bw ? 'BW' : 'lb', '6.5em'), it.note ? txt('note', 'Note', '', '9em') : null),
+      h('div', { class: 'lb-x' }, ss ? h('button', { class: 'tb-btn', type: 'button', text: 'Unlink', title: 'Take it out of the superset', 'aria-label': 'Take ' + name + ' out of the superset', onclick: () => { b.items.splice(ii, 1); ed.blocks.splice(bi + 1, 0, { label: b.label === 'Warm-up' ? b.label : '', items: [it] }); renderEditor(); } }) : null,
+        h('button', { class: 'tb-btn', type: 'button', text: '×', 'aria-label': 'Remove ' + name, onclick: () => { drop(); renderEditor(); } })));
+  }
+  function liftBlock(b, bi) {
+    const ss = b.items.length > 1, tag = b.label === 'Warm-up' ? 'Warm-up' : (ss ? 'Superset ' : 'Block ') + window.RFLiftPlan._.L_(bi, ed.blocks) + (b.label ? ' · ' + b.label : '');
+    const mv = d => { const B = ed.blocks; [B[bi], B[bi + d]] = [B[bi + d], B[bi]]; renderEditor(); };
+    return h('div', { class: 'lb-block' + (ss ? ' sup' : '') }, h('div', { class: 'lb-bh' }, h('b', { text: tag }), h('button', { class: 'lb-add', type: 'button', text: ss ? '+ Add to superset' : '+ Superset with…', onclick: () => addLift(b) }),
+      h('div', { class: 'lb-x' }, h('button', { class: 'tb-btn', type: 'button', text: '↑', 'aria-label': 'Move ' + tag + ' up', disabled: bi === 0, onclick: () => mv(-1) }), h('button', { class: 'tb-btn', type: 'button', text: '↓', 'aria-label': 'Move ' + tag + ' down', disabled: bi === ed.blocks.length - 1, onclick: () => mv(1) }))),
+      b.items.map((it, ii) => liftItem(b, bi, it, ii)));
+  }
+  function addLift(b) {
+    const n = (b && b.items[0] && +b.items[0].sets) || 3, it = { ex: null, sets: n, reps: '', load: '', note: '' };
+    window.RFLiftPlan._.picker(it, () => { if (ed.logged) it.log = Array.from({ length: n }, () => ({ r: '', l: '' })); if (b) b.items.push(it); else ed.blocks.push({ label: '', items: [it] }); renderEditor(); });
+  }
+  const liftChanged = () => JSON.stringify(liftRow(ed)) !== ed.was;
+  function liftSheet() {
+    const LP = window.RFLiftPlan, I = LP._, sh = sheet(), row = findPlan(ed.id);
+    const msg = h('p', { class: 'rf-note cal-warn', id: 'cal-lift-msg' });
+    const ok = () => { const bad = ed.blocks.flatMap(b => b.items).find(i => !i.ex); msg.textContent = bad ? 'Pick an exercise for the row marked in red, or remove it.' : ''; return !bad; };
+    const same = I.sessions().filter(p => p.date === ed.date);
+    const merge = same.length > 1 && row && row.date === ed.date ? h('div', { class: 'lg-merge' }, h('span', { class: 'rf-note', text: same.length + ' lift sessions on this day. Two by mistake? Merge them into one.' }), h('button', { class: 'tb-btn', type: 'button', text: 'Merge into one', onclick: async e => { const bt = e.currentTarget; if (liftChanged()) { msg.textContent = 'Save your changes first, then merge.'; return; } if (!bt.dataset.armed) { bt.dataset.armed = 1; bt.textContent = 'Tap again to merge'; return; } bt.disabled = true; const T = I.mergeTarget(same); if (await I.mergeSessions(T, same.filter(p => p !== T))) { same.forEach(p => LP.forget && LP.forget(p.id)); closeModal(); } else { bt.disabled = false; msg.textContent = 'Not merged. Try again.'; } } })) : null;
+    const notes = h('textarea', { 'aria-label': 'Notes', oninput: e => { ed.notes = e.target.value; } }); notes.value = ed.notes;
+    const log = async () => { if (!ok()) return; const id = ed.id, now = liftRow(ed); if (liftChanged() && !(await saveEd())) return; closeModal(); LP.log({ id, ...now }); };
+    sh.append(h('div', { class: 'cal-sh-head' }, h('h3', { text: ed.logged ? 'Edit logged lift' : 'Edit planned lift' }), !ed.logged && ed.blocks.length ? h('button', { class: 'tb-btn', type: 'button', text: 'Log it', onclick: log }) : ed.logged && !ed.done ? h('button', { class: 'tb-btn', type: 'button', text: 'Keep logging', onclick: log }) : ''), merge || '',
+      h('div', { class: 'cal-form' }, h('label', null, 'Date', h('input', { type: 'date', value: ed.date || '', oninput: e => { ed.date = e.target.value; } })), h('label', { class: 'wide' }, 'Title', h('input', { type: 'text', value: ed.title, placeholder: 'Lift', oninput: e => { ed.title = e.target.value; } }))),
+      ed.logged ? h('p', { class: 'rf-note', text: 'Leave the reps empty on a set you skipped. × removes the set altogether.' }) : '',
+      ed.blocks.length ? h('div', { class: 'lb-blocks cal-lift' + (ed.logged ? ' logged' : '') }, ed.blocks.map(liftBlock)) : h('p', { class: 'rf-note', text: 'No exercises yet.' }),
+      h('div', { class: 'cal-acts left' }, h('button', { class: 'tb-btn', type: 'button', text: '+ Exercise', onclick: () => addLift() }), h('button', { class: 'tb-btn', type: 'button', text: 'Open in planner', onclick: () => { const r = { id: ed.id, ...liftRow(ed), coros_id: ed.coros_id, coros_date: ed.coros_date }; closeModal(); LP.edit(r); } })),
+      h('label', { class: 'cal-fl' }, 'Notes', notes), copyRow(() => liftRow(ed)), msg, warn(),
+      h('div', { class: 'cal-acts' }, row && deletable(row) ? h('button', { class: 'tb-btn danger', type: 'button', text: 'Delete', onclick: async () => { closeModal(); await removePlans([row], row.title || 'Lift'); } }) : null,
+        h('button', { class: 'tb-btn', type: 'button', text: 'Cancel', onclick: closeModal }), h('button', { class: 'tb-btn primary', type: 'button', text: 'Save', onclick: () => { if (ok()) saveEd(); } })));
   }
   // new lift on a day: one tap from a template, a starter, or a recent session
   function liftPick() {
@@ -429,11 +471,12 @@
   }
   async function saveEd() {
     if (!ed || !/^\d{4}-\d{2}-\d{2}$/.test(ed.date || '')) return;
-    const P = paces(); if (ed.order == null) ed.order = ((S && S.planBy.get(ed.date)) || []).length;
-    const data = rowFor(ed, P); CF.forEach(k => { if (k !== 'coros_hash' && ed[k] != null) data[k] = ed[k]; }); // a new date or new steps re-sync; a moved workout's old COROS copy is noted by the sync
+    const P = paces(), lift = ed.kind === 'lift' && !!ed.blocks; if (ed.order == null) ed.order = ((S && S.planBy.get(ed.date)) || []).length;
+    const data = lift ? liftRow(ed) : rowFor(ed, P); CF.forEach(k => { if (k !== 'coros_hash' && ed[k] != null) data[k] = ed[k]; }); // a new date or new steps re-sync; a moved workout's old COROS copy is noted by the sync
     const id = ed.id || newId(), was = ed.id && S ? findPlan(ed.id) : null, moved = was && was.date !== data.date; if (moved) delete data.coros_src;
-    if (!(await write((db, uid) => Promise.all([db.doc(wPath(uid, id)).set(data), ...(moved ? keepBoth(db, uid, data.date, was) : [])])))) return;
-    closeModal();
+    if (!(await write((db, uid) => Promise.all([db.doc(wPath(uid, id)).set(data), ...(moved ? keepBoth(db, uid, data.date, was) : [])])))) return false;
+    if (lift && window.RFLiftPlan.forget) window.RFLiftPlan.forget(id);
+    closeModal(); return true;
   }
   function planBlock(m) {
     if (!m) return null; const P = paces(); const p = m.p; const steps = parseSteps(p.steps);
@@ -443,7 +486,7 @@
       ...steps.map(s => h('span', { class: 's', text: stepText(s, P) })),
       h('span', { class: 's', text: m.note }));
   }
-  function modalActs(d, m) { return h('div', { class: 'cal-acts' }, m ? h('button', { class: 'tb-btn', type: 'button', text: 'Edit plan', onclick: () => openEditor(m.p) }) : h('button', { class: 'tb-btn', type: 'button', text: 'Plan a workout this day', onclick: () => openEditor(null, d) }), h('button', { class: 'tb-btn primary', type: 'button', text: 'Close', onclick: closeModal })); }
+  function modalActs(d, m) { return h('div', { class: 'cal-acts' }, m ? h('button', { class: 'tb-btn', type: 'button', text: m.p.kind === 'lift' ? 'Edit lift' : 'Edit plan', onclick: () => openEditor(m.p) }) : h('button', { class: 'tb-btn', type: 'button', text: 'Plan a workout this day', onclick: () => openEditor(null, d) }), h('button', { class: 'tb-btn primary', type: 'button', text: 'Close', onclick: closeModal })); }
   function openRun(r, m) {
     const sh = sheet(); sh.replaceChildren(); const dl = h('dl', { class: 'cal-dl' });
     const rs = m ? m.acts : [r];
@@ -458,8 +501,8 @@
     if (L.length) dl.append(h('dt', { text: 'Lifts' }), h('dd', null, ...L.map(x => h('div', { text: x.lift + ' · ' + x.series + ' · ' + x.detail }))));
     const LP = window.RFLiftPlan && a.sport === 'training' ? window.RFLiftPlan.daySummary(a.date) : [];
     LP.forEach(x => dl.append(h('dt', { text: x.done ? 'Logged' : 'Planned' }), h('dd', null, ...x.lines.map(t => h('div', { text: t })))));
-    if (LP.length) sh.append(h('div', { class: 'cal-acts left' }, ...sessionsFor(a.date).map(p => h('button', { class: 'tb-btn', type: 'button', text: +p.lift_done ? 'Edit log' : 'Log sets', onclick: () => window.RFLiftPlan.log(p) }))));
-    sh.append(h('h3', { text: fmtD(a.date, '%A %-d %b %Y') }), planBlock(m) || '', dl, h('div', { class: 'cal-acts left' }, h('button', { class: 'tb-btn primary', type: 'button', text: a.sport === 'training' ? 'Sets and heart rate' : 'Charts and laps', onclick: () => { closeModal(); window.GriffinSession && (a.sport === 'training' ? GriffinSession.openLift(a.date) : GriffinSession.open(a.id)); } })), modalActs(a.date, m));
+    const rest = a.sport === 'training' && window.RFLiftPlan ? sessionsFor(a.date).filter(p => !m || p.id !== m.p.id) : []; // the one this activity belongs to has its button below
+    sh.append(h('h3', { text: fmtD(a.date, '%A %-d %b %Y') }), planBlock(m) || '', dl, h('div', { class: 'cal-acts left' }, ...rest.map(p => h('button', { class: 'tb-btn', type: 'button', text: 'Edit ' + (p.title || 'lift'), onclick: () => openEditor(p) })), h('button', { class: 'tb-btn primary', type: 'button', text: a.sport === 'training' ? 'Sets and heart rate' : 'Charts and laps', onclick: () => { closeModal(); window.GriffinSession && (a.sport === 'training' ? GriffinSession.openLift(a.date) : GriffinSession.open(a.id)); } })), modalActs(a.date, m));
     showModal();
   }
   function sessionsFor(d) { return ((S && S.planBy.get(d)) || []).filter(p => p.kind === 'lift' && p.lift); }
@@ -575,7 +618,7 @@
   on('cal-paces-btn', 'click', () => openPaces());
   on('fx-range', 'change', () => drawFit());
   on('cal-modal', 'click', e => { if (e.target === modal()) closeModal(); });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && modal() && !modal().hidden) closeModal(); });
+  document.addEventListener('keydown', e => { if (e.key !== 'Escape' || !modal() || modal().hidden) return; const pop = sheet().querySelector('.lb-pick'); if (pop) pop.remove(); else closeModal(); });
   dash.onData(() => { renderCal(); drawFit(); });
   window.addEventListener('rf-tab', () => { renderCal(); drawFit(); });
   document.addEventListener('DOMContentLoaded', () => renderCal()); // the lift planner loads after this file; draw again once it can name exercises
