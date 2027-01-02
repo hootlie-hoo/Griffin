@@ -325,3 +325,46 @@ journey('the on-device model runs on the processor: download, resume, answer, se
   // An earlier version turned the model off after a graphics card crash.
   await page.evaluate(() => GriffinLocalAI.setPrefs({ on: false, crashed: 5 })); await page.reload(); await page.waitForFunction(() => window.GriffinLocalAI); assert.equal(await page.evaluate(() => GriffinLocalAI.on()), true);
 });
+// Moving plans around logged workouts. Today (Wednesday) has a 10 mi run on it; Wednesday's plan was 5 mi and Thursday's 10.
+const swap = () => { const p = T.plan(), s = n => JSON.stringify([{ reps: 1, dist: n, unit: 'mi', zone: 'E' }]); delete p.w2; delete p.w3; p.w1 = { ...p.w1, title: 'Wed plan', steps: s(5) }; p.w9 = { ...p.w1, title: 'Thu plan', date: T.day(1), steps: s(10), planned_mi: 10 }; return p; };
+const where = page => page.evaluate(() => Object.fromEntries(dash.data('plan').data.map(p => [p.title, p.date])));
+const movedTo = (page, t, d) => page.waitForFunction(([t, d]) => dash.data('plan').data.find(p => p.title === t).date === d, [t, d]);
+journey('desktop: dragging a finished workout moves its plan and leaves the run, in either order', async open => {
+  for (const order of [['Wed plan', 'Thu plan'], ['Thu plan', 'Wed plan']]) {
+    const { page } = await open({ ds: T.data(0), plan: swap(), desktop: true }); await page.setViewportSize({ width: 1280, height: 1300 }); await page.locator('#cal-v-week').click();
+    const cell = n => page.locator('.cal-day').nth(n), to = { 'Wed plan': 3, 'Thu plan': 2 };
+    assert.match(await cell(2).innerText(), /Wed plan[\s\S]*10 mi/);
+    for (const t of order) { await page.locator('.cal-it', { hasText: t }).dragTo(cell(to[t])); await movedTo(page, t, T.day(to[t] - 2)); await page.waitForTimeout(150); assert.equal((await page.evaluate(() => dash.data('plan').data.length)), 2); assert.match(await cell(2).innerText(), /10 mi · 9:00/); }
+    assert.equal(await cell(2).locator('.bx').count(), 1); assert.match(await cell(2).locator('.bx.done').innerText(), /Thu plan[\s\S]*10 mi/); assert.match(await cell(3).locator('.bx.open').innerText(), /Wed plan/);
+    assert.match(await page.locator('#cal-undo').innerText(), /Moved/); await page.locator('#cal-undo').getByRole('button', { name: 'Undo' }).click(); await movedTo(page, order[1], T.day(order[1] === 'Wed plan' ? 0 : 1));
+  }
+});
+journey('phone: hold and drag a finished workout to another day', async open => {
+  const { page, ctx } = await open({ ds: T.data(0), plan: swap() }), cdp = await ctx.newCDPSession(page); await page.getByRole('button', { name: 'Later' }).click(); await page.waitForTimeout(500);
+  const drag = async (t, n, hold = 450) => {
+    const a = page.locator('.ct-li .bx', { hasText: t }); await a.scrollIntoViewIfNeeded(); const p = await a.boundingBox(), q = await page.locator('.ct-li').nth(n).boundingBox(), x = p.x + 60, y = p.y + p.height / 2, y2 = q.y + q.height / 2;
+    const send = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+    await send('touchStart', y); await page.waitForTimeout(hold); for (let i = 1; i <= 5; i++) await send('touchMove', y + (y2 - y) * i / 5); if (hold > 350) assert.equal(await page.locator('.cal-ghost').count(), 1); await send('touchEnd'); await page.waitForTimeout(200);
+  };
+  await drag('Wed plan', 3, 0); assert.deepEqual(await where(page), { 'Wed plan': T.day(0), 'Thu plan': T.day(1) }, 'a quick swipe does not move anything');
+  await drag('Wed plan', 3); await movedTo(page, 'Wed plan', T.day(1)); await page.locator('#cal-undo').getByRole('button', { name: 'Dismiss' }).click(); await drag('Thu plan', 2); await movedTo(page, 'Thu plan', T.day(0));
+  assert.match(await page.locator('.ct-li').nth(2).innerText(), /Thu plan[\s\S]*10 mi/); assert.equal(await page.locator('.ct-li').nth(2).locator('.bx.done').count(), 1); assert.equal(await page.locator('.cal-ghost').count(), 0);
+});
+journey('a lift with logged sets keeps them when its plan is dragged away', async open => {
+  const p = T.plan(), L = JSON.parse(p.w2.lift); L.blocks[0].items[0].log = [{ r: 5, l: 'BW' }]; p.w2 = { ...p.w2, date: T.day(0), lift: JSON.stringify(L), lift_done: 1 };
+  const { page } = await open(local({ plan: p, desktop: true })); await page.locator('#cal-v-week').click();
+  await page.locator('.cal-it', { hasText: 'Pull day' }).dragTo(page.locator('.cal-day').nth(4)); await page.waitForFunction(() => dash.data('plan').data.length === 4);
+  const r = await page.evaluate(() => dash.data('plan').data.filter(p => p.kind === 'lift').sort((a, b) => a.date.localeCompare(b.date)).map(p => [p.date, +p.lift_done, /"log"/.test(p.lift)]));
+  assert.deepEqual(r, [[T.day(0), 1, true], [T.day(2), 0, false]]);
+});
+journey('COROS: imported plans survive a half-done swap, and a plan moved onto a finished run is not sent', async open => {
+  const p = swap(); for (const [k, id] of [['w1', '11'], ['w9', '12']]) p[k] = { ...p[k], coros_id: id, coros_date: p[k].date, coros_src: 1 };
+  const { page, calls } = await open({ ds: T.data(0), plan: p, desktop: true, coros: {} }); await page.setViewportSize({ width: 1280, height: 1300 }); await page.locator('#cal-v-week').click();
+  await page.waitForFunction(() => dash.data('plan').data.every(p => p.coros_hash), null, { timeout: 20000 }); calls.length = 0; // both sent once, so they count as unedited
+  const sent = () => calls.filter(c => c === 'createScheduledWorkout').length;
+  await page.locator('.cal-it', { hasText: 'Wed plan' }).dragTo(page.locator('.cal-day').nth(3)); await movedTo(page, 'Wed plan', T.day(1)); assert.match(await page.locator('#cal-undo').innerText(), /remove the copy on Wed 18 Mar/);
+  await page.waitForFunction(() => dash.data('plan').data.find(p => p.title === 'Wed plan').coros_date === dash.data('plan').data.find(p => p.title === 'Wed plan').date, null, { timeout: 20000 }); assert.equal(sent(), 1);
+  await page.evaluate(() => Coros.pullSchedule()); assert.equal(Object.keys(await where(page)).length, 2, 'nothing was dropped as a double');
+  await page.locator('.cal-it', { hasText: 'Thu plan' }).dragTo(page.locator('.cal-day').nth(2)); await movedTo(page, 'Thu plan', T.day(0)); await page.waitForTimeout(4000);
+  assert.equal(sent(), 1, 'the plan for the finished run stays off the watch'); await page.evaluate(() => Coros.pullSchedule()); assert.deepEqual(await where(page), { 'Wed plan': T.day(1), 'Thu plan': T.day(0) });
+});

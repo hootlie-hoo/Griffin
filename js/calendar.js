@@ -135,7 +135,7 @@
     wrap.replaceChildren(...(view === 'week' ? [...CalToday.note(a, c), g, CalToday.key(c)] : [CalToday.roller(c, -1), g, CalToday.roller(c, 1), CalToday.key(c)]).filter(Boolean));
   }
   // What js/calendar-today.js (today cards and the phone views) needs from here.
-  const ui = P => ({ small: phone.matches, memo: new Map(), stepCalc, goWeek: d => { view = 'week'; go(d); const b = document.querySelector('.cal-box'); if (b) b.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, S, P, view, sel, clip, away: !!top, roll, home: () => go(todayISO()), today: todayISO(), range: range(), matchDay: d => matchDay(d, P), select: d => { sel = anchor = d; reveal(d); renderCal(); }, pasteTo, runLine, otherLine, planMin, totals, parseSteps, stepText, autoTitle, openEditor, openRun, openOther, openWeek, openDay, plannedOnly, removePlans, copyWeek, weekRows });
+  const ui = P => ({ small: phone.matches, memo: new Map(), stepCalc, goWeek: d => { view = 'week'; go(d); const b = document.querySelector('.cal-box'); if (b) b.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, S, P, view, sel, clip, away: !!top, roll, home: () => go(todayISO()), today: todayISO(), range: range(), matchDay: d => matchDay(d, P), select: d => { sel = anchor = d; reveal(d); renderCal(); }, pasteTo, runLine, otherLine, planMin, totals, parseSteps, stepText, autoTitle, openEditor, openRun, openOther, openWeek, openDay, plannedOnly, removePlans, copyWeek, weekRows, touchMove });
   const weekOf = mon => Array.from({ length: 7 }, (_, i) => addDays(mon, i));
   const weekRows = mon => { const out = []; for (let i = 0; i < 7; i++) (S.planBy.get(addDays(mon, i)) || []).forEach(p => out.push(p)); return out; };
   function copyWeek(mon) { const rows = weekRows(mon); if (!rows.length) return; clipNote = ''; clip = { kind: 'week', label: 'week of ' + fmtD(mon, '%-d %b') + ' (' + rows.length + ' workouts)', mon, rows }; renderCal(); }
@@ -156,7 +156,8 @@
     const rp = plans.filter(isRun).map(p => ({ p, mi: totals(parseSteps(p.steps), p.kind || 'run', P).mi, acts: [] }));
     if (d <= today && rp.length && runs.length) {
       const pool = runs.splice(0);
-      rp.forEach(x => { if (!pool.length) return; let bi = 0, bd = Infinity; pool.forEach((r, i) => { const dd = Math.abs((+r.miles || 0) - x.mi); if (dd < bd) { bd = dd; bi = i; } }); x.acts.push(pool.splice(bi, 1)[0]); });
+      const free = rp.slice(); // the closest pair first, so with more plans than runs a run goes to the plan it fits
+      while (pool.length && free.length) { let b = null; free.forEach((x, i) => pool.forEach((r, j) => { const dd = Math.abs((+r.miles || 0) - x.mi); if (!b || dd < b.dd) b = { dd, i, j }; })); free.splice(b.i, 1)[0].acts.push(pool.splice(b.j, 1)[0]); }
       pool.forEach(r => { const x = rp.reduce((m, y) => ((y.mi - y.acts.reduce((a, q) => a + (+q.miles || 0), 0)) > (m.mi - m.acts.reduce((a, q) => a + (+q.miles || 0), 0)) ? y : m), rp[0]); x.acts.push(r); });
     }
     rp.forEach(x => {
@@ -207,6 +208,49 @@
   const deletable = p => !!(p && p.id && !+p.lift_done && !(Array.isArray(p.lift_log) && p.lift_log.length) && !liftHasLog(p));
   function liftHasLog(p) { if (p.kind !== 'lift' || !p.lift) return false; try { return JSON.parse(p.lift).blocks.some(b => b.items.some(i => Array.isArray(i.log) && i.log.length)); } catch (e) { return false; } }
   function plannedOnly(days) { const out = []; days.forEach(d => matchDay(d, paces()).plans.forEach(o => { if (o.st !== 'logged' && deletable(o.p)) out.push(o.p); })); return out; }
+  // ---------- move a planned workout ----------
+  // Only the plan moves. What was recorded stays on its day, and so do sets logged in a lift: its plan then goes to the new day as a fresh copy.
+  async function movePlan(p, d, copy) {
+    if (!p || (!copy && p.date === d)) return;
+    const from = p.date, had = matchDay(from, paces()).merged.some(m => m.p.id === p.id), split = !copy && !deletable(p), id = copy || split ? newId() : p.id;
+    const data = cleanRow(p); data.date = d; data.order = (S.planBy.get(d) || []).length;
+    if (copy || split) noCoros(freshCopy(data)); else delete data.coros_src;
+    const ok = await write((db, uid) => Promise.all([db.doc(wPath(uid, id)).set(data), ...(copy ? [] : keepBoth(db, uid, d, p))]));
+    if (!ok) { RF.toast('That wasn\'t moved. Check that you\'re signed in and try again.'); return; }
+    if (copy) return;
+    const name = p.title || autoTitle({ kind: p.kind || 'run', steps: parseSteps(p.steps) }, paces()), left = !split && p.coros_id && p.coros_date && p.coros_date !== d && p.coros_date >= todayISO() ? p.coros_date : '';
+    undo = { move: true, label: name, text: ' to ' + fmtD(d, '%a %-d %b') + '. ' + (split || had ? 'What you logged stays on ' + fmtD(from, '%a %-d %b') + '. ' : '') + (left ? 'COROS doesn\'t let apps move a workout, so remove the copy on ' + fmtD(left, '%a %-d %b') + ' in the COROS app.' : ''),
+      back: () => write(async (db, uid) => { if (split) return db.doc(wPath(uid, id)).delete(); const now = ((dash.data('plan') || {}).data || []).find(x => x.id === id); if (now) await db.doc(wPath(uid, id)).set({ ...cleanRow(now), date: from, order: +p.order || 0 }); }) };
+    paintUndo(); if (phone.matches) { const u = undo; setTimeout(() => { if (undo === u) { undo = null; paintUndo(); } }, 10000); } // there it lies over the week list
+  }
+  // The COROS check drops an imported workout on a day that also has a workout planned in Griffin, taking it for a double. After a move
+  // the two are there on purpose, so the ones already on that day stop counting as imports.
+  const keepBoth = (db, uid, d, p) => ((S && S.planBy.get(d)) || []).filter(x => x.id !== p.id && +x.coros_src).map(x => db.doc(wPath(uid, x.id)).update({ coros_src: null }));
+  // A plan moved onto today that a finished run already fills: the watch has no use for it any more.
+  function ranAlready(p) {
+    if (p.date !== todayISO() || !p.coros_date || p.coros_date === p.date) return false; if (dash.data('runs').status !== 'ok') return true;
+    S = prep(); return matchDay(p.date, paces()).merged.some(m => m.p.id === p.id);
+  }
+  // Phones: hold a workout in the week list, then drag it to another day in the list or in the row of days on top.
+  function touchMove(el, p) {
+    let t = null, at = null, ghost = null, over = null, roll = 0, y0 = 0;
+    const mark = n => { if (over === n) return; if (over) over.classList.remove('over'); over = n; if (n) n.classList.add('over'); };
+    const find = () => { const n = document.elementFromPoint(at.x, at.y), c = n && n.closest('.ct-li[data-day],.ct-strip [data-d]'); mark(c || null); ghost.style.transform = 'translate(' + (at.x - ghost.offsetWidth / 2) + 'px,' + (at.y - ghost.offsetHeight - 14) + 'px)'; };
+    const step = () => { if (!ghost) return; const v = at.y < 90 && at.y < y0 - 20 ? -6 : at.y > innerHeight - 95 && at.y > y0 + 20 ? 6 : 0; if (v) { window.scrollBy(0, v); find(); } roll = requestAnimationFrame(step); };
+    const end = () => { clearTimeout(t); t = null; cancelAnimationFrame(roll); if (ghost) ghost.remove(); ghost = null; mark(null); el.classList.remove('dragging'); };
+    el.classList.add('grab');
+    el.addEventListener('touchstart', e => {
+      end(); if (clip || e.touches.length > 1) return; at = { x: e.touches[0].clientX, y: e.touches[0].clientY }; y0 = at.y;
+      t = setTimeout(() => { t = null; ghost = h('div', { class: 'cal-ghost', text: p.title || autoTitle({ kind: p.kind || 'run', steps: parseSteps(p.steps) }, paces()) }); document.body.appendChild(ghost); el.classList.add('dragging'); if (navigator.vibrate) navigator.vibrate(12); find(); step(); }, 350);
+    }, { passive: true });
+    el.addEventListener('touchmove', e => {
+      const q = e.touches[0]; if (!ghost) { if (Math.hypot(q.clientX - at.x, q.clientY - at.y) > 10) clearTimeout(t); return; }
+      e.preventDefault(); at = { x: q.clientX, y: q.clientY }; find();
+    }, { passive: false });
+    el.addEventListener('touchend', e => { const d = ghost && over && (over.dataset.day || over.dataset.d), was = !!ghost; end(); if (was) e.preventDefault(); if (d) movePlan(findPlan(p.id), d); });
+    el.addEventListener('touchcancel', end);
+    el.addEventListener('contextmenu', e => { if (t || ghost) e.preventDefault(); });
+  }
   let undo = null;
   async function removePlans(list, label) {
     const safe = list.filter(deletable); if (!safe.length) return;
@@ -220,9 +264,12 @@
     let bar = $('cal-undo'); const grid = $('cal-grid'); if (!grid) return;
     if (!undo) { if (bar) bar.remove(); return; }
     if (!bar) { bar = h('div', { class: 'cal-clip cal-undo', id: 'cal-undo', role: 'status' }); grid.parentNode.insertBefore(bar, grid); }
+    bar.classList.toggle('moved', !!undo.move);
+    const x = h('button', { class: 'tb-btn', type: 'button', text: '×', 'aria-label': 'Dismiss', onclick: () => { undo = null; paintUndo(); } });
+    if (undo.move) { bar.replaceChildren(h('span', null, 'Moved ', h('b', { text: undo.label }), undo.text), h('button', { class: 'tb-btn', type: 'button', text: 'Undo', onclick: () => { const u = undo; undo = null; paintUndo(); u.back(); } }), x); return; }
     bar.replaceChildren(h('span', { class: 'cal-cp-i', text: '🗑' }), h('span', null, 'Deleted ', h('b', { text: undo.label }), '. ' + (undo.watch ? (undo.watch === 1 ? 'It\'s' : undo.watch + ' are') + ' still on your COROS calendar; COROS doesn\'t let apps delete, so remove it in the COROS app. ' : '') + 'Logged and completed activities are never deleted here.'),
       h('button', { class: 'tb-btn', type: 'button', text: 'Undo', onclick: async () => { const u = undo; undo = null; paintUndo(); for (const k of u.keep) await write((db, uid) => db.doc(wPath(uid, k.id)).set(k.data)); } }),
-      h('button', { class: 'tb-btn', type: 'button', text: '×', 'aria-label': 'Dismiss', onclick: () => { undo = null; paintUndo(); } }));
+      x);
   }
   const trashBtn = (label, run) => h('button', { class: 'cal-tr', type: 'button', title: 'Delete ' + label + ' (planned only)', 'aria-label': 'Delete planned ' + label, text: '🗑', onclick: e => { e.stopPropagation(); run(); } });
   // a completed activity copied becomes a planned version of it
@@ -230,15 +277,15 @@
   function planFromOther(a) { const L = sessionsFor(a.date)[0]; if (L) return cleanRow(L); return cleanRow({ date: a.date, kind: a.sport === 'training' ? 'lift' : 'other', title: a.activity, notes: '', steps: [], planned_min: Math.round((+a.duration_s || 0) / 60) }); }
   // One workout in the desktop grid: icon, name, miles and how it stands. Built from a CalToday item, so the phone and the grid always agree.
   function chip(x, d) {
-    const p = x.p, plan = p && ['open', 'missed', 'unsynced', 'logged'].includes(x.st), wk = view === 'week', done = x.st === 'done' || x.st === 'logged';
+    const p = x.p, plan = p && ['open', 'missed', 'unsynced', 'logged'].includes(x.st), can = !!(p && p.id), wk = view === 'week', done = x.st === 'done' || x.st === 'logged';
     const open = e => { e.stopPropagation(); if (clip) { pasteTo(d); return; } x.open(); };
     const det = CalToday.detail(x, wk);
     const state = done ? (wk ? x.tag : x.tag.replace(/^(Done|Logged) ?/, '')) : !wk ? '' : x.st === 'missed' ? 'Missed' : x.st === 'unsynced' ? x.tag : x.tag === 'Syncing' && wk ? 'Syncing' : '';
-    const el = h('div', { class: 'cal-it bx ' + CalToday.kindOf(x) + ' ' + x.st + (plan ? ' plan' : ''), style: CalToday.tone(x), role: 'button', tabindex: '0', draggable: !!plan, title: [x.st === 'missed' || x.st === 'unsynced' ? x.tag + '.' : '', x.tip, plan ? 'Click to edit, drag to move, Alt-drag to copy.' : ''].filter(Boolean).join(' '), onclick: open, onkeydown: e => { if (e.target === el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open(e); } } },
+    const el = h('div', { class: 'cal-it bx ' + CalToday.kindOf(x) + ' ' + x.st + (can ? ' plan' : ''), style: CalToday.tone(x), role: 'button', tabindex: '0', draggable: can, title: [x.st === 'missed' || x.st === 'unsynced' ? x.tag + '.' : '', x.tip, !can ? '' : plan && deletable(p) ? 'Click to edit, drag to move, Alt-drag to copy.' : 'Drag to move the plan to another day. What you logged stays here.'].filter(Boolean).join(' '), onclick: open, onkeydown: e => { if (e.target === el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open(e); } } },
       CalToday.icon(CalToday.kindOf(x), wk ? 17 : 15), h('b', { text: x.name }), det ? h('small', null, det.split(' · ').flatMap((t, i) => [i ? ' · ' : '', h('span', { text: t })])) : null,
       done || state ? h('span', { class: 'ct-tag ' + x.cls }, done && (wk || !state) ? CalToday.icon('check', 14) : null, state) : !wk && ['missed', 'unsynced'].includes(x.st) ? h('span', { class: 'ct-tag ' + x.cls, role: 'img', 'aria-label': x.tag }, CalToday.icon(x.st === 'missed' ? 'miss' : 'wait', 14)) : null,
       cpBtn(x.title, () => ({ kind: 'item', label: x.title, data: p ? cleanRow(p) : x.run ? planFromRun(x.run) : planFromOther(x.act) })), plan && x.st !== 'logged' && deletable(p) ? trashBtn(x.title, () => removePlans([p], x.title)) : null);
-    if (plan) el.addEventListener('dragstart', e => { e.dataTransfer.setData('text/plain', p.id); e.dataTransfer.effectAllowed = 'copyMove'; });
+    if (can) el.addEventListener('dragstart', e => { e.dataTransfer.setData('text/plain', p.id); e.dataTransfer.effectAllowed = 'copyMove'; });
     return el;
   }
   function dayCell(d, c) {
@@ -254,9 +301,7 @@
     cell.addEventListener('drop', async e => {
       e.preventDefault(); cell.classList.remove('over');
       const p = findPlan(e.dataTransfer.getData('text/plain')); if (!p) return;
-      const copy = e.altKey || e.ctrlKey || e.metaKey; if (!copy && p.date === d) return;
-      const data = cleanRow(p); if (copy) freshCopy(data); data.date = d; data.order = (S.planBy.get(d) || []).length;
-      await write((db, uid) => db.doc(wPath(uid, copy ? newId() : p.id)).set(data));
+      await movePlan(p, d, e.altKey || e.ctrlKey || e.metaKey);
     });
     return cell;
   }
@@ -361,7 +406,7 @@
         L.blocks.length ? h('button', { class: 'tb-btn primary', type: 'button', text: done ? 'Edit log' : 'Log it', onclick: () => { closeModal(); LP.log(row); } }) : null,
         h('button', { class: 'tb-btn', type: 'button', text: 'Edit in planner', onclick: () => { closeModal(); LP.edit(row); } })),
       copyRow(() => cleanRow(row)),
-      h('div', { class: 'cal-copy cal-copy1' }, h('span', { class: 'cal-fl', text: 'Move' }), h('label', null, 'to', mv), h('button', { class: 'tb-btn', type: 'button', text: 'Move', onclick: async () => { if (!/^\d{4}-\d{2}-\d{2}$/.test(mv.value) || mv.value === row.date) return; const data = cleanRow(row); data.date = mv.value; data.order = ((S && S.planBy.get(mv.value)) || []).length; if (await write((db, uid) => db.doc(wPath(uid, row.id)).set(data))) closeModal(); else msg.textContent = 'Not moved.'; } })),
+      h('div', { class: 'cal-copy cal-copy1' }, h('span', { class: 'cal-fl', text: 'Move' }), h('label', null, 'to', mv), h('button', { class: 'tb-btn', type: 'button', text: 'Move', onclick: async () => { if (!/^\d{4}-\d{2}-\d{2}$/.test(mv.value) || mv.value === row.date) return; const data = cleanRow(row); data.date = mv.value; data.order = ((S && S.planBy.get(mv.value)) || []).length; delete data.coros_src; if (await write((db, uid) => Promise.all([db.doc(wPath(uid, row.id)).set(data), ...keepBoth(db, uid, mv.value, row)]))) closeModal(); else msg.textContent = 'Not moved.'; } })),
       msg, h('div', { class: 'cal-acts' }, del, h('button', { class: 'tb-btn', type: 'button', text: 'Close', onclick: closeModal })));
     showModal();
   }
@@ -386,8 +431,8 @@
     if (!ed || !/^\d{4}-\d{2}-\d{2}$/.test(ed.date || '')) return;
     const P = paces(); if (ed.order == null) ed.order = ((S && S.planBy.get(ed.date)) || []).length;
     const data = rowFor(ed, P); CF.forEach(k => { if (k !== 'coros_hash' && ed[k] != null) data[k] = ed[k]; }); // a new date or new steps re-sync; a moved workout's old COROS copy is noted by the sync
-    const id = ed.id || newId();
-    if (!(await write((db, uid) => db.doc(wPath(uid, id)).set(data)))) return;
+    const id = ed.id || newId(), was = ed.id && S ? findPlan(ed.id) : null, moved = was && was.date !== data.date; if (moved) delete data.coros_src;
+    if (!(await write((db, uid) => Promise.all([db.doc(wPath(uid, id)).set(data), ...(moved ? keepBoth(db, uid, data.date, was) : [])])))) return;
     closeModal();
   }
   function planBlock(m) {
@@ -509,7 +554,7 @@
     }).on('pointerleave', () => { tip.hidden = true; cross.style('display', 'none'); });
   }
 
-  window.Plan = { openEditor, paces, totals, stepText, rowFor, parseSteps, autoTitle, newId, wPath, write, todayISO, stepCalc, calRange: () => ({ view, anchor: view === 'month' && top ? addDays(top, 17) : anchor, ...range() }), sheet, showModal, closeModal, forgetOnCoros };
+  window.Plan = { openEditor, paces, totals, stepText, rowFor, parseSteps, autoTitle, newId, wPath, write, todayISO, stepCalc, calRange: () => ({ view, anchor: view === 'month' && top ? addDays(top, 17) : anchor, ...range() }), sheet, showModal, closeModal, forgetOnCoros, ranAlready };
   const on = (id, ev, fn) => { const e = $(id); if (e) e.addEventListener(ev, fn); };
   // Moving to another week selects a day in it: today if it is there, else the first day.
   const go = d => { const t = todayISO(); anchor = d; sel = view === 'week' && monday(t) !== monday(d) ? monday(d) : view === 'week' ? t : d; if (view === 'month') { top = null; reveal(d); } renderCal(); };
