@@ -181,14 +181,14 @@
       !main || main.kind === 'rest' ? h('button', { class: 'tb-btn' + (d === c.today ? ' primary' : ''), type: 'button', text: 'Plan a workout', onclick: () => c.openDay(d) }) : add ? null : h('button', { class: 'tb-btn sq', type: 'button', 'aria-label': 'Change or add to ' + long(d), title: 'Change or add', onclick: () => c.openDay(d) }, icon('plus', 19)));
   }
   function hero(c, big) {
-    const d = c.today, { its, main } = day(d, c), f = facts(main, c), more = its.filter(x => x !== main).map(x => x.title);
+    const d = c.today, { its, main } = day(d, c), f = facts(main, c), more = its.filter(x => x !== main);
     const art = h('span', { class: 'ct-art', 'aria-hidden': 'true' }); art.innerHTML = ART;
     const line = !main ? (rest(d, c) ? 'No workout planned.' : 'Your week is open.') : big && f.length ? '' : main.sub;
     return h('section', { class: 'ct-hero' + (big ? ' big' : ''), id: 'ct-day', 'aria-label': 'Today' }, art,
       h('p', { class: 'ct-ey' }, big && main ? icon(kindOf(main), 19) : null, big ? 'Today' : 'Today, ' + fmtD(d, '%a %-d %b'), main && main.tag && main.st !== 'open' ? h('span', { class: 'ct-tag ' + main.cls }, isDone(main) ? icon('check', 15) : null, main.tag) : null),
       h('h2', { text: main ? main.title : rest(d, c) ? 'Rest day' : 'Nothing planned' }),
       big && f.length ? h('div', { class: 'ct-facts' }, f.map(([k, v]) => h('span', null, icon(k, 17), v))) : null,
-      line ? h('p', { class: 'ct-sub', text: line }) : null, more.length ? h('p', { class: 'ct-sub', text: 'Also: ' + more.join(', ') }) : null, buttons(d, c, big));
+      line ? h('p', { class: 'ct-sub', text: line }) : null, more.length ? h('div', { class: 'ct-rows' }, more.map(row)) : null, buttons(d, c, big));
   }
 
   // ---------- wide screens ----------
@@ -288,7 +288,7 @@
       const { its, main } = day(d, c), off = !main && rest(d, c), idle = t => h('span', { class: 'bx none' }, off || main ? icon('rest', 16) : null, h('b', { text: t }));
       const grab = (el, x) => { if (x.p && x.p.id) c.touchMove(el, x.p); return el; };
       const box = x => (x.kind === 'rest' ? idle(x.name) : grab(h('span', { class: 'bx ' + kindOf(x) + ' ' + x.st, style: tone(x) }, icon(kindOf(x), 17), h('b', { text: x.name }), x.st === 'missed' || x.st === 'unsynced' ? h('span', { class: 'ct-tag ' + x.cls, text: x.st === 'missed' ? 'Missed' : 'Not synced' }) : h('small', { text: detail(x).split(' · ')[0] }), isDone(x) ? h('span', { class: 'ok' }, icon('check', 16)) : null), x));
-      return h('button', { type: 'button', 'data-day': d, class: 'ct-li' + (d === c.sel ? ' sel' : '') + (main ? ' ' + main.st : ' none'), 'aria-label': long(d) + ': ' + (off ? 'rest' : say(its)), 'aria-pressed': String(d === c.sel), onclick: tap(d, c, () => { if (d !== c.sel) c.select(d); toDay(); }) },
+      return h('button', { type: 'button', 'data-day': d, class: 'ct-li' + (d === c.sel ? ' sel' : '') + (main ? ' ' + main.st : ' none'), 'aria-label': long(d) + ': ' + (off ? 'rest' : say(its)), 'aria-pressed': String(d === c.sel), onclick: e => { const b = e.target.closest('.bx'), x = b && its[[...b.parentNode.children].indexOf(b)]; tap(d, c, () => { if (x && x.open) return x.open(); if (d !== c.sel) c.select(d); toDay(); })(); } }, // a workout opens; the rest of the line chooses the day
         h('span', { class: 'd' }, fmtD(d, '%a'), h('b', { text: String(+d.slice(8)) })), h('span', { class: 'bxs' }, its.length ? its.map(box) : idle(off ? 'Rest' : 'Nothing planned')));
     }));
   }

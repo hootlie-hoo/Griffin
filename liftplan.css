@@ -143,9 +143,9 @@
 /* phone */
 @media (max-width:700px){
   .rf input,.rf select,.rf textarea,.cal-sheet input,.cal-sheet select,.cal-sheet textarea{font-size:16px !important}
-  .cal-modal{padding:0;align-items:stretch}
+  .cal-modal{padding:0;overscroll-behavior:contain} /* not align-items:stretch: that stops the sheet, and its background, at one screen */
   .cal-sheet,.cal-sheet.lb-wide{width:100%;min-height:100%;border-radius:0;border:0;padding:14px 14px calc(14px + env(safe-area-inset-bottom))}
-  .cal-sheet .cal-acts{position:sticky;bottom:0;background:var(--color-bg);padding:10px 0 calc(6px + env(safe-area-inset-bottom));flex-wrap:wrap;z-index:4}
+  .cal-sheet .cal-acts:not(.left){position:sticky;bottom:0;background:var(--color-bg);padding:10px 0 calc(6px + env(safe-area-inset-bottom));flex-wrap:wrap;z-index:4}
   .tb-btn{padding:10px 14px;font-size:14px}
   .lb-x .tb-btn{padding:8px 12px}
   .lb-nums input{font-size:16px !important}
